@@ -1,6 +1,10 @@
 #include "harness/harness.h"
 
+#include <dlfcn.h>
+#include <signal.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
+#include <ucontext.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -368,13 +372,19 @@ bool Readable(uint32_t start, uint32_t length, bool write) {
   return true;
 }
 
+// Unreadable pages are written as zeros, so file offsets always match guest addresses.
 void WriteMemDump(const MemDump& dump) {
-  if (!Readable(dump.start, dump.length, false)) {
-    REXLOG_ERROR("Harness: {:#x}+{:#x} is not readable", dump.start, dump.length);
-    return;
-  }
   std::ofstream out(dump.path, std::ios::binary);
-  out.write(reinterpret_cast<const char*>(Mem()->TranslateVirtual(dump.start)), dump.length);
+  static const char kZeros[0x1000] = {};
+  const uint64_t end = uint64_t(dump.start) + dump.length;
+  for (uint64_t a = dump.start; a < end;) {
+    const uint32_t n = uint32_t(std::min<uint64_t>(0x1000 - (a & 0xFFF), end - a));
+    out.write(Readable(uint32_t(a), n, false)
+                  ? reinterpret_cast<const char*>(Mem()->TranslateVirtual(uint32_t(a)))
+                  : kZeros,
+              n);
+    a += n;
+  }
   REXLOG_INFO("Harness: wrote {:#x} bytes from {:#x} to {}", dump.length, dump.start, dump.path);
 }
 
@@ -383,6 +393,100 @@ void Exit(double t) {
   rex::FlushLogging();
   std::_Exit(0);
 }
+
+// Write watchpoints: the host page behind a watched guest range is made read-only. A write fault
+// records the writer's host instruction, then single-steps the write with the trap flag and
+// protects the page again. Faults on other pages go to the runtime's own handler.
+namespace watch {
+
+constexpr int kMaxRanges = 16;
+constexpr int kMaxHits = 4096;
+
+struct Range {
+  uintptr_t host = 0;
+  uint32_t guest = 0;
+  uint32_t length = 0;
+};
+
+struct Hit {
+  uintptr_t rip;
+  uint32_t guest;
+  uint64_t frame;
+};
+
+Range ranges[kMaxRanges];
+std::atomic<int> range_count{0};
+Hit hits[kMaxHits];
+std::atomic<int> hit_count{0};
+struct sigaction old_segv, old_trap;
+thread_local uintptr_t pending_page = 0;
+bool installed = false;
+
+uintptr_t PageOf(uintptr_t a) { return a & ~uintptr_t(0xFFF); }
+
+void ProtectAll(int prot) {
+  for (int i = 0; i < range_count; ++i) {
+    for (uintptr_t p = PageOf(ranges[i].host); p < ranges[i].host + ranges[i].length; p += 0x1000) {
+      mprotect(reinterpret_cast<void*>(p), 0x1000, prot);
+    }
+  }
+}
+
+void Chain(const struct sigaction& old, int sig, siginfo_t* info, void* ctx) {
+  if (old.sa_flags & SA_SIGINFO) {
+    old.sa_sigaction(sig, info, ctx);
+  } else if (old.sa_handler != SIG_DFL && old.sa_handler != SIG_IGN) {
+    old.sa_handler(sig);
+  } else {
+    signal(sig, SIG_DFL);
+    raise(sig);
+  }
+}
+
+void OnSegv(int sig, siginfo_t* info, void* ctx) {
+  const uintptr_t addr = reinterpret_cast<uintptr_t>(info->si_addr);
+  for (int i = 0; i < range_count; ++i) {
+    const Range& r = ranges[i];
+    if (PageOf(addr) < PageOf(r.host) || PageOf(addr) > PageOf(r.host + r.length - 1)) continue;
+    auto* uc = static_cast<ucontext_t*>(ctx);
+    if (addr >= r.host && addr < r.host + r.length) {
+      const int n = hit_count.fetch_add(1);
+      if (n < kMaxHits) {
+        hits[n] = {uintptr_t(uc->uc_mcontext.gregs[REG_RIP]), uint32_t(r.guest + (addr - r.host)),
+                   g ? g->frames : 0};
+      }
+    }
+    mprotect(reinterpret_cast<void*>(PageOf(addr)), 0x1000, PROT_READ | PROT_WRITE);
+    pending_page = PageOf(addr);
+    uc->uc_mcontext.gregs[REG_EFL] |= 0x100;
+    return;
+  }
+  Chain(old_segv, sig, info, ctx);
+}
+
+void OnTrap(int sig, siginfo_t* info, void* ctx) {
+  if (!pending_page) {
+    Chain(old_trap, sig, info, ctx);
+    return;
+  }
+  mprotect(reinterpret_cast<void*>(pending_page), 0x1000, PROT_READ);
+  pending_page = 0;
+  static_cast<ucontext_t*>(ctx)->uc_mcontext.gregs[REG_EFL] &= ~0x100;
+}
+
+void Install() {
+  if (installed) return;
+  struct sigaction sa {};
+  sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+  sigemptyset(&sa.sa_mask);
+  sa.sa_sigaction = OnSegv;
+  sigaction(SIGSEGV, &sa, &old_segv);
+  sa.sa_sigaction = OnTrap;
+  sigaction(SIGTRAP, &sa, &old_trap);
+  installed = true;
+}
+
+}  // namespace watch
 
 // Runs on the guest render thread once per frame.
 void OnGuestFrame() {
@@ -534,7 +638,6 @@ std::string Handle(const std::string& line) {
   if (cmd == "dump") {
     if (a.size() < 4) return Error("usage: dump <hex-address> <hex-length> <path>");
     MemDump d{0, uint32_t(std::stoul(a[1], nullptr, 16)), uint32_t(std::stoul(a[2], nullptr, 16)), a[3]};
-    if (!Readable(d.start, d.length, false)) return Error("range is not readable");
     WriteMemDump(d);
     return R"({"ok":true})";
   }
@@ -550,6 +653,44 @@ std::string Handle(const std::string& line) {
     g->driver->Set(pad);
     g->release_at = a.size() > 2 ? g->frames + std::stoull(a[2]) : 0;
     return R"({"ok":true})";
+  }
+
+  if (cmd == "watch") {
+    // watch <hex-address> [length]: adds a write watch. Only changes while the guest is paused.
+    if (a.size() < 2) return Error("usage: watch <hex-address> [length]");
+    const uint32_t addr = uint32_t(std::stoul(a[1], nullptr, 16));
+    const uint32_t len = a.size() > 2 ? uint32_t(std::stoul(a[2], nullptr, 0)) : 4;
+    if (!Readable(addr, len, true)) return Error("range is not writable");
+    if (watch::range_count >= watch::kMaxRanges) return Error("too many watches");
+    watch::Install();
+    watch::ProtectAll(PROT_READ | PROT_WRITE);
+    watch::ranges[watch::range_count] = {reinterpret_cast<uintptr_t>(Mem()->TranslateVirtual(addr)), addr, len};
+    ++watch::range_count;
+    watch::ProtectAll(PROT_READ);
+    return R"({"ok":true})";
+  }
+
+  if (cmd == "unwatch") {
+    watch::ProtectAll(PROT_READ | PROT_WRITE);
+    watch::range_count = 0;
+    watch::hit_count = 0;
+    return R"({"ok":true})";
+  }
+
+  if (cmd == "hits") {
+    // Instruction addresses are offsets into the executable, for symbol lookup with nm.
+    Dl_info info{};
+    dladdr(reinterpret_cast<void*>(&OnGuestFrame), &info);
+    const uintptr_t base = reinterpret_cast<uintptr_t>(info.dli_fbase);
+    const int n = std::min(watch::hit_count.load(), watch::kMaxHits);
+    std::string out = R"({"ok":true,"total":)" + std::to_string(watch::hit_count.load()) + R"(,"hits":[)";
+    for (int i = 0; i < n; ++i) {
+      const watch::Hit& h = watch::hits[i];
+      out += fmt::format(R"({}{{"rip":"{:x}","addr":"{:08x}","frame":{}}})", i ? "," : "", h.rip - base,
+                         h.guest, h.frame);
+    }
+    watch::hit_count = 0;
+    return out + "]}";
   }
 
   if (cmd == "quit") Exit(double(g->frames) / g->fps);
