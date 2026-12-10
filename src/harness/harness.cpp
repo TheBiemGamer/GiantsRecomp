@@ -1,7 +1,13 @@
 #include "harness/harness.h"
 
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -13,18 +19,23 @@
 #include <thread>
 #include <vector>
 
+#include <fmt/format.h>
+
 #include <rex/cvar.h>
 #include <rex/input/input_driver.h>
 #include <rex/input/input_system.h>
+#include <rex/kernel/xboxkrnl/video.h>
 #include <rex/logging.h>
 #include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
+#include <rex/system/xmemory.h>
 #include <rex/ui/presenter.h>
 
 REXCVAR_DEFINE_STRING(harness_script, "", "Harness",
                       "Scripted controller input, as steps of buttons:seconds separated by commas, "
                       "for example 'none:20,a:0.2,up+x:1.5'. Buttons are a b x y lb rb lt rt start "
-                      "back dup ddown dleft dright, and up down left right for the left stick. "
+                      "back dup ddown dleft dright, up down left right for the left stick and "
+                      "cup cdown cleft cright for the right stick. "
                       "Replaces keyboard and mouse input while it runs.")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_STRING(harness_shots, "", "Harness",
@@ -38,8 +49,15 @@ REXCVAR_DEFINE_DOUBLE(harness_exit, 0.0, "Harness",
                       "Quits the game this many seconds after the first frame. 0 keeps it running.")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_DOUBLE(harness_fps, 30.0, "Harness",
-                      "Guest frames per harness second. Times count presented guest frames, so "
-                      "runs repeat even when the host is slow.")
+                      "Guest frames per harness second. Times count guest frames, so runs repeat "
+                      "even when the host is slow.")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_STRING(harness_socket, "", "Harness",
+                      "Path of a Unix socket that accepts control commands (pause, step, shot, "
+                      "peek, poke, input). Empty turns the control socket off.")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(harness_start_paused, false, "Harness",
+                    "Pauses the game at its first frame until a control command resumes it.")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace giantsrecomp::harness {
@@ -49,6 +67,7 @@ using rex::X_RESULT;
 using rex::X_STATUS;
 using rex::input::DeviceId;
 using rex::input::DeviceInfo;
+using Clock = std::chrono::steady_clock;
 
 constexpr DeviceId kHarnessDevice = static_cast<DeviceId>(0x48524E53);
 
@@ -58,6 +77,8 @@ struct Pad {
   uint8_t right_trigger = 0;
   int16_t lx = 0;
   int16_t ly = 0;
+  int16_t rx = 0;
+  int16_t ry = 0;
 };
 
 struct Step {
@@ -87,6 +108,13 @@ std::vector<std::string> Split(const std::string& text, char sep) {
   return parts;
 }
 
+int16_t Axis(double v) {
+  if (v > 1) v = 1;
+  if (v < -1) v = -1;
+  return int16_t(v * 32767);
+}
+
+// Accepts a button name, a stick direction, or an axis value such as lx=0.5 or rt=1.
 bool ParseButton(const std::string& name, Pad& pad) {
   struct Named {
     const char* name;
@@ -105,6 +133,8 @@ bool ParseButton(const std::string& name, Pad& pad) {
       {"ddown", rex::input::X_INPUT_GAMEPAD_DPAD_DOWN},
       {"dleft", rex::input::X_INPUT_GAMEPAD_DPAD_LEFT},
       {"dright", rex::input::X_INPUT_GAMEPAD_DPAD_RIGHT},
+      {"ls", rex::input::X_INPUT_GAMEPAD_LEFT_THUMB},
+      {"rs", rex::input::X_INPUT_GAMEPAD_RIGHT_THUMB},
   };
   for (const Named& b : kButtons) {
     if (name == b.name) {
@@ -112,13 +142,40 @@ bool ParseButton(const std::string& name, Pad& pad) {
       return true;
     }
   }
+  const size_t eq = name.find('=');
+  if (eq != std::string::npos) {
+    const std::string key = name.substr(0, eq);
+    const double v = std::atof(name.c_str() + eq + 1);
+    if (key == "lx") pad.lx = Axis(v);
+    else if (key == "ly") pad.ly = Axis(v);
+    else if (key == "rx") pad.rx = Axis(v);
+    else if (key == "ry") pad.ry = Axis(v);
+    else if (key == "lt") pad.left_trigger = uint8_t(std::clamp(v, 0.0, 1.0) * 255);
+    else if (key == "rt") pad.right_trigger = uint8_t(std::clamp(v, 0.0, 1.0) * 255);
+    else return false;
+    return true;
+  }
   if (name == "lt") pad.left_trigger = 255;
   else if (name == "rt") pad.right_trigger = 255;
   else if (name == "up") pad.ly = 32767;
   else if (name == "down") pad.ly = -32767;
   else if (name == "left") pad.lx = -32767;
   else if (name == "right") pad.lx = 32767;
+  else if (name == "cup") pad.ry = 32767;
+  else if (name == "cdown") pad.ry = -32767;
+  else if (name == "cleft") pad.rx = -32767;
+  else if (name == "cright") pad.rx = 32767;
   else if (name != "none") return false;
+  return true;
+}
+
+bool ParsePad(const std::string& spec, Pad& pad, std::string& bad) {
+  for (const std::string& name : Split(spec, '+')) {
+    if (!ParseButton(name, pad)) {
+      bad = name;
+      return false;
+    }
+  }
   return true;
 }
 
@@ -132,8 +189,9 @@ std::vector<Step> ParseScript(const std::string& text) {
     }
     Step step;
     step.seconds = std::atof(item.c_str() + colon + 1);
-    for (const std::string& name : Split(item.substr(0, colon), '+')) {
-      if (!ParseButton(name, step.pad)) REXLOG_ERROR("Harness: unknown button '{}'", name);
+    std::string bad;
+    if (!ParsePad(item.substr(0, colon), step.pad, bad)) {
+      REXLOG_ERROR("Harness: unknown button '{}'", bad);
     }
     steps.push_back(step);
   }
@@ -164,10 +222,10 @@ std::vector<MemDump> ParseMemDumps(const std::string& text) {
   return dumps;
 }
 
-// A virtual controller that plays back the script.
-class ScriptDriver final : public rex::input::InputDriver {
+// A virtual controller fed by the script and by control commands.
+class HarnessDriver final : public rex::input::InputDriver {
  public:
-  ScriptDriver() : InputDriver(nullptr, 0) {}
+  HarnessDriver() : InputDriver(nullptr, 0) {}
 
   void Set(const Pad& pad) {
     std::lock_guard lock(mutex_);
@@ -195,6 +253,8 @@ class ScriptDriver final : public rex::input::InputDriver {
     out->gamepad.right_trigger = pad_.right_trigger;
     out->gamepad.thumb_lx = pad_.lx;
     out->gamepad.thumb_ly = pad_.ly;
+    out->gamepad.thumb_rx = pad_.rx;
+    out->gamepad.thumb_ry = pad_.ry;
     return X_ERROR_SUCCESS;
   }
 
@@ -227,71 +287,317 @@ class ScriptDriver final : public rex::input::InputDriver {
   uint32_t packet_ = 1;
 };
 
-bool WritePpm(const rex::ui::RawImage& image, const std::string& path) {
+struct State {
+  rex::Runtime* runtime = nullptr;
+  HarnessDriver* driver = nullptr;
+  double fps = 30;
+  double exit_at = 0;
+
+  std::vector<Step> steps;
+  size_t next_step = 0;
+  double step_end = 0;
+  std::atomic<bool> script_done{true};
+  std::vector<Shot> shots;
+  std::vector<MemDump> dumps;
+
+  // Guarded by mutex. frames counts VdSwap calls, so it leads the GPU's count by up to one frame.
+  std::mutex mutex;
+  std::condition_variable cv;
+  uint64_t frames = 0;
+  bool paused = false;
+  bool blocked = false;
+  uint64_t run_until = 0;
+  uint64_t release_at = 0;
+};
+
+State* g = nullptr;
+
+uint64_t GpuFrames() { return g->runtime->graphics_system()->guest_frame_count(); }
+
+// Waits until the GPU has presented every frame the guest kicked; the frame being paused in
+// VdSwap is not kicked yet, so the target is one below the swap count.
+void WaitForGpu(uint64_t swaps) {
+  const auto deadline = Clock::now() + std::chrono::seconds(2);
+  while (GpuFrames() + 1 < swaps && Clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
+
+bool WritePpm(const rex::ui::RawImage& image, const std::string& path, uint32_t max_width) {
+  uint32_t f = 1;
+  while (max_width && image.width / f > max_width) ++f;
+  const uint32_t w = image.width / f;
+  const uint32_t h = image.height / f;
   std::ofstream out(path, std::ios::binary);
   if (!out) return false;
-  out << "P6\n" << image.width << " " << image.height << "\n255\n";
-  std::vector<char> row(size_t(image.width) * 3);
-  for (uint32_t y = 0; y < image.height; ++y) {
-    const uint8_t* src = image.data.data() + y * image.stride;
-    for (uint32_t x = 0; x < image.width; ++x) {
-      std::memcpy(&row[x * 3], src + x * 4, 3);
+  out << "P6\n" << w << " " << h << "\n255\n";
+  std::vector<char> row(size_t(w) * 3);
+  for (uint32_t y = 0; y < h; ++y) {
+    for (uint32_t x = 0; x < w; ++x) {
+      uint32_t sum[3] = {};
+      for (uint32_t dy = 0; dy < f; ++dy) {
+        const uint8_t* src = image.data.data() + (y * f + dy) * image.stride + x * f * 4;
+        for (uint32_t dx = 0; dx < f; ++dx, src += 4) {
+          for (int c = 0; c < 3; ++c) sum[c] += src[c];
+        }
+      }
+      for (int c = 0; c < 3; ++c) row[x * 3 + c] = char(sum[c] / (f * f));
     }
     out.write(row.data(), std::streamsize(row.size()));
   }
   return bool(out);
 }
 
+bool Capture(const std::string& path, uint32_t max_width) {
+  auto* presenter = g->runtime->graphics_system()->presenter();
+  rex::ui::RawImage image;
+  return presenter && presenter->CaptureGuestOutput(image) && WritePpm(image, path, max_width);
+}
+
+rex::memory::Memory* Mem() { return rex::system::kernel_state()->memory(); }
+
+bool Readable(uint32_t start, uint32_t length, bool write) {
+  if (length == 0 || uint64_t(start) + length > 0x100000000ull) return false;
+  auto* mem = Mem();
+  const uint32_t want = write ? rex::memory::kMemoryProtectWrite : rex::memory::kMemoryProtectRead;
+  for (uint64_t a = start & ~0xFFFull; a < uint64_t(start) + length; a += 0x1000) {
+    auto* heap = mem->LookupHeap(uint32_t(a));
+    uint32_t protect = 0;
+    if (!heap || !heap->QueryProtect(uint32_t(a), &protect) || !(protect & want)) return false;
+  }
+  return true;
+}
+
 void WriteMemDump(const MemDump& dump) {
-  const uint8_t* base = rex::system::kernel_state()->memory()->virtual_membase();
+  if (!Readable(dump.start, dump.length, false)) {
+    REXLOG_ERROR("Harness: {:#x}+{:#x} is not readable", dump.start, dump.length);
+    return;
+  }
   std::ofstream out(dump.path, std::ios::binary);
-  out.write(reinterpret_cast<const char*>(base + dump.start), dump.length);
+  out.write(reinterpret_cast<const char*>(Mem()->TranslateVirtual(dump.start)), dump.length);
   REXLOG_INFO("Harness: wrote {:#x} bytes from {:#x} to {}", dump.length, dump.start, dump.path);
 }
 
-void Run(rex::Runtime* runtime, ScriptDriver* driver, std::vector<Step> steps,
-         std::vector<Shot> shots, std::vector<MemDump> dumps, double exit_at, double fps) {
-  auto* graphics = runtime->graphics_system();
-  size_t next_step = 0;
-  double step_end = steps.empty() ? 0 : steps[0].seconds;
-  if (driver && !steps.empty()) driver->Set(steps[0].pad);
+void Exit(double t) {
+  REXLOG_INFO("Harness: exiting at {:.2f}s", t);
+  rex::FlushLogging();
+  std::_Exit(0);
+}
+
+// Runs on the guest render thread once per frame.
+void OnGuestFrame() {
+  uint64_t frame;
+  {
+    std::lock_guard lock(g->mutex);
+    frame = ++g->frames;
+    if (g->release_at && frame >= g->release_at) {
+      g->release_at = 0;
+      g->driver->Set(Pad{});
+    }
+  }
+  const double t = double(frame) / g->fps;
+
+  while (!g->script_done && t >= g->step_end) {
+    if (++g->next_step < g->steps.size()) {
+      g->step_end += g->steps[g->next_step].seconds;
+      g->driver->Set(g->steps[g->next_step].pad);
+    } else {
+      g->driver->Set(Pad{});
+      g->script_done = true;
+      REXLOG_INFO("Harness: script finished at {:.2f}s", t);
+    }
+  }
+
+  for (Shot& shot : g->shots) {
+    if (shot.path.empty() || t < shot.at) continue;
+    WaitForGpu(frame);
+    if (Capture(shot.path, 0)) REXLOG_INFO("Harness: captured {} at {:.2f}s", shot.path, t);
+    else REXLOG_ERROR("Harness: capture of {} failed", shot.path);
+    shot.path.clear();
+  }
+
+  for (MemDump& dump : g->dumps) {
+    if (dump.path.empty() || t < dump.at) continue;
+    WriteMemDump(dump);
+    dump.path.clear();
+  }
+
+  if (g->exit_at > 0 && t >= g->exit_at) Exit(t);
+
+  std::unique_lock lock(g->mutex);
+  while (g->paused && g->frames >= g->run_until) {
+    g->blocked = true;
+    g->cv.notify_all();
+    g->cv.wait(lock);
+  }
+  g->blocked = false;
+}
+
+std::string Status() {
+  std::lock_guard lock(g->mutex);
+  return fmt::format(R"({{"ok":true,"frame":{},"gpu_frame":{},"paused":{},"blocked":{}}})",
+                     g->frames, GpuFrames(), g->paused, g->blocked);
+}
+
+std::string Error(const std::string& message) {
+  std::string escaped;
+  for (char c : message) {
+    if (c == '"' || c == '\\') escaped += '\\';
+    escaped += (c == '\n') ? ' ' : c;
+  }
+  return fmt::format(R"({{"ok":false,"error":"{}"}})", escaped);
+}
+
+// Waits until the guest sits in the frame hook. Fails during loads, which never reach VdSwap.
+bool WaitBlocked(std::unique_lock<std::mutex>& lock, double seconds) {
+  return g->cv.wait_for(lock, std::chrono::duration<double>(seconds), [] {
+    return g->blocked && g->frames >= g->run_until;
+  });
+}
+
+std::string Handle(const std::string& line) {
+  std::vector<std::string> a = Split(line, ' ');
+  if (a.empty()) return Error("empty command");
+  const std::string& cmd = a[0];
+
+  if (cmd == "status") return Status();
+
+  if (cmd == "pause") {
+    std::unique_lock lock(g->mutex);
+    g->paused = true;
+    g->run_until = 0;
+    const double timeout = a.size() > 1 ? std::atof(a[1].c_str()) : 10;
+    if (!WaitBlocked(lock, timeout)) return Error("guest did not reach a frame in time");
+    lock.unlock();
+    return Status();
+  }
+
+  if (cmd == "resume") {
+    {
+      std::lock_guard lock(g->mutex);
+      g->paused = false;
+    }
+    g->cv.notify_all();
+    return Status();
+  }
+
+  if (cmd == "step") {
+    const uint64_t n = a.size() > 1 ? std::stoull(a[1]) : 1;
+    std::unique_lock lock(g->mutex);
+    g->paused = true;
+    g->run_until = g->frames + n;
+    g->blocked = false;
+    g->cv.notify_all();
+    if (!WaitBlocked(lock, 10 + double(n) / 10)) return Error("step timed out");
+    lock.unlock();
+    return Status();
+  }
+
+  if (cmd == "shot") {
+    if (a.size() < 2) return Error("usage: shot <path.ppm> [max-width]");
+    const uint32_t max_width = a.size() > 2 ? uint32_t(std::stoul(a[2])) : 0;
+    uint64_t frame;
+    bool blocked;
+    {
+      std::lock_guard lock(g->mutex);
+      frame = g->frames;
+      blocked = g->blocked;
+    }
+    if (blocked) WaitForGpu(frame);
+    if (!Capture(a[1], max_width)) return Error("capture failed");
+    return fmt::format(R"({{"ok":true,"path":"{}","gpu_frame":{}}})", a[1], GpuFrames());
+  }
+
+  if (cmd == "peek") {
+    if (a.size() < 3) return Error("usage: peek <hex-address> <length>");
+    const uint32_t addr = uint32_t(std::stoul(a[1], nullptr, 16));
+    const uint32_t len = uint32_t(std::stoul(a[2], nullptr, 0));
+    if (len > (1u << 20)) return Error("length over 1 MiB, use dump");
+    if (!Readable(addr, len, false)) return Error("range is not readable");
+    const uint8_t* p = Mem()->TranslateVirtual<const uint8_t*>(addr);
+    std::string hex;
+    hex.reserve(len * 2);
+    for (uint32_t i = 0; i < len; ++i) hex += fmt::format("{:02x}", p[i]);
+    return fmt::format(R"({{"ok":true,"addr":"{:08x}","hex":"{}"}})", addr, hex);
+  }
+
+  if (cmd == "poke") {
+    if (a.size() < 3 || a[2].size() % 2) return Error("usage: poke <hex-address> <hex-bytes>");
+    const uint32_t addr = uint32_t(std::stoul(a[1], nullptr, 16));
+    const uint32_t len = uint32_t(a[2].size() / 2);
+    if (!Readable(addr, len, true)) return Error("range is not writable");
+    uint8_t* p = Mem()->TranslateVirtual<uint8_t*>(addr);
+    for (uint32_t i = 0; i < len; ++i) p[i] = uint8_t(std::stoul(a[2].substr(i * 2, 2), nullptr, 16));
+    return R"({"ok":true})";
+  }
+
+  if (cmd == "dump") {
+    if (a.size() < 4) return Error("usage: dump <hex-address> <hex-length> <path>");
+    MemDump d{0, uint32_t(std::stoul(a[1], nullptr, 16)), uint32_t(std::stoul(a[2], nullptr, 16)), a[3]};
+    if (!Readable(d.start, d.length, false)) return Error("range is not readable");
+    WriteMemDump(d);
+    return R"({"ok":true})";
+  }
+
+  if (cmd == "input") {
+    // input <spec> [frames]: holds the pad state, then releases it after that many frames.
+    if (a.size() < 2) return Error("usage: input <buttons> [frames]");
+    Pad pad;
+    std::string bad;
+    if (!ParsePad(a[1], pad, bad)) return Error("unknown button '" + bad + "'");
+    std::lock_guard lock(g->mutex);
+    g->script_done = true;
+    g->driver->Set(pad);
+    g->release_at = a.size() > 2 ? g->frames + std::stoull(a[2]) : 0;
+    return R"({"ok":true})";
+  }
+
+  if (cmd == "quit") Exit(double(g->frames) / g->fps);
+
+  return Error("unknown command '" + cmd + "'");
+}
+
+void Serve(std::string path) {
+  const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  sockaddr_un addr{};
+  addr.sun_family = AF_UNIX;
+  if (fd < 0 || path.size() >= sizeof(addr.sun_path)) {
+    REXLOG_ERROR("Harness: cannot create socket {}", path);
+    return;
+  }
+  std::memcpy(addr.sun_path, path.c_str(), path.size() + 1);
+  unlink(path.c_str());
+  if (bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 || listen(fd, 4) != 0) {
+    REXLOG_ERROR("Harness: cannot listen on {}: {}", path, std::strerror(errno));
+    close(fd);
+    return;
+  }
+  REXLOG_INFO("Harness: control socket at {}", path);
   for (;;) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    const double t = double(graphics->guest_frame_count()) / fps;
-
-    while (driver && next_step < steps.size() && t >= step_end) {
-      if (++next_step < steps.size()) {
-        step_end += steps[next_step].seconds;
-        driver->Set(steps[next_step].pad);
-      } else {
-        driver->Set(Pad{});
-        REXLOG_INFO("Harness: script finished at {:.2f}s", t);
+    const int client = accept4(fd, nullptr, nullptr, SOCK_CLOEXEC);
+    if (client < 0) continue;
+    std::string buffer;
+    char chunk[4096];
+    for (;;) {
+      const ssize_t n = read(client, chunk, sizeof(chunk));
+      if (n <= 0) break;
+      buffer.append(chunk, size_t(n));
+      size_t nl;
+      while ((nl = buffer.find('\n')) != std::string::npos) {
+        std::string line = buffer.substr(0, nl);
+        buffer.erase(0, nl + 1);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::string reply;
+        try {
+          reply = Handle(line);
+        } catch (const std::exception& e) {
+          reply = Error(e.what());
+        }
+        reply += '\n';
+        if (write(client, reply.data(), reply.size()) < 0) break;
       }
     }
-
-    for (Shot& shot : shots) {
-      if (shot.path.empty() || t < shot.at) continue;
-      rex::ui::RawImage image;
-      if (graphics->presenter() && graphics->presenter()->CaptureGuestOutput(image) &&
-          WritePpm(image, shot.path)) {
-        REXLOG_INFO("Harness: captured {} at {:.2f}s", shot.path, t);
-      } else {
-        REXLOG_ERROR("Harness: capture of {} failed", shot.path);
-      }
-      shot.path.clear();
-    }
-
-    for (MemDump& dump : dumps) {
-      if (dump.path.empty() || t < dump.at) continue;
-      WriteMemDump(dump);
-      dump.path.clear();
-    }
-
-    if (exit_at > 0 && t >= exit_at) {
-      REXLOG_INFO("Harness: exiting at {:.2f}s", t);
-      rex::FlushLogging();
-      std::_Exit(0);
-    }
+    close(client);
   }
 }
 
@@ -301,20 +607,34 @@ void Install(rex::Runtime* runtime) {
   const std::string script = REXCVAR_GET(harness_script);
   const std::string shots = REXCVAR_GET(harness_shots);
   const std::string dumps = REXCVAR_GET(harness_memdump);
+  const std::string socket_path = REXCVAR_GET(harness_socket);
   const double exit_at = REXCVAR_GET(harness_exit);
-  if (script.empty() && shots.empty() && dumps.empty() && exit_at <= 0) return;
+  if (script.empty() && shots.empty() && dumps.empty() && socket_path.empty() && exit_at <= 0) return;
 
-  ScriptDriver* driver = nullptr;
-  if (!script.empty()) {
-    // Keyboard input would take the first controller slot and mix into the script.
+  g = new State;
+  g->runtime = runtime;
+  g->fps = REXCVAR_GET(harness_fps);
+  g->exit_at = exit_at;
+  g->steps = ParseScript(script);
+  g->shots = ParseShots(shots);
+  g->dumps = ParseMemDumps(dumps);
+  g->paused = REXCVAR_GET(harness_start_paused);
+
+  if (!script.empty() || !socket_path.empty()) {
+    // Keyboard input would take the first controller slot and mix into the harness input.
     rex::cvar::SetFlagByName("mnk_mode", "false");
-    auto owned = std::make_unique<ScriptDriver>();
-    driver = owned.get();
+    auto owned = std::make_unique<HarnessDriver>();
+    g->driver = owned.get();
     static_cast<rex::input::InputSystem*>(runtime->input_system())->AddDriver(std::move(owned));
   }
-  std::thread(Run, runtime, driver, ParseScript(script), ParseShots(shots), ParseMemDumps(dumps),
-              exit_at, REXCVAR_GET(harness_fps))
-      .detach();
+  if (!g->steps.empty()) {
+    g->script_done = false;
+    g->step_end = g->steps[0].seconds;
+    g->driver->Set(g->steps[0].pad);
+  }
+
+  rex::kernel::xboxkrnl::SetGuestFrameHook(OnGuestFrame);
+  if (!socket_path.empty()) std::thread(Serve, socket_path).detach();
   REXLOG_INFO("Harness: running");
 }
 
