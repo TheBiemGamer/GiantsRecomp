@@ -25,12 +25,16 @@ anisotropic_override = 5                  # texture filtering: 5 = 16x, 3 = 4x, 
 present_use_actual_aspect = true          # present the real rendered frame at 'resolution's real
                                            # aspect instead of the reported video mode's -- matters
                                            # together with ultrawide_fov above
+# bloom_strength = 1.0                    # glow around bright areas: 0 = off, 1 = the game's, up to 3
 
 ["Input"]
 mnk_mode = true                           # enable keyboard/mouse controller emulation
 
 ["Game"]
 skip_intro = true                         # skip the Activision and Toys for Bob logo movies
+# skip_opening_movie = false              # skip the opening movie of a new game
+# movie_skip_button = "off"               # button that ends a movie: off, start, a, start_or_a
+# nightmare_from_start = false            # offer Nightmare for a new game; the save is not changed
 
 ["Runtime"]
 # user_data_root = "C:\\path\\to\\folder" # empty = Documents\giantsrecomp

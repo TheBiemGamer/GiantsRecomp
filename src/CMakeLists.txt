@@ -2,7 +2,10 @@ set(GIANTSRECOMP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/app/giantsrecomp_app.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/app/localization.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/hooks/bloom_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/intro_skip_hook.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/hooks/language_region_hook.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/hooks/nightmare_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/ultrawide_hook.cpp
 )
 
