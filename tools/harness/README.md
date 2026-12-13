@@ -29,6 +29,9 @@ Scripts that drive or measure the game through `src/harness/`. One line each.
 - `load1_milestones.py <run>...`: first frame, title screen, gameplay HUD, load spans and frames over 50 ms in the first 60 s of gameplay, with medians per run group.
 - `load1_bins.py <run> [bin_s] [from] [to]`: frames, longest frame, reads, MB read and CPU per time bin of one run.
 - `load1_sheet.py <run> [every_n]`: contact sheet of a run's shots.
+- `load1_run.py --functional`: the same run in a shared game slot, for checks that need no wall-clock numbers.
+- `load2_probe.py --out <dir> [--front-end] --events 400:press:y,460:shot --until <frame>`: a functional run in lockstep with presses and shots at guest frames, so a busy machine cannot move them; writes `frames.csv` (script clock, player position).
+- `load2_batch.sh <warm cache> <runs> [out]`: LOAD1's direct and front-end timelines with LOAD1's presses and with the fast presses (Y skips the Level 213 intro, A skips FMV01), plus FMV01 A-press runs with and without shots.
 
 ## GFX1 probe tools
 

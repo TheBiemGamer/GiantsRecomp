@@ -5,7 +5,6 @@ Writes <out>/timeline.csv (one row per 5 ms poll), <out>/events.csv (inputs and 
 <out>/log.txt (game log) and small PPM shots. Holds the machine-wide game lock for the run.
 """
 import argparse
-import fcntl
 import json
 import os
 import shutil
@@ -14,6 +13,9 @@ import socket
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 BIN = os.path.join(ROOT, "out/build/rel/giantsrecompiled")
@@ -34,6 +36,8 @@ def parse_args():
     p.add_argument("--shot-every", type=float, default=0, help="Wall seconds between 320 px shots.")
     p.add_argument("--figure", default=os.path.join(ROOT, "out/load1/figure.src.dump"))
     p.add_argument("--extra", default="", help="Extra game flags, space separated.")
+    p.add_argument("--functional", action="store_true",
+                   help="Take a shared game slot instead of running alone (no wall-clock numbers).")
     return p.parse_args()
 
 
@@ -56,12 +60,13 @@ class Ctl:
             return None
 
 
-def game_pid():
-    # The binary path is unique to this clone, so it finds our game and not another agent's.
+def game_pid(session):
+    # The binary path is unique to this clone; the session tells this run's game from another
+    # run of the same clone.
     for d in os.listdir("/proc"):
         if d.isdigit():
             try:
-                if os.readlink(f"/proc/{d}/exe") == BIN:
+                if os.readlink(f"/proc/{d}/exe") == BIN and os.getsid(int(d)) == session:
                     return int(d)
             except OSError:
                 pass
@@ -134,12 +139,8 @@ def main():
     env = dict(os.environ, SDL_VIDEODRIVER="x11", MESA_SHADER_CACHE_DIR=os.path.join(cache, "mesa"),
                LD_LIBRARY_PATH=os.path.join(ROOT, "thirdparty/rexglue-sdk/out/linux-amd64"))
 
-    # Same as gamelock.sh --timing: hold the gate so functional runs cannot starve this one, then run alone.
-    lock_path = os.path.join(os.environ["XDG_RUNTIME_DIR"], "giants-recomp.lock")
-    gate = open(lock_path + ".gate", "a")
-    fcntl.flock(gate, fcntl.LOCK_EX)
-    lock = open(lock_path, "a")
-    fcntl.flock(lock, fcntl.LOCK_EX)
+    slot = common.lock(timing=not a.functional)
+    slot.__enter__()
     tl = open(os.path.join(out, "timeline.csv"), "w")
     ev = open(os.path.join(out, "events.csv"), "w")
     tl.write("t,frame,gpu_frame,syscr,rchar,read_bytes,cpu_main,cpu_total,top_thread,top_ticks\n")
@@ -158,7 +159,7 @@ def main():
             if t > a.seconds or proc.poll() is not None:
                 break
             if pid is None:
-                pid = game_pid()
+                pid = game_pid(proc.pid)
                 if pid:
                     cwd = os.readlink(f"/proc/{pid}/cwd")
                     assert cwd.startswith(ROOT), cwd
