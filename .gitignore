@@ -9,7 +9,7 @@
 /dist
 /installer/staging/
 /installer/Output/
-/tools/__pycache__
+__pycache__/
 /docs/superpowers/
 /.superpowers/
 .mcp.json
