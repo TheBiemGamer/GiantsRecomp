@@ -35,6 +35,7 @@ class Game:
                os.path.join(ROOT, "out/build/rel/giantsrecompiled"), "--audio_mute",
                "--game_data_root", rom, *([] if os.environ.get("UI_NO_SKIP_INTRO_FLAG") else ["--skip_intro=false"]),
                "--harness_socket", SOCK,
+               "--user_data_root", os.path.join(ROOT, "out", "userdata", os.environ.get("UI_RUN_NAME", "ui_session")),
                "--harness_exit", str(exit_after), *extra]
         self.proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=open(os.path.join(ROOT, log), "w"),
                                      stderr=subprocess.STDOUT)

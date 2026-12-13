@@ -15,7 +15,7 @@ Scripts that drive or measure the game through `src/harness/`. One line each.
 - `ui1_igz.py`: lists objects, script ops and their variable paths in an extracted `.bld` (uses `grtool at`).
 - `ui1_mem.py`: reads guest memory dumps saved by the harness: values, strings, references, objects by name.
 - `ui2_settings.sh`: on a fresh `ui1_session` run, toggles "Skip intro movies" on the title screen and in the pause menu Settings > General, uses the game's own items and plays a minute; shots in `out/ui2/`. Start the session with `UI_NO_SKIP_INTRO_FLAG=1`.
-- `ui2_intro.sh`: boots the title screen with the current `giantsrecomp.toml` and prints `skip_intro`, the logo movies cut and the time to the first menu script.
+- `ui2_intro.sh`: boots the title screen with the current `giantsrecomp.toml` and prints `skip_intro` and the logo movies cut, and saves the frame at 8 s.
 - `ui2_dump.py`: `exec` script: appends the open menu page, its item infos and their members as a tree to `out/ui2/dump.txt`.
 - `ppm2png.py <in.ppm> <out.png>`: converts a harness frame to PNG.
 
