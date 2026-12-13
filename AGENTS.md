@@ -44,7 +44,8 @@ python3 -m venv out/tools/venv && out/tools/venv/bin/pip -q install cmake ninja
 cp ../GiantsRecomp-coord/out/build.sh out/ && systemd-run --user --scope -q -p MemoryMax=8G ./out/build.sh > out/build.log 2>&1
 ```
 
-- `out/build.sh` builds through ccache (`~/.local/bin/ccache`, shared cache in `~/.cache/ccache`, 30 GB). A clean build takes about 2.5 minutes cold and 30 s when the cache is warm. If your build dir was configured before 2026-12-13 12:00, delete `out/build/rel/` once so the new flags apply.
+- `out/build.sh` builds with 4 jobs at low priority, so eight agents and two games fit on 10 cores. Do not raise `-j` or run ninja directly without `-j 4`.
+- `out/build.sh` builds through ccache (`~/.local/bin/ccache`, shared cache in `~/.cache/ccache`, 30 GB). Precompiled headers are off: a precompiled header holds absolute paths, and ccache served one clone's header to another, which broke the build. If your build dir has `cmake_pch.hxx.pch` files, copy the new `out/build.sh` and delete `out/build/rel/` once.
 - `out/build.sh` runs codegen the first time (about 100 MB in `generated/`), then a release build into `out/build/rel/`.
 - After a change to `config/default.toml` or the SDK's codegen, delete `generated/default/` and build again.
 - `rom/` is a copy-on-write copy of the player's own disc. Never write into it.
@@ -63,8 +64,9 @@ cp ../GiantsRecomp-coord/out/build.sh out/ && systemd-run --user --scope -q -p M
 
 ## Running the game
 
-- **Take a game slot for every run.** Up to 3 game instances run at once; a timing run (frame times, load times, performance) runs alone. Wrap the whole run: `tools/harness/gamelock.sh <command>` for a functional run (screenshots, menus, crash checks) and `tools/harness/gamelock.sh --timing <command>` for a timing run. A plain `flock "$XDG_RUNTIME_DIR/giants-recomp.lock"` counts as a timing run. Hold a slot at most 10 minutes per run, then release it and queue again. Plan what a run must read or capture before you take a slot.
+- **Take a game slot for every run.** Up to 2 game instances run at once (one instance uses up to 4 cores); a timing run (frame times, load times, performance) runs alone. Wrap the whole run: `tools/harness/gamelock.sh <command>` for a functional run (screenshots, menus, crash checks) and `tools/harness/gamelock.sh --timing <command>` only when you need wall-clock milliseconds (frame times, load times). A timing run stops every other agent while it waits and runs; frame counts, screenshots and menu checks are functional runs. A plain `flock "$XDG_RUNTIME_DIR/giants-recomp.lock"` counts as a timing run. Hold a slot at most 10 minutes per run, then release it and queue again. Plan what a run must read or capture before you take a slot.
 - **Headless and muted.** Run under `gamescope --backend headless -W 1280 -H 720 --` with `SDL_VIDEODRIVER=x11`, `LD_LIBRARY_PATH=thirdparty/rexglue-sdk/out/linux-amd64` and the game options `--audio_mute`. Never open a visible window.
+- **Own save folder per run.** Pass `--user_data_root <your clone>/out/userdata/<run name>` on every run. The default, `~/.local/share/giantsrecomp`, holds saves that every instance would share and change; copy it into your folder first if a run needs an existing save.
 - **Quit when done.** Use `--harness_exit <seconds>` or stop the game yourself. Never leave it running.
 - **Kill by PID.** Stop only processes you started, after checking `/proc/<pid>/cwd` is your clone. Never `pkill -f` or `killall`: other agents run the same binary.
 - **Heavy jobs run under a memory cap:** `systemd-run --user --scope -q -p MemoryMax=8G <command>`.
