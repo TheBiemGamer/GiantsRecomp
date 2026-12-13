@@ -41,6 +41,7 @@ set(GIANTSRECOMP_SOURCES
     src/harness/harness.cpp
     src/hooks/intro_skip_hook.cpp
     src/hooks/ultrawide_hook.cpp
+    src/hooks/world_query_hook.cpp
     src/localization.cpp
 )
 

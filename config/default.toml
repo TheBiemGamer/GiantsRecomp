@@ -2,6 +2,13 @@
 # Keys use the same schema as the manifest's [entrypoint] table.
 # Every entry (or group of same-reason entries) needs a comment: what's at the address and how it was found.
 
+# The CRT's setjmp (0x82608880: stores f14-f31, r13-r31, v64-v127, LR and CR into the buffer in r3)
+# and longjmp (0x825DD6A0: loads them back), found by their shape (the same CRT code as SSARecomp's;
+# from tsapZ's GiantsRecomp). Codegen turns calls to them into the host setjmp/longjmp of the
+# generated header, so a longjmp also restores the guest registers instead of returning to its caller.
+setjmp_address = 0x82608880
+longjmp_address = 0x825DD6A0
+
 # Jump table for the bit-stream decoder in sub_821658B8. The index is built from masked bits with
 # no bounds check (r7 = bits & 7 for 0..6, (bits & 3) + 7 for 7..10), so codegen guessed 4 entries and
 # the generated switch trapped at runtime. The table at 0x821659A8 has exactly 11 entries.
@@ -138,6 +145,21 @@ labels = [0x82169400, 0x82169410, 0x82169598, 0x82169720, 0x821698A8, 0x82169A30
 # perspective version). This is almost certainly what the 2D/UI system uses for screen-space
 # projection, separate from the 3D camera's perspective matrix.
 0x822D0100 = { name = "BuildOrthographicProjectionMatrix" }
+# Function starts the analyzer put one instruction late (from tsapZ's GiantsRecomp): right after a
+# `blr`, an instruction that is no known start, followed by one that is. The analyzer reached each
+# through a branch to its second instruction while the real start is only in a pointer table, so a
+# call to it ends the game with "Call to invalid or unregistered function". No size: the analyzer
+# finds the end.
+0x821D73AC = {}
+0x8245C178 = {}
+0x8248111C = {}
+0x824AE338 = {}
+0x824F7F10 = {}
+0x82508A58 = {}
+0x82580810 = {}
+0x82598FF4 = {}
+0x825990D4 = {}
+
 # 0x82153DB0 is in BinkOpen (sub_82153BE8), right after it reads the 44-byte Bink 2 header into
 # r1+96 and just before it checks the signature (the "KB2e" compare that follows). Both the file
 # and in-memory header paths branch here. src/hooks/intro_skip_hook.cpp cuts the logo movies.
@@ -145,3 +167,13 @@ labels = [0x82169400, 0x82169410, 0x82169598, 0x82169720, 0x821698A8, 0x82169A30
 address = 0x82153DB0
 name = "BinkHeaderLoaded"
 registers = ["r1"]
+
+# Start of sub_82246390, which asks the object in the global 0x82673738 for a float. While a
+# Heroic Challenge loads the global is 0 and the function read guest 0x78 (9 of 9 runs, tsapZ's
+# GiantsRecomp). src/hooks/world_query_hook.cpp returns the function's own "nothing found" answer
+# (the float at 0x820D0124) while the global is 0; otherwise it changes nothing.
+[[midasm_hook]]
+address = 0x82246390
+name = "NullWorldQueryHook"
+registers = ["f1"]
+return_on_true = true
