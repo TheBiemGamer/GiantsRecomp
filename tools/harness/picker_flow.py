@@ -3,7 +3,7 @@
 import glob, re
 flow = os.environ.get("PICKER_FLOW", "full")
 T_START = time.time()
-g = boot(run, extra, 420, figures=os.environ.get("PICKER_FIGURES"))
+g = boot(run, extra, 560 if os.environ.get("PICKER_SWAP2") else 420, figures=os.environ.get("PICKER_FIGURES"))
 m = Mem(g)
 res = []
 OURS = ("Choose a Skylander", "Swap Skylander")
@@ -121,6 +121,28 @@ else:
         time.sleep(3)
         say(f"+27s: page {page()[0]} | {portal()}")
         png(g, out, "10_swapped")
+        if os.environ.get("PICKER_SWAP2"):
+            press("start", 3)
+            say(f"to ours: {to_ours()} focus '{focus()}'")
+            press("a", 3)
+            say(f"after A: page {page()} focus '{focus()}'")
+            png(g, out, "11_picker_swap2")
+            for _ in range(6):
+                if focus() == "Legendary Bash":
+                    break
+                press("right", 1.0)
+            say(f"picked '{pick(0)}'")
+            time.sleep(24)
+            g.cmd("input lx=0.0,ly=1.0 60")
+            time.sleep(3)
+            say(f"+27s: page {page()[0]} | {portal()}")
+            png(g, out, "12_swapped2")
+            press("start", 3)
+            say(f"to ours: {to_ours()} focus '{focus()}'")
+            press("a", 3)
+            png(g, out, "13_picker_swap3")
+            press("b", 2)
+            press("b", 2)
 av = 0
 for f in glob.glob(os.path.join(ROOT, "out/build/rel/logs/*.log")):
     if os.path.getmtime(f) < T_START:
