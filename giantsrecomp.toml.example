@@ -32,6 +32,8 @@ mnk_mode = true                           # enable keyboard/mouse controller emu
 skip_intro = true                         # skip the Activision and Toys for Bob logo movies
 # skip_opening_movie = false              # skip the opening movie of a new game
 # movie_skip_button = "off"               # button that ends a movie: off, start, a, start_or_a
+# movie_skip_with_a = true                # A skips a story movie, like Start
+# cutscene_skip_always = false            # Y also skips cutscenes the game marks as unskippable
 # nightmare_from_start = false            # offer Nightmare for a new game; the save is not changed
 
 ["Runtime"]

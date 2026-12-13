@@ -4,6 +4,7 @@ set(GIANTSRECOMP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/app/localization.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/bloom_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/intro_skip_hook.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/hooks/cutscene_skip_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/language_region_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/nightmare_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/ultrawide_hook.cpp
