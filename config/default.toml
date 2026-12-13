@@ -145,3 +145,31 @@ labels = [0x82169400, 0x82169410, 0x82169598, 0x82169720, 0x821698A8, 0x82169A30
 address = 0x82153DB0
 name = "BinkHeaderLoaded"
 registers = ["r1"]
+
+# 0x823350DC is in the movie update (sub_82334F00): the compare of the HBINK's (r31) FrameNum
+# (+12) with its Frames (+8) that ends the movie. src/hooks/intro_skip_hook.cpp (movie_skip_button).
+[[midasm_hook]]
+address = 0x823350DC
+name = "MovieEndCheckHook"
+registers = ["r31"]
+
+# 0x8217F350 is in sub_8217F2D8, the compare of XGetGameRegion's result that picks the European or
+# North American language set. src/hooks/language_region_hook.cpp.
+[[midasm_hook]]
+address = 0x8217F350
+name = "GameRegionForLanguage"
+registers = ["r3"]
+
+# 0x8219C9E8 is the first store of the bloom intensity (f8, _bloomIntensity at +52) into the bloom
+# combine pass's constants in sub_8219C730. src/hooks/bloom_hook.cpp (bloom_strength).
+[[midasm_hook]]
+address = 0x8219C9E8
+name = "BloomStrengthHook"
+registers = ["f8"]
+
+# 0x821C8990 is mr r4,r30 in sub_821C8930, where a macro parameter (r31) gets its value (r3) bound.
+# src/hooks/nightmare_hook.cpp (nightmare_from_start).
+[[midasm_hook]]
+address = 0x821C8990
+name = "NightmareParamHook"
+registers = ["r3", "r31"]
