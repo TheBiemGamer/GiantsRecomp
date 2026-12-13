@@ -11,7 +11,7 @@ no analyzeHeadless subprocess is needed at all for read operations; this
 script is run directly with `python3`.
 
 Usage: python3 ghidra_dump_function.py <project_dir> <project_name> <hex address>
-Requires JAVA_HOME and GHIDRA_INSTALL_DIR to be set (tools/ghidra_re.ps1 sets both).
+Requires JAVA_HOME and GHIDRA_INSTALL_DIR to be set (tools/re/ghidra_re.ps1 sets both).
 """
 
 import os

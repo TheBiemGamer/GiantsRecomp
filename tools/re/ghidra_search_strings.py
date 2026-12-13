@@ -5,11 +5,11 @@ string itself, and any functions that reference it -- a starting point
 for finding code with no symbols to go on, before ever calling `dump`
 on a guessed address.
 
-Uses PyGhidra directly (see tools/ghidra_dump_function.py for why: no
+Uses PyGhidra directly (see tools/re/ghidra_dump_function.py for why: no
 analyzeHeadless -postScript needed).
 
 Usage: python3 ghidra_search_strings.py <project_dir> <project_name> <term> [<term> ...]
-Requires JAVA_HOME and GHIDRA_INSTALL_DIR to be set (tools/ghidra_re.ps1 sets both).
+Requires JAVA_HOME and GHIDRA_INSTALL_DIR to be set (tools/re/ghidra_re.ps1 sets both).
 """
 
 import os

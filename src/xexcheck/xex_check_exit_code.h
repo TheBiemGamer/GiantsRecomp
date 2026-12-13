@@ -1,6 +1,6 @@
 #pragma once
 
-#include "xex_verify.h"
+#include "app/xex_verify.h"
 
 namespace giantsrecomp {
 
