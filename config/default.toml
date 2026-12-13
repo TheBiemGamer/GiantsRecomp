@@ -138,6 +138,8 @@ labels = [0x82169400, 0x82169410, 0x82169598, 0x82169720, 0x821698A8, 0x82169A30
 # perspective version). This is almost certainly what the 2D/UI system uses for screen-space
 # projection, separate from the 3D camera's perspective matrix.
 0x822D0100 = { name = "BuildOrthographicProjectionMatrix" }
+# OpUseMacro evaluation: every menu action macro passes here. src/game_ui/ wraps it.
+0x821C4490 = { name = "ScriptOpUseMacro" }
 # 0x82153DB0 is in BinkOpen (sub_82153BE8), right after it reads the 44-byte Bink 2 header into
 # r1+96 and just before it checks the signature (the "KB2e" compare that follows). Both the file
 # and in-memory header paths branch here. src/hooks/intro_skip_hook.cpp cuts the logo movies.
@@ -173,3 +175,20 @@ registers = ["f8"]
 address = 0x821C8990
 name = "NightmareParamHook"
 registers = ["r3", "r31"]
+
+# 0x822F197C is in the game clock's step (sub_822F18D8, called once per frame from sub_8223C4B8): the
+# compare of this frame's time step (f0) with the clock's minimum step (f13, loaded from +0x10 of the
+# clock, r31). src/hooks/game_clock_hook.cpp only measures it (game_clock_log) and changes nothing.
+[[midasm_hook]]
+address = 0x822F197C
+name = "GameClockStepHook"
+registers = ["f0", "f13", "r31"]
+
+# 0x8223C704 is in the game's update step (sub_8223C6C0): the compare of the raw time since the last
+# frame (f0) with its lower limit (f13 = half a 60 Hz frame, 1/120 s). A shorter frame counts as
+# 1/120 s, which makes the game run fast above 120 FPS. src/hooks/step_floor_hook.cpp lowers the
+# limit to 1 ms.
+[[midasm_hook]]
+address = 0x8223C704
+name = "GameStepFloorHook"
+registers = ["f0", "f13", "r31"]
