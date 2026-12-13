@@ -8,6 +8,8 @@
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
+#include <rex/memory/utils.h>
+#include <rex/system/kernel_state.h>
 
 #include "app/localization.h"
 #include "app/xex_verify.h"
@@ -119,6 +121,14 @@ void GiantsrecompApp::OnConfigurePaths(rex::PathConfig& paths) {
   if (paths.game_data_root.empty()) paths.game_data_root = "rom";
   game_data_root_ = paths.game_data_root;
   giantsrecomp::game_ui::Install(paths.config_path);
+}
+
+void GiantsrecompApp::OnPostLoadXexImage() {
+  // The game's own stick deadzone (0.25 per axis, read by sub_821D2CE0/sub_821D2DC8) snaps
+  // diagonals; the SDK's stick_deadzone replaces it. No script writes these (INPUT2 watch).
+  uint8_t* base = rex::system::kernel_state()->memory()->virtual_membase();
+  rex::memory::store_and_swap<float>(base + 0x82656630, 0.0f);
+  rex::memory::store_and_swap<float>(base + 0x82656634, 0.0f);
 }
 
 void GiantsrecompApp::OnPostInitLogging() {
