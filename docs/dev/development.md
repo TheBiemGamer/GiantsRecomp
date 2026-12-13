@@ -83,9 +83,9 @@ With `just` installed, all of the above (both platforms) is just `just build-deb
 ## For developers
 
 - `giantsrecomp_manifest.toml` and `config/default.toml` are the project settings and the fixes needed to convert `default.xex` correctly.
-- `thirdparty/skylanders-portal` is the portal emulation (settings, F6 overlay, software and USB portals), included as a git submodule and shared with Trap Team Recompiled. `src/hooks/` holds the game fixes and `src/app/` the app itself.
+- `thirdparty/skylanders-portal` is the portal emulation (settings, F6 overlay, software, USB and hybrid portals), included as a git submodule and shared with Trap Team Recompiled. `src/hooks/` holds the game fixes and `src/app/` the app itself.
 - `thirdparty/rexglue-sdk` is the ReXGlue SDK, included as a git submodule.
-- `docs/dev/architecture.md` covers the repository layout and portal architecture, `docs/portal-protocol.md` the wire protocol, `docs/figures.md` the figure format and overlay, `docs/dev/build.md` the codegen fixes and testing, `docs/dev/reverse-engineering.md` how to identify and name functions.
+- `docs/dev/architecture.md` covers the repository layout and portal architecture, the [portal library docs](https://github.com/TheBiemGamer/skylanders-portal/tree/main/docs) the wire protocol, figure format and overlay, `docs/dev/build.md` the codegen fixes and testing, `docs/dev/reverse-engineering.md` how to identify and name functions.
 - Run the unit tests with `ctest --test-dir out/build/win-amd64-debug` (`linux-amd64-debug` on Linux), or `just test-debug`.
 
 See also: `docs/dev/architecture.md` (repository layout and portal architecture), `docs/dev/build.md`

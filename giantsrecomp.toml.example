@@ -2,7 +2,7 @@
 # The in-game Settings overlay (F4) reads and writes this same file.
 
 ["Portal"]
-portal_mode = "software"                  # "software", "usb" (real portal), or "none"
+portal_mode = "hybrid"                    # "hybrid" (virtual + real portal), "software", "usb" (real portal only), or "none"
 portal_figures_dir = ""                   # empty = "figures" next to your saves
 # portal_figure = "C:\\path\\to\\Skylander.dump"  # loads this dump onto the portal at startup
 
