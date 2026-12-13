@@ -13,26 +13,15 @@ while not os.path.exists(wait_for):
 time.sleep(1.0)  # let the shot finish writing
 d = display.Display()
 
-
-def windows(w):
-    yield w
-    for c in w.query_tree().children:
-        yield from windows(c)
-
-
+root = d.screen().root
 game = None
-for w in windows(d.screen().root):
-    try:
-        cls = w.get_wm_class()
-    except Exception:
-        continue
-    attrs = w.get_attributes()
-    if cls and attrs.map_state == X.IsViewable:
-        game = w
-        g = w.get_geometry()
-        print(f"window {w.id:#x} {cls} {g.width}x{g.height}", flush=True)
+for w in root.query_tree().children:
+    if w.get_attributes().map_state == X.IsViewable:
+        game = w  # top-level windows are listed bottom to top; the game is on top
 if game is None:
     sys.exit("no game window")
+g = game.get_geometry()
+print(f"window {game.id:#x} {g.width}x{g.height}", flush=True)
 game.configure(width=width, height=height)
 d.sync()
 time.sleep(2.0)
