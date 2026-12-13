@@ -1,7 +1,7 @@
 # Architecture
 
 How Giants Recompiled is put together, and how the game talks to a Portal of Power. See also:
-`docs/portal-protocol.md` (wire format), `docs/figures.md` (figure format and the in-game picker),
+the [portal library docs](https://github.com/TheBiemGamer/skylanders-portal/tree/main/docs) (wire format, figure format and the in-game picker),
 `docs/dev/build.md` (codegen fixes and testing), `docs/dev/reverse-engineering.md` (identifying
 functions and naming them).
 
@@ -27,8 +27,6 @@ GiantsRecomp/
   thirdparty/                  rexglue-sdk and skylanders-portal, as git submodules
   docs/
     settings.md                every player setting
-    portal-protocol.md         wire protocol
-    figures.md                 figure format, catalog, overlay
     game/default.xex.sha256    the pinned game executable
     dev/
       architecture.md          this file
@@ -62,9 +60,11 @@ Game (guest, PowerPC) ── XamInputNonControllerGetRaw/SetRaw (xam.xex ordinal
 rexglue-sdk (fork)            NonControllerHandler hook (rex/kernel/xam/noncontroller.h)
       ▼
 thirdparty/skylanders-portal  skylanders_portal_rex: settings, XAM handler, F6 overlay,
-      │                                             UsbPortal (hidapi), SDL speaker audio
-      ▼                       skylanders_portal_core: SoftwarePortal, XamBridge (0B 14 framing),
-                                                      figure files, catalog, figure stats
+      │                                             UsbPortal (hidapi), Xbox 360 portal (WinUSB),
+      │                                             SDL speaker audio
+      ▼                       skylanders_portal_core: SoftwarePortal, RealPortalBridge (hybrid),
+                                                      XamBridge (0B 14 framing), figure files,
+                                                      catalog, figure stats
 ```
 
 The portal emulation lives in the [skylanders-portal](https://github.com/TheBiemGamer/skylanders-portal)
@@ -80,11 +80,14 @@ submodule, shared with Trap Team Recompiled. It started as this project's own po
   VID/PID whitelist via hidapi and relays raw reports both ways. Commands go out through
   `hid_send_output_report()` (a HID `SET_REPORT` control transfer), because the real hardware drops
   interrupt-OUT commands. No driver replacement (WinUSB/Zadig) is needed.
+- **`portal::RealPortalBridge`** (`portal/hybrid/real_portal_bridge.cpp`): in `hybrid` mode, reads
+  each figure on a real portal into a `SoftwarePortal` slot as a copy and writes the game's changes
+  back to the toy. The game only ever talks to the `SoftwarePortal`.
 - **`portal::XamBridge`** (`portal/xam_bridge.cpp`): translates the XAM raw reads and writes to a
   `PortalDevice`, adding and removing the Xbox 360 frame header (`0B 14` + 30-byte payload).
 
-Paths above are relative to `thirdparty/skylanders-portal/src/`. See `docs/portal-protocol.md` for
-the wire format.
+Paths above are relative to `thirdparty/skylanders-portal/src/`. See the
+[portal library docs](https://github.com/TheBiemGamer/skylanders-portal/tree/main/docs) for the wire format.
 
 ## Hooking the game
 
@@ -95,9 +98,9 @@ them through two small recompiled wrapper functions, `sub_82403BB8` (read) and `
 app registers, so no game address is hooked for the portal.
 
 `skylanders::InstallPortal()` (called from `OnPostSetup`) creates the backend selected by the
-`portal_mode` cvar (`software`, `usb`, or `none`) and registers the handler. The backend lives for
+`portal_mode` cvar (`hybrid`, `software`, `usb` or `none`) and registers the handler. The backend lives for
 the whole process, because game threads may still call into it during shutdown. With
-`portal_mode = none` (or an unrecognized value), the game's own "Can't find the Portal of Power"
+`portal_mode = none`, the game's own "Can't find the Portal of Power"
 path runs unchanged. `skylanders::RegisterPortalOverlay()` (called from `OnCreateDialogs`) binds
 the F6 overlay.
 
