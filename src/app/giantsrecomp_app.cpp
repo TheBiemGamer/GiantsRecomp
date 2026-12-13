@@ -35,6 +35,11 @@ std::unique_ptr<rex::ui::WindowedApp> GiantsrecompApp::Create(rex::ui::WindowedA
 void GiantsrecompApp::OnPreSetup(rex::RuntimeConfig& config) {
   // The Xenos GPU plugin renders the Xbox 360 command stream; without it nothing is drawn.
   if (config.gpu_plugin.empty()) config.gpu_plugin = "xenos";
+  // A 3D scene above the console's 1000x600 needs the larger emulated EDRAM (scene_size_hook.cpp).
+  if (rex::cvar::GetFlagByName("scene_resolution") != "console" &&
+      !rex::cvar::HasNonDefaultValue("edram_tile_count")) {
+    rex::cvar::SetFlagAsProgramDefault("edram_tile_count", "4096");
+  }
   // Some of the game's text (e.g. the autosave warning dialog) is already resolved by the time
   // OnPostSetup runs -- apply this as early as possible, before the XEX even loads.
   giantsrecomp::ApplyLanguageSetting();

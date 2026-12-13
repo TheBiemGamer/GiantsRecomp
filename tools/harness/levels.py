@@ -192,7 +192,7 @@ def run_level(level, a, out):
     b = Path(a.bin).resolve()
     cmd = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G",
            "env", "SDL_VIDEODRIVER=x11", f"LD_LIBRARY_PATH={b.parent}:{ROOT}/thirdparty/rexglue-sdk/out/linux-amd64",
-           "gamescope", "--backend", "headless", "-W", "1280", "-H", "720", "--", str(b),
+           "gamescope", "--backend", "headless", "-W", a.size.split("x")[0], "-H", a.size.split("x")[1], "--", str(b),
            "--game_data_root", str(farm), "--user_data_root", str(userdata),
            "--audio_mute",
            "--harness_socket", str(sock), "--log_file", str(log), *portal, *a.game_args]
@@ -348,15 +348,18 @@ def main():
     ap.add_argument("--bin", default=str(ROOT / "out/build/rel/giantsrecompiled"))
     ap.add_argument("--figure", default=os.environ.get("GIANTS_FIGURE"),
                     help="figure dump to place (copied per level); default: the all-zero test figure")
+    ap.add_argument("--size", default="1280x720", help="window size, WxH")
     ap.add_argument("--wait", type=float, default=150, help="seconds to wait for a player in the level")
     ap.add_argument("--hang", type=float, default=20, help="seconds without a new frame that count as a stall")
     ap.add_argument("--out", type=Path, default=ROOT / "out/compat" / time.strftime("run-%Y%m%d-%H%M%S"))
     ap.add_argument("--hold", type=float, default=360,
                     help="start another level on the same game slot only within this many seconds of taking it")
     ap.add_argument("--resume", action="store_true", help="keep the levels already in <out>/results.json")
-    ap.add_argument("game_args", nargs=argparse.REMAINDER, help="after --: extra game options")
-    a = ap.parse_args()
-    a.game_args = [x for x in a.game_args if x != "--"]
+    argv = sys.argv[1:]
+    # Split at "--" by hand: argparse gives the game options to the levels list otherwise.
+    cut = argv.index("--") if "--" in argv else len(argv)
+    a = ap.parse_args(argv[:cut])
+    a.game_args = argv[cut + 1:]
     names = sorted(p.stem for p in (ROOT / "rom/level").glob("*.bld"))
     if a.levels:
         names = [n for n in names if any(fnmatch.fnmatch(n, g) for g in a.levels)]
