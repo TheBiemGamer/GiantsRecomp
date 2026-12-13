@@ -538,7 +538,7 @@ void OnGuestFrame() {
         // offset covers the boot stalls, rounded so it is the same in every run.
         const uint64_t step = 10 * freq;
         rex::chrono::Clock::PinThreadGuestClock(
-            (rex::chrono::Clock::guest_background_ticks() / step + 1) * step);
+            (rex::chrono::Clock::guest_background_lead() / step + 1) * step);
       }
       // Integer ticks per frame would drift (50 MHz / 30 is not whole), so advance to the exact
       // total for this frame count.
@@ -587,7 +587,7 @@ void OnGuestFrame() {
 
 // Lockstep stops guest time between frames, but boot and level loads run for seconds without a
 // frame and hang if guest time stands still. Let it flow there for every thread except the frame
-// thread, whose clock stays a function of the frame number.
+// thread; the others then wait for the frame clock to catch up (SDK Clock).
 void WatchStalls(double stall_ms) {
   const auto limit = std::chrono::duration<double, std::milli>(stall_ms);
   const uint64_t freq = rex::chrono::Clock::guest_tick_frequency();
