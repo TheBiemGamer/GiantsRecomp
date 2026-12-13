@@ -183,6 +183,9 @@ def main():
                 _, button, frames = presses.pop(0)
                 ctl.cmd(f"input {button} {frames}")
                 ev.write(f"{t:.4f},input,{button}\n")
+            if int(t * 200) % 200 == 0:
+                # Builds by other agents are not under the game lock; the load average flags contended runs.
+                ev.write(f"{t:.4f},loadavg,{open('/proc/loadavg').read().split()[0]}\n")
             if st and a.shot_every and t >= next_shot:
                 path = os.path.join(out, "shots", f"{t:07.2f}.ppm")
                 r = ctl.cmd(f"shot {path} 320")
