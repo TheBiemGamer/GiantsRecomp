@@ -48,6 +48,7 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 | `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. Also in the game's Settings > General as "Skip intro movies", on the title screen and in the pause menu; a change there is saved to `giantsrecomp.toml`. |
 | `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
 | `movie_skip_button` | `"off"` | | The controller button that ends the movie that is playing: `"off"`, `"start"`, `"a"` or `"start_or_a"`. |
+| `perf_overlay` | `false` | | Shows the frame rate, frame time and 1% low frame rate in the top-left corner, in the game's own font. Also in the game's Settings > General as "Show performance"; a change there takes effect at once and is saved to `giantsrecomp.toml`. |
 | `nightmare_from_start` | `false` | | Offers Nightmare difficulty for a new game without finishing Story Mode first. Your save is not changed. |
 | `language` | `"english"` | | The game's text and voice language: `"english"`, `"french"`, `"german"`, `"italian"`, `"spanish"` (Spain), `"spanish_latam"` (Latin America), `"portuguese"`, `"dutch"`, `"swedish"`, `"norwegian"`, `"danish"` or `"finnish"`. |
 
