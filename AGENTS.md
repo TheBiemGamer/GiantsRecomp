@@ -74,7 +74,7 @@ Some tasks run on the dev box (Debian, user `dev`, 8 cores, no GPU). It builds a
 
 ## Running the game
 
-- **Take a game slot for every run.** Up to 2 game instances run at once (one instance uses up to 4 cores); a timing run (frame times, load times, performance) runs alone. Wrap the whole run: `tools/harness/gamelock.sh <command>` for a functional run (screenshots, menus, crash checks) and `tools/harness/gamelock.sh --timing <command>` only when you need wall-clock milliseconds (frame times, load times). A timing run stops every other agent while it waits and runs; frame counts, screenshots and menu checks are functional runs. A plain `flock "$XDG_RUNTIME_DIR/giants-recomp.lock"` counts as a timing run. Hold a slot at most 10 minutes per run, then release it and queue again. Plan what a run must read or capture before you take a slot.
+- **Take a game slot for every run.** Up to 2 game instances run at once (one instance uses up to 4 cores); a timing run (frame times, load times, performance) runs alone. Wrap the whole run: `tools/harness/gamelock.sh <command>` for a functional run (screenshots, menus, crash checks) and `tools/harness/gamelock.sh --timing <command>` only when you need wall-clock milliseconds (frame times, load times). A timing run stops every other agent while it waits and runs; frame counts, screenshots and menu checks are functional runs. A plain `flock "$XDG_RUNTIME_DIR/giants-recomp.lock"` counts as a timing run. Hold a slot at most 10 minutes per run, then release it and queue again. Plan what a run must read or capture before you take a slot. Scripts with a `GAME_SLOT_HELD=1` switch skip their own lock: set it only when the whole command already runs under `gamelock.sh`. The coordinator checks `/proc/locks` and stops games that hold no slot.
 - **Headless and muted.** Run under `gamescope --backend headless -W 1280 -H 720 --` with `SDL_VIDEODRIVER=x11`, `LD_LIBRARY_PATH=thirdparty/rexglue-sdk/out/linux-amd64` and the game options `--audio_mute`. Never open a visible window.
 - **Own save folder per run.** Pass `--user_data_root <your clone>/out/userdata/<run name>` on every run. The default, `~/.local/share/giantsrecomp`, holds saves that every instance would share and change; copy it into your folder first if a run needs an existing save.
 - **Quit when done.** Use `--harness_exit <seconds>` or stop the game yourself. Never leave it running.
@@ -121,6 +121,8 @@ Agents share a spend limit. Every token one agent wastes stops another.
 - No Co-Authored-By, Claude-Session or "Generated with" lines in commits or PRs.
 
 ## Reporting
+
+Before you report "ready to merge: yes" for a branch that changes game code, run `python3 tools/harness/check.py` on its final build and put the result in `tests:`. It needs `out/figure.src.dump`; copy it from `../GiantsRecomp-coord/out/`.
 
 Your reader is the coordinator agent. Reply with at most 10 lines, in this shape:
 
