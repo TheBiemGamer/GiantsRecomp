@@ -94,7 +94,7 @@ The easiest way to change settings is to press **F4** in-game. Everything is sav
 | Parts of the screen, or all of it, are blank | Set `gpu_allow_invalid_fetch_constants = true`. |
 | Overlay text is too small | Raise `ui_scale` in the F4 menu. |
 | It's slow or stuttery | Use the **Release** build. Some stutter the first time an effect shows up is normal and gets better the second time. Cutscenes are the heaviest part. |
-| Ultrawide: the picture or HUD looks stretched | Set `resolution` to your monitor's resolution, since that's what the ultrawide fixes use. Cutscene movies still stretch for now. |
+| Ultrawide: cutscene movies look stretched | Known limit for now. The game itself fits any window shape. |
 | Linux: the screen has a red tint | Known bug, and it isn't fixed yet. It shows up from the title screen onward. |
 | Linux laptop: it runs slowly | The automatic GPU pick can land on the integrated GPU. Set `vulkan_device` to your discrete GPU's index. |
 
