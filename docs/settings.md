@@ -20,7 +20,7 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 | --- | --- | --- | --- |
 | `resolution` | `""` | `"1920x1080"` | The window size at startup, like `"1920x1080"`, `"1440p"` or `"4k"`. The ultrawide fixes need this to be set to your screen's resolution. The installer asks for this one. |
 | `resolution_scale` | `1` | `2` | Renders at 1x to 8x the resolution, then scales down to your window. Sharper, but harder on your GPU. The installer asks for this one. |
-| `frame_rate_limit` | `0` | `60` | The highest frame rate. `0` means 30 FPS, the speed of the console. |
+| `frame_rate_limit` | `0` | `60` | The frame rate the game runs and draws at, from `1` to `1000`. `0` means 30 FPS, the speed of the console. With `game_step_floor_fix` on, the game keeps its normal speed from 20 FPS up; below 20 FPS it runs in slow motion, as on the console. |
 | `ultrawide_fov` | `true` | | On a screen wider than 16:9, widens the camera to fill the screen. |
 | `ultrawide_hud` | `true` | | On a screen wider than 16:9, moves the HUD to the screen edges and keeps menus in proportion. |
 | `present_use_actual_aspect` | `true` | | Shows the picture at the shape the game really renders, so the ultrawide picture is not squeezed. |
@@ -45,6 +45,7 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
 | `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. |
+| `game_step_floor_fix` | `true` | | Keeps the game at its normal speed above 120 FPS. The console game never moves time forward by less than 1/120 s per frame, so at a higher frame rate it runs too fast. Turn it off only to get the console behavior back. |
 | `language` | `"english"` | | The game's text and voice language: `"english"`, `"french"`, `"german"`, `"spanish"` or `"italian"`. |
 
 ## Folders
