@@ -231,10 +231,11 @@ end;
 function PortalModeTomlValue: AnsiString;
 begin
   case PortalModeCombo.ItemIndex of
-    1: Result := 'usb';
-    2: Result := 'none';
+    1: Result := 'software';
+    2: Result := 'usb';
+    3: Result := 'none';
   else
-    Result := 'software';
+    Result := 'hybrid';
   end;
 end;
 
@@ -283,7 +284,7 @@ begin
   ResolutionScale := IntToStr(ScaleValue);
 
   // These must match the default lines in giantsrecomp.toml.example exactly.
-  Contents := ReplaceAll(Contents, 'portal_mode = "software"', 'portal_mode = "' + PortalModeTomlValue + '"');
+  Contents := ReplaceAll(Contents, 'portal_mode = "hybrid"', 'portal_mode = "' + PortalModeTomlValue + '"');
   Contents := ReplaceAll(Contents, 'resolution = "1920x1080"', 'resolution = "' + ResolutionCombo.Items[ResolutionCombo.ItemIndex] + '"');
   Contents := ReplaceAll(Contents, 'resolution_scale = 2', 'resolution_scale = ' + ResolutionScale);
 
@@ -378,8 +379,9 @@ begin
   PortalModeCombo := TNewComboBox.Create(SettingsPage);
   PortalModeCombo.Parent := SettingsPage.Surface;
   PortalModeCombo.Style := csDropDownList;
-  PortalModeCombo.Items.Add('software (virtual Portal of Power)');
-  PortalModeCombo.Items.Add('usb (real Portal of Power over USB)');
+  PortalModeCombo.Items.Add('hybrid (virtual Portal of Power, plus a real one when plugged in)');
+  PortalModeCombo.Items.Add('software (virtual Portal of Power only)');
+  PortalModeCombo.Items.Add('usb (real Portal of Power over USB only)');
   PortalModeCombo.Items.Add('none (no portal)');
   PortalModeCombo.ItemIndex := 0;
   PortalModeCombo.Top := PortalModeLabel.Top + PortalModeLabel.Height + 4;

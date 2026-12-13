@@ -8,10 +8,10 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
-| `portal_mode` | `"software"` | | `"software"`: a virtual portal, pick figures with **F6**. `"usb"`: a real portal over USB. `"none"`: no portal. The installer asks for this one. |
+| `portal_mode` | `"hybrid"` | | `"hybrid"`: the virtual portal, plus a real portal over USB as soon as you plug one in; figures on the real portal appear on the virtual one as copies. `"software"`: a virtual portal only, pick figures with **F6**. `"usb"`: a real portal over USB only. `"none"`: no portal. The installer asks for this one. |
 | `portal_figures_dir` | `""` | | The folder the F6 figure picker lists `.dump` files from, including subfolders. Empty means the `figures` folder in your user data folder. |
 | `portal_figure` | `""` | | A figure dump to put on the portal at startup. The game saves its changes back to this file. |
-| `portal_audio` | `"auto"` | | Sound from the portal's speaker. `"auto"` plays it on the real portal in `usb` mode and on your PC speakers in `software` mode. `"off"` mutes it. |
+| `portal_audio` | `"auto"` | | Sound from the portal's speaker. `"auto"` plays it on the real portal in `usb` mode and on your PC speakers in `software` and `hybrid` mode. `"off"` mutes it. |
 | `portal_speaker_volume` | `1.0` | | Volume of the portal sound on your PC speakers, from `0.0` to `1.0`. |
 
 ## Graphics
