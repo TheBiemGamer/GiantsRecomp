@@ -1,0 +1,72 @@
+diff --git a/src/kernel/xboxkrnl/xboxkrnl_video.cpp b/src/kernel/xboxkrnl/xboxkrnl_video.cpp
+index eafb4f2..de7f295 100644
+--- a/src/kernel/xboxkrnl/xboxkrnl_video.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_video.cpp
+@@ -27,6 +27,8 @@
+ #include <rex/kernel/xboxkrnl/private.h>
+ #include <rex/kernel/xboxkrnl/rtl.h>
+ #include <rex/kernel/xboxkrnl/video.h>
++#include <vector>
++#include <algorithm>
+ #include <rex/logging.h>
+ #include <rex/hook.h>
+ #include <rex/types.h>
+@@ -175,7 +177,36 @@ void PreciseSleepUntil(std::chrono::steady_clock::time_point deadline) {
+ // since nothing else touches it concurrently.
+ std::atomic<rex::kernel::xboxkrnl::GuestFrameHook> guest_frame_hook{nullptr};
+ 
++struct PaceStats {
++  std::vector<double> late, over, interval;
++  int slept = 0, slight = 0, resync = 0;
++  std::chrono::steady_clock::time_point since{}, last_return{};
++};
++void PaceLog(PaceStats& p) {
++  auto pct = [](std::vector<double>& v, double q) {
++    if (v.empty()) return 0.0;
++    std::sort(v.begin(), v.end());
++    return v[size_t(q * (v.size() - 1))];
++  };
++  REXKRNL_INFO("PACE slept {} slight {} resync {} | entry-vs-deadline ms p1 {:.2f} p50 {:.2f} p99 {:.2f} | "
++               "sleep overshoot ms p50 {:.3f} p99 {:.3f} max {:.3f} | interval ms p1 {:.2f} p50 {:.2f} p99 {:.2f}",
++               p.slept, p.slight, p.resync, pct(p.late, .01), pct(p.late, .5), pct(p.late, .99),
++               pct(p.over, .5), pct(p.over, .99), pct(p.over, 1.0), pct(p.interval, .01),
++               pct(p.interval, .5), pct(p.interval, .99));
++}
+ void ThrottleGuestTickRate() {
++  static PaceStats ps;
++  struct Ret {
++    PaceStats& p;
++    ~Ret() {
++      auto t = std::chrono::steady_clock::now();
++      if (p.last_return != std::chrono::steady_clock::time_point{})
++        p.interval.push_back(std::chrono::duration<double, std::milli>(t - p.last_return).count());
++      p.last_return = t;
++      if (p.since == std::chrono::steady_clock::time_point{}) p.since = t;
++      if (t - p.since > std::chrono::seconds(5)) { PaceLog(p); p = PaceStats{}; p.since = t; p.last_return = t; }
++    }
++  } ret{ps};
+   const int32_t frame_rate_limit_value = REXCVAR_GET(frame_rate_limit);
+   // frame_rate_limit=0 means "unlimited" for the host present loop, but the guest sim can never
+   // safely go fully uncapped (that's the render-speed-coupled gameplay speed bug) -- fall back to
+@@ -191,16 +222,21 @@ void ThrottleGuestTickRate() {
+     next_tick_time = now + tick_duration;
+     return;
+   }
++  ps.late.push_back(std::chrono::duration<double, std::milli>(now - *next_tick_time).count());
+   if (now < *next_tick_time) {
++    ++ps.slept;
+     PreciseSleepUntil(*next_tick_time);
++    ps.over.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - *next_tick_time).count());
+     *next_tick_time += tick_duration;
+   } else if (now - *next_tick_time < tick_duration) {
++    ++ps.slight;
+     // Slightly late (less than one frame): keep the cadence rather than shifting the phase, so
+     // one slightly slow frame doesn't make every later frame land late too.
+     *next_tick_time += tick_duration;
+   } else {
+     // Fell far behind (e.g. a long loading stall) -- don't try to burst-catch-up, just resync to
+     // now so a single slow frame doesn't cause a run of instant frames afterward.
++    ++ps.resync;
+     *next_tick_time = now + tick_duration;
+   }
+ }

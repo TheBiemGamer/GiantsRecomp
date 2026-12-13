@@ -1,0 +1,327 @@
+// The portal prompt page "PortalPrompt_AtoJoin" hides the menu container and selects nothing, so
+// the picker is reached from the pause menu ("Game Paused"), which Start opens at the prompt too.
+// Our pause item is a clone of "Collections", which opens its page with "Menu - Open Menu"; our page
+// is a clone of "Game Paused" itself, a row that scrolls, with one button per figure file.
+
+#include "game_ui/portal_picker.h"
+
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+
+#include <rex/logging.h>
+#include <rex/memory/utils.h>
+#include <rex/system/kernel_state.h>
+#include <rex/system/xmemory.h>
+
+#include "game_ui/script_menu.h"
+#include "portal/figure_catalog.h"
+#include "portal/portal_device.h"
+#include "portal/software/software_portal.h"
+#include "portal/utf8_path.h"
+#include "portal_rex/portal_rex.h"
+
+namespace giantsrecomp::game_ui {
+namespace {
+
+constexpr uint32_t kFnListRemove = 0x822593D0;  // (list, index)
+constexpr uint32_t kVtScriptValue = 0x820DF500;
+
+struct Choice {
+  uint32_t item_def;
+  std::filesystem::path path;
+};
+
+uint32_t g_pause = 0;        // the "Game Paused" page def our item and page were made for
+uint32_t g_page = 0;         // our page def while it is in "menu page definitions"
+uint32_t g_title = 0;        // our page's title, kept for the whole run
+uint32_t g_item_choose = 0;  // pause item titles: nothing on the portal yet / a figure to swap
+uint32_t g_item_swap = 0;
+std::vector<Choice> g_choices;
+bool g_unpause = false;  // a figure was picked; unpause once "Game Paused" is back on top
+bool g_unpause_set = false;
+
+uint32_t TitleOf(uint32_t def) { return Target(Member(def, "title")); }
+
+int IndexOf(uint32_t set, uint32_t obj) {
+  for (uint32_t i = 0; obj && i < SetCount(set); ++i) {
+    if (SetAt(set, i) == obj) return int(i);
+  }
+  return -1;
+}
+
+uint32_t ByTitle(uint32_t set, const char* key) {
+  for (uint32_t i = 0; i < SetCount(set); ++i) {
+    if (Name(TitleOf(SetAt(set, i))) == key) return SetAt(set, i);
+  }
+  return 0;
+}
+
+int WithMember(uint32_t set, const char* member) {
+  for (uint32_t i = 0; i < SetCount(set); ++i) {
+    if (Member(SetAt(set, i), member)) return int(i);
+  }
+  return -1;
+}
+
+uint32_t EntryWithMember(uint32_t set, const char* member) {
+  const int i = WithMember(set, member);
+  return i < 0 ? 0 : SetAt(set, i);
+}
+
+void SetEntry(uint32_t set, int index, uint32_t obj) { W32(U32(U32(set + 0x18) + 0x14) + 4 * index, obj); }
+void ClearSet(uint32_t set) { W32(U32(set + 0x18) + 8, 0); }
+
+void SetOnly(uint32_t set, uint32_t obj) {
+  SetEntry(set, 0, obj);
+  W32(U32(set + 0x18) + 8, 1);
+}
+
+void InsertFirst(GuestCalls& g, uint32_t set, uint32_t obj) {
+  g.Append(set, obj);
+  for (int i = int(SetCount(set)) - 1; i > 0; --i) SetEntry(set, i, SetAt(set, i - 1));
+  SetEntry(set, 0, obj);
+}
+
+void RemoveNamed(GuestCalls& g, uint32_t set, const char* name) {
+  for (int i = int(SetCount(set)) - 1; i >= 0; --i) {
+    if (Name(SetAt(set, i)) == name) g.Call(kFnListRemove, U32(set + 0x18), uint32_t(i));
+  }
+}
+
+// The column of a "Scrolling Menu" scroll def that holds `item`.
+uint32_t ColumnOf(uint32_t scroll, uint32_t item) {
+  const uint32_t cols = Member(scroll, "cols");
+  for (uint32_t i = 0; i < SetCount(cols); ++i) {
+    if (IndexOf(Member(SetAt(cols, i), "items"), item) >= 0) return SetAt(cols, i);
+  }
+  return 0;
+}
+
+// Figures come from files only with a software portal; a real portal means real figures.
+bool Wanted() { return skylanders::GetSoftwarePortal() && !skylanders::RealPortalConnected(); }
+
+// The slot that holds a figure, or -1 when the portal is empty.
+int PlacedSlot() {
+  auto* portal = skylanders::GetSoftwarePortal();
+  for (int slot = 0; portal && slot < skylanders::portal::kMaxFigures; ++slot) {
+    if (portal->HasFigure(slot)) return slot;
+  }
+  return -1;
+}
+
+// Stable UTF-16 text per name; SetStringText keeps a guest buffer per pointer.
+const char16_t* Utf16(const std::string& s) {
+  static std::map<std::string, std::u16string> texts;
+  std::u16string& t = texts[s];
+  if (t.empty()) {
+    for (unsigned char c : s) t += c == '_' ? u' ' : c < 0x80 ? char16_t(c) : u'?';  // the game font is Latin only, without '_'
+  }
+  return t.c_str();
+}
+
+uint32_t NewTitle(GuestCalls& g, uint32_t source, const char16_t* text) {
+  const uint32_t title = g.Clone(source);
+  if (title) SetStringText(title, text);
+  return title;
+}
+
+// shortcut: the clones below keep one extra reference each (a few hundred bytes per pause page), as in options_menu.cpp.
+uint32_t BuildPage(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t source) {
+  const auto figures =
+      skylanders::portal::ScanFigureCatalog(skylanders::Utf8ToPath(REXCVAR_GET(portal_figures_dir)));
+  const uint32_t close_menu = SetAt(Member(pause, "back actions"), 0);
+  const int scroll_index = WithMember(Member(pause, "extra def data"), "cols");
+  const uint32_t scroll_src = scroll_index < 0 ? 0 : SetAt(Member(pause, "extra def data"), scroll_index);
+  const uint32_t col_src = ColumnOf(scroll_src, source);
+  if (figures.empty() || Name(close_menu) != "Menu - Close Menu" || !col_src) return 0;
+  if (!g_title && !(g_title = NewTitle(g, TitleOf(source), u"Choose a Skylander"))) return 0;
+
+  const uint32_t page = g.Clone(pause);
+  const uint32_t scroll = page ? g.Clone(scroll_src) : 0;
+  if (!scroll) return 0;
+  g.SetRef(Member(page, "title"), g_title);
+  // The pause menu's own show, hide and back-out would hide the pause menu or unpause on Back.
+  RemoveNamed(g, Member(page, "show macros"), "Pause Menu - Show");
+  ClearSet(Member(page, "hide macros"));
+  ClearSet(Member(page, "back-out macros"));
+  SetEntry(Member(page, "extra def data"), scroll_index, scroll);
+  W32(Member(scroll, "init at col index") + 0x20, 0);
+  const uint32_t options = Member(page, "menu options");
+  const uint32_t cols = Member(scroll, "cols");
+  ClearSet(options);
+  ClearSet(cols);
+  g_choices.clear();
+  for (const auto& figure : figures) {
+    const uint32_t item = g.Clone(source);
+    const uint32_t title = item ? g.Clone(TitleOf(source)) : 0;
+    const uint32_t col = title ? g.Clone(col_src) : 0;
+    if (!col) return 0;
+    SetStringText(title, Utf16(figure.display_name));
+    g.SetRef(Member(item, "title"), title);
+    SetOnly(Member(item, "button action macros"), close_menu);
+    SetOnly(Member(col, "items"), item);
+    g.Append(cols, col);
+    g.Append(options, item);
+    g_choices.push_back({item, figure.path});
+  }
+  g.SetRef(Member(page, "default menu option"), g_choices.front().item_def);
+  g.Append(defs, page);
+  REXLOG_INFO("portal picker: page {:08X} with {} figures", page, g_choices.size());
+  return page;
+}
+
+// Adds our item and page for a new "Game Paused" page def, or fixes the item's label after a figure change.
+void AddPauseItem(GuestCalls& g, uint32_t defs) {
+  const uint32_t pause = ByTitle(defs, "Game Paused");
+  const uint32_t options = Member(pause, "menu options");
+  const bool placed = PlacedSlot() >= 0;
+  for (uint32_t i = 0; pause == g_pause && IndexOf(defs, g_page) >= 0 && i < SetCount(options); ++i) {
+    const uint32_t title_ref = Member(SetAt(options, i), "title");
+    const uint32_t title = Target(title_ref);
+    if (!title || (title != g_item_choose && title != g_item_swap)) continue;
+    const uint32_t want = placed ? g_item_swap : g_item_choose;
+    if (title != want) g.SetRef(title_ref, want);
+    return;
+  }
+  const uint32_t source = ByTitle(options, "UI_Paused_Collection");
+  if (!source) return;
+  const int old = IndexOf(defs, g_page);
+  if (old >= 0) g.Call(kFnListRemove, U32(defs + 0x18), uint32_t(old));
+  g_pause = pause;
+  g_page = BuildPage(g, defs, pause, source);
+  if (!g_page) {
+    REXLOG_WARN("portal picker: could not build the page (no figure files, or Game Paused changed)");
+    return;
+  }
+  const uint32_t extra = Member(source, "extra def data");
+  const int open_index = WithMember(extra, "open menu");
+  const uint32_t scroll = EntryWithMember(Member(pause, "extra def data"), "cols");
+  const uint32_t col_src = ColumnOf(scroll, source);
+  if (!g_item_choose) g_item_choose = NewTitle(g, TitleOf(source), u"Choose a Skylander");
+  if (!g_item_swap) g_item_swap = NewTitle(g, TitleOf(source), u"Swap Skylander");
+  const uint32_t item = open_index >= 0 ? g.Clone(source) : 0;
+  const uint32_t open = item ? g.Clone(SetAt(extra, open_index)) : 0;
+  const uint32_t col = open ? g.Clone(col_src) : 0;
+  if (!col || !g_item_choose || !g_item_swap) return;
+  g.SetRef(Member(item, "title"), placed ? g_item_swap : g_item_choose);
+  g.SetRef(Member(open, "open menu"), g_title);
+  SetEntry(Member(item, "extra def data"), open_index, open);
+  SetOnly(Member(col, "items"), item);
+  if (placed) {
+    g.Append(Member(scroll, "cols"), col);
+    g.Append(options, item);
+  } else {
+    // At the prompt the item is what the player came for: first, focused and in view (focus does not scroll).
+    InsertFirst(g, Member(scroll, "cols"), col);
+    InsertFirst(g, options, item);
+    g.SetRef(Member(pause, "default menu option"), item);
+  }
+  REXLOG_INFO("portal picker: added '{}' to Game Paused", placed ? "Swap Skylander" : "Choose a Skylander");
+}
+
+// First object with this vtable and name in the game heap; script variables and strings are not in
+// the object directory, so they are found this way, once.
+uint32_t FindNamed(uint32_t vtable, const char* name) {
+  auto* memory = rex::system::kernel_state()->memory();
+  const uint8_t* base = memory->virtual_membase();
+  for (uint32_t page = 0xA0000000; page < 0xC0000000; page += 0x1000) {
+    auto* heap = memory->LookupHeap(page);
+    uint32_t protect = 0;
+    if (!heap || !heap->QueryProtect(page, &protect) || !(protect & rex::memory::kMemoryProtectRead)) continue;
+    for (uint32_t a = page; a < page + 0x1000; a += 4) {
+      if (rex::memory::load_and_swap<uint32_t>(base + a) == vtable && Name(a) == name) return a;
+    }
+  }
+  return 0;
+}
+
+// The Pause Controller's "trigger unpause", which the pause menu's back-out sets. A macro cannot be
+// run instead: "Pause Menu - Pause Menu Back-Out" as a button action got the wrong parameters and faulted.
+uint32_t TriggerUnpause() {
+  static uint32_t found = 0;
+  if (found && U32(found) == kVtScriptValue && Name(found) == "trigger unpause") return found;
+  found = FindNamed(kVtScriptValue, "trigger unpause");
+  REXLOG_INFO("portal picker: trigger unpause {:08X}", found);
+  return found;
+}
+
+// Adds the way to the picker to the portal prompt's text ("Please put a Skylander on the Portal of Power.").
+void HintAtPrompt() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  const uint32_t text = FindNamed(kVtStringInfo, "203_PortalError_TagTypeNotOnPortal");
+  const uint32_t chars = U32(text + 0x18);
+  if (!chars) {
+    REXLOG_WARN("portal picker: prompt text not found ({:08X})", text);
+    return;
+  }
+  static std::u16string hint;
+  const uint8_t* base = rex::system::kernel_state()->memory()->virtual_membase();
+  for (uint32_t a = chars; hint.size() < 256; a += 2) {
+    const char16_t c = rex::memory::load_and_swap<uint16_t>(base + a);
+    if (!c) break;
+    hint += c;
+  }
+  hint += u" Press START to choose a Skylander.";
+  SetStringText(text, hint.c_str());
+  REXLOG_INFO("portal picker: prompt text {:08X} now has the hint", text);
+}
+
+void Unpause(uint32_t root) {
+  if (Name(Path(root, {"current menu", "menu def", "title"})) != "Game Paused") {
+    if (g_unpause_set) g_unpause = g_unpause_set = false;  // the pause menu has closed
+    return;
+  }
+  const uint32_t trigger = TriggerUnpause();
+  if (!trigger) {
+    REXLOG_WARN("portal picker: 'trigger unpause' not found; the pause menu stays open");
+    g_unpause = false;
+    return;
+  }
+  // The controller clears the trigger even when a menu animation makes it wait, so set it until the page closes.
+  if (!U32(trigger + 0x20)) W32(trigger + 0x20, 1);
+  g_unpause_set = true;
+}
+
+void Pick(const Choice& c) {
+  int slot = PlacedSlot();
+  if (slot >= 0) skylanders::RemoveFigureFromSlot(slot);
+  if (slot < 0) slot = 0;
+  std::string error;
+  if (skylanders::PlaceFigureFromFile(slot, c.path, &error)) {
+    REXLOG_INFO("portal picker: placed {} in slot {}", c.path.string(), slot);
+    g_unpause = true;
+  } else {
+    REXLOG_WARN("portal picker: could not place {}: {}", c.path.string(), error);
+  }
+}
+
+}  // namespace
+
+void PortalPickerOnMacro(PPCContext& ctx, uint8_t* base, uint32_t root, uint32_t macro, bool accept) {
+  if (accept && g_page) {
+    const uint32_t item = Path(root, {"item info scratch", "item def"});
+    for (const Choice& c : g_choices) {
+      if (c.item_def == item) Pick(c);
+    }
+  }
+  if (g_unpause) Unpause(root);
+  const std::string name = Name(macro);
+  if (name != "Menu - Show Menu Page" && name != "Menu - Control Menus") return;
+  const uint32_t defs = Member(root, "menu page definitions");
+  GuestCalls g(ctx, base);
+  if (Wanted()) {
+    HintAtPrompt();
+    AddPauseItem(g, defs);
+    return;
+  }
+  const int index = IndexOf(defs, g_page);
+  if (index >= 0) g.Call(kFnListRemove, U32(defs + 0x18), uint32_t(index));
+  g_page = g_pause = 0;
+  g_choices.clear();
+}
+
+}  // namespace giantsrecomp::game_ui
