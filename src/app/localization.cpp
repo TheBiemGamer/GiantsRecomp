@@ -1,4 +1,4 @@
-#include "localization.h"
+#include "app/localization.h"
 
 #include <algorithm>
 #include <cctype>
@@ -30,9 +30,7 @@ std::string Lower(std::string s) {
 }  // namespace
 
 void ApplyLanguageSetting() {
-  // A direct --user_language / user_language=<n> override (raw, for experimentation) always
-  // wins: don't clobber it with whatever `language` defaults to (a real bug this had until now --
-  // it unconditionally overwrote user_language, silently discarding a direct override).
+  // A direct user_language setting wins over language.
   if (rex::cvar::HasNonDefaultValue("user_language")) {
     REXLOG_INFO("Language: user_language already set directly ({}); leaving it alone",
                REXCVAR_GET(user_language));

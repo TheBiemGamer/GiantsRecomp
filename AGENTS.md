@@ -7,11 +7,11 @@ Rules for AI agents working on GiantsRecomp, the ReXGlue static recompilation of
 | Role | Model | Does |
 |---|---|---|
 | Coordinator | Claude Opus 5.5, main thread | Plans, writes task specs, merges into `next`, reports to Noah. Writes no feature code. |
-| Prober | Claude Sonnet 5.5 | Finds facts in game code or in the running recomp. Reports evidence, writes no feature code. |
-| Builder | Claude Sonnet 5.5 | Builds what a spec describes, inside its file scope. |
+| Prober | Claude Opus 5.5 | Finds facts in game code or in the running recomp. Reports evidence, writes no feature code. |
+| Builder | Claude Opus 5.5 | Builds what a spec describes, inside its file scope. |
 | Escalation | Claude Opus 5.5 | Renderer and SDK core work, and tasks a prober or builder stopped on. |
 
-- **Work from your spec.** The coordinator writes one per task from [docs/task-spec.md](docs/task-spec.md). Touch only the files in its scope. If the work needs more, stop and report.
+- **Work from your spec.** The coordinator writes one per task from [docs/dev/task-spec.md](docs/dev/task-spec.md). Touch only the files in its scope. If the work needs more, stop and report.
 - **"Done" is the spec's checks.** A feature is done when it is measured: a harness run, a frame comparison or a timing measurement against the unchanged recomp. "It builds" is not done.
 - **Stopping is the escalation trigger.** After two failed tries at the same approach, stop. Your handoff must give the next agent what you tried, the evidence, and where it failed.
 
@@ -44,6 +44,7 @@ python3 -m venv out/tools/venv && out/tools/venv/bin/pip -q install cmake ninja
 cp ../GiantsRecomp-coord/out/build.sh out/ && systemd-run --user --scope -q -p MemoryMax=8G ./out/build.sh > out/build.log 2>&1
 ```
 
+- `out/build.sh` builds through ccache (`~/.local/bin/ccache`, shared cache in `~/.cache/ccache`, 30 GB). A clean build takes about 2.5 minutes cold and 30 s when the cache is warm. If your build dir was configured before 2026-12-13 12:00, delete `out/build/rel/` once so the new flags apply.
 - `out/build.sh` runs codegen the first time (about 100 MB in `generated/`), then a release build into `out/build/rel/`.
 - After a change to `config/default.toml` or the SDK's codegen, delete `generated/default/` and build again.
 - `rom/` is a copy-on-write copy of the player's own disc. Never write into it.
@@ -56,13 +57,13 @@ cp ../GiantsRecomp-coord/out/build.sh out/ && systemd-run --user --scope -q -p M
 - **Never take tsapZ's UI.** Not the F4 menu, HUD, portal menu, arrival bars or the asset readers behind them. tsapZ's non-UI fixes may be taken; keep the MIT and BSD-3-Clause notices.
 - **Benched:** the native Vulkan renderer (`gpu/native`). No cheats unless Noah asks.
 - **Any display.** UI anchors to a 16:9 safe area and works at any aspect ratio. Button prompts name actions; glyph sets are data.
-- **Settings have plain names.** A cvar a player sees gets a name and help text a player understands, and the README lists it.
+- **Settings have plain names.** A cvar a player sees gets a name and help text a player understands, and `docs/settings.md` lists it.
 - **Comments say why.** One line, two at most: a constraint, a trap or a non-obvious reason. Never restate the code.
 - **No new dependency** without the coordinator's OK; the coordinator asks Noah.
 
 ## Running the game
 
-- **One instance at a time, machine-wide.** Hold the lock for the whole run: `flock "$XDG_RUNTIME_DIR/giants-recomp.lock" <command>`, or `fcntl.flock` on that file in Python. The lock can be held for many minutes by another agent; wait for it.
+- **Take a game slot for every run.** Up to 3 game instances run at once; a timing run (frame times, load times, performance) runs alone. Wrap the whole run: `tools/harness/gamelock.sh <command>` for a functional run (screenshots, menus, crash checks) and `tools/harness/gamelock.sh --timing <command>` for a timing run. A plain `flock "$XDG_RUNTIME_DIR/giants-recomp.lock"` counts as a timing run. Hold a slot at most 10 minutes per run, then release it and queue again. Plan what a run must read or capture before you take a slot.
 - **Headless and muted.** Run under `gamescope --backend headless -W 1280 -H 720 --` with `SDL_VIDEODRIVER=x11`, `LD_LIBRARY_PATH=thirdparty/rexglue-sdk/out/linux-amd64` and the game options `--audio_mute`. Never open a visible window.
 - **Quit when done.** Use `--harness_exit <seconds>` or stop the game yourself. Never leave it running.
 - **Kill by PID.** Stop only processes you started, after checking `/proc/<pid>/cwd` is your clone. Never `pkill -f` or `killall`: other agents run the same binary.
@@ -73,7 +74,7 @@ cp ../GiantsRecomp-coord/out/build.sh out/ && systemd-run --user --scope -q -p M
 | Option | Does |
 |---|---|
 | `--harness_script <file>` | Plays a scripted controller input. |
-| `--harness_shots <frames>` | Saves frames at the given guest frame numbers. |
+| `--harness_shots <s:path.ppm,...>` | Saves a frame at each game time in seconds, to the given path. |
 | `--harness_memdump <spec>` | Dumps guest memory. |
 | `--harness_exit <s>` | Quits after this many seconds. |
 | `--harness_fps <n>` | Guest frame rate the harness assumes. |

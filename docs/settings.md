@@ -1,0 +1,55 @@
+# Settings
+
+This page lists every setting a player can change, with its default and what it does.
+
+Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-line flag such as `--portal_mode usb`. A flag overrides the file. The installer and a source build both create `giantsrecomp.toml` from [`giantsrecomp.toml.example`](../giantsrecomp.toml.example). Some settings in that file differ from the built-in default; the **Settings file** column shows those values.
+
+## Portal of Power
+
+| Setting | Default | Settings file | What it does |
+| --- | --- | --- | --- |
+| `portal_mode` | `"hybrid"` | | `"hybrid"`: the virtual portal, plus a real portal over USB as soon as you plug one in; figures on the real portal appear on the virtual one as copies. `"software"`: a virtual portal only, pick figures with **F6**. `"usb"`: a real portal over USB only. `"none"`: no portal. The installer asks for this one. |
+| `portal_figures_dir` | `""` | | The folder the F6 figure picker lists `.dump` files from, including subfolders. Empty means the `figures` folder in your user data folder. |
+| `portal_figure` | `""` | | A figure dump to put on the portal at startup. The game saves its changes back to this file. |
+| `portal_audio` | `"auto"` | | Sound from the portal's speaker. `"auto"` plays it on the real portal in `usb` mode and on your PC speakers in `software` and `hybrid` mode. `"off"` mutes it. |
+| `portal_speaker_volume` | `1.0` | | Volume of the portal sound on your PC speakers, from `0.0` to `1.0`. |
+
+## Graphics
+
+| Setting | Default | Settings file | What it does |
+| --- | --- | --- | --- |
+| `resolution` | `""` | `"1920x1080"` | The window size at startup, like `"1920x1080"`, `"1440p"` or `"4k"`. The installer asks for this one. |
+| `resolution_scale` | `1` | `2` | Renders at 1x to 8x the resolution, then scales down to your window. Sharper, but harder on your GPU. The installer asks for this one. |
+| `frame_rate_limit` | `0` | `60` | The highest frame rate. `0` means 30 FPS, the speed of the console. |
+| `ultrawide_fov` | `true` | | On a screen wider than 16:9, shows more of the scene at the sides instead of stretching the picture. Follows the window when you resize it. |
+| `ultrawide_hud` | `true` | | On a screen wider than 16:9, moves the HUD to the screen edges and keeps menus in proportion. |
+| `present_use_actual_aspect` | `true` | | On a screen wider than 16:9, shows the picture at the window's shape, so the ultrawide picture is not squeezed. |
+| `present_effect` | `"bilinear"` | | How the picture is scaled to your window. `"cas"` and `"fsr"` give a sharper image, but only the Windows build has them. |
+| `present_cas_additional_sharpness` | `0.0` | | Extra sharpness with `"cas"`, from `0.0` to `1.0`. |
+| `anisotropic_override` | `5` | `5` | Texture sharpness at a shallow angle: `5` = 16x, `4` = 8x, `2` = 2x, `1` = 1x, `0` = off, `-1` = what the game asks for. |
+| `gpu_allow_invalid_fetch_constants` | `false` | `true` | Fixes parts of the scene, or the whole screen, showing up blank. Keep it on. |
+| `vulkan_device` | `-1` | | **Linux only.** The GPU to use, by number. `-1` picks one for you. On a laptop, set your discrete GPU if the game runs slowly. |
+
+## Controls and overlays
+
+| Setting | Default | Settings file | What it does |
+| --- | --- | --- | --- |
+| `mnk_mode` | `false` | `true` | Lets the keyboard act as a controller. Set to `false` to use only a real controller. |
+| `mnk_mouse` | `false` | | Uses the mouse for the right stick. Off means the right stick uses the arrow keys only. |
+| `mnk_sensitivity` | `1.0` | | Mouse speed for the right stick, from `0.01` to `10.0`. |
+| `keybind_*` | see [Controls](../README.md#playing-with-keyboard-and-mouse) | | The key or keys for one controller button, for example `keybind_a = "Semicolon,Space"`. |
+| `ui_scale` | `1.0` | | The size of the F3, F4, F6 and F7 overlays. Try `1.5` or higher on a big or high-resolution screen. Takes effect after a restart. |
+
+## Game
+
+| Setting | Default | Settings file | What it does |
+| --- | --- | --- | --- |
+| `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. |
+| `language` | `"english"` | | The game's text and voice language: `"english"`, `"french"`, `"german"`, `"spanish"` or `"italian"`. |
+
+## Folders
+
+| Setting | Default | Settings file | What it does |
+| --- | --- | --- | --- |
+| `user_data_root` | `""` | | Where saves, achievements, the shader cache and figures go. Empty means `Documents\giantsrecomp` on Windows and `~/.local/share/giantsrecomp` on Linux. |
+| `game_data_root` | `"rom"` | | The folder that holds your game files. It works only as a command-line flag, not in the settings file. |
