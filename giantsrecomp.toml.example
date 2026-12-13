@@ -11,9 +11,10 @@ resolution = "1920x1080"                  # startup window size
 resolution_scale = 2                      # 1-8 supersample multiplier, 1 = off
 frame_rate_limit = 60                     # 0 = 30 FPS (the console speed)
 gpu_allow_invalid_fetch_constants = true  # works around a GPU quirk, on by default
-ultrawide_fov = true                      # widen camera FOV to match resolution's aspect ratio
+ultrawide_fov = true                      # widen the camera to the window's aspect ratio
 ultrawide_hud = true                      # lay out the HUD and menus for the real screen width
 # vulkan_device = -1                      # GPU index for multi-GPU systems, -1 = auto-pick
+# bloom_strength = 1.0                    # glow around bright areas: 0 = off, 1 = the game's, up to 3
 
 ["GPU"]
 anisotropic_override = 5                  # texture filtering: 5 = 16x, 3 = 4x, 0 = off
@@ -22,10 +23,7 @@ anisotropic_override = 5                  # texture filtering: 5 = 16x, 3 = 4x, 
 # ui_scale = 1.5                          # ImGui overlay font/widget scale
 
 ["UI/Presenter"]
-present_use_actual_aspect = true          # present the real rendered frame at 'resolution's real
-                                           # aspect instead of the reported video mode's -- matters
-                                           # together with ultrawide_fov above
-# bloom_strength = 1.0                    # glow around bright areas: 0 = off, 1 = the game's, up to 3
+present_use_actual_aspect = true          # show the frame at the window's real aspect ratio
 
 ["Input"]
 mnk_mode = true                           # enable keyboard/mouse controller emulation
