@@ -7,8 +7,8 @@ Rules for AI agents working on GiantsRecomp, the ReXGlue static recompilation of
 | Role | Model | Does |
 |---|---|---|
 | Coordinator | Claude Opus 5.5, main thread | Plans, writes task specs, merges into `next`, reports to Noah. Writes no feature code. |
-| Prober | Claude Sonnet 5.5 | Finds facts in game code or in the running recomp. Reports evidence, writes no feature code. |
-| Builder | Claude Sonnet 5.5 | Builds what a spec describes, inside its file scope. |
+| Prober | Claude Opus 5.5 | Finds facts in game code or in the running recomp. Reports evidence, writes no feature code. |
+| Builder | Claude Opus 5.5 | Builds what a spec describes, inside its file scope. |
 | Escalation | Claude Opus 5.5 | Renderer and SDK core work, and tasks a prober or builder stopped on. |
 
 - **Work from your spec.** The coordinator writes one per task from [docs/task-spec.md](docs/task-spec.md). Touch only the files in its scope. If the work needs more, stop and report.
