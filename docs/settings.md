@@ -33,7 +33,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | --- | --- | --- | --- |
 | `resolution` | `""` | `"1920x1080"` | The window size at startup, like `"1920x1080"`, `"1440p"` or `"4k"`. The installer asks for this one. |
 | `resolution_scale` | `1` | `2` | Renders at 1x to 8x the resolution, then scales down to your window. Sharper, but harder on your GPU. The installer asks for this one. |
-| `frame_rate_limit` | `0` | `60` | The highest frame rate. `0` means 30 FPS, the speed of the console. |
+| `frame_rate_limit` | `0` | `60` | The frame rate the game runs and draws at, from `1` to `1000`. `0` means 30 FPS, the speed of the console. With `game_step_floor_fix` on, the game keeps its normal speed from 20 FPS up; below 20 FPS it runs in slow motion, as on the console. |
 | `ultrawide_fov` | `true` | | On a screen wider than 16:9, shows more of the scene at the sides instead of stretching the picture. Follows the window when you resize it. |
 | `ultrawide_hud` | `true` | | On a screen wider than 16:9, moves the HUD to the screen edges and keeps menus in proportion. |
 | `present_use_actual_aspect` | `true` | | On a screen wider than 16:9, shows the picture at the window's shape, so the ultrawide picture is not squeezed. |
@@ -60,7 +60,10 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | --- | --- | --- | --- |
 | `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. |
 | `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
+| `game_step_floor_fix` | `true` | | Keeps the game at its normal speed above 120 FPS. The console game never moves time forward by less than 1/120 s per frame, so at a higher frame rate it runs too fast. Turn it off only to get the console behavior back. |
 | `movie_skip_button` | `"off"` | | The controller button that ends the movie that is playing: `"off"`, `"start"`, `"a"` or `"start_or_a"`. |
+| `movie_skip_with_a` | `true` | | **A** skips a story movie, as **Start** does. The Skylander movies in the menus are not affected. |
+| `cutscene_skip_always` | `false` | | Lets **Y**, the game's cutscene skip button, also skip the cutscenes the game marks as unskippable or skippable on a replay only, such as boss-phase scenes. Their skip was not tested by the developers, so a level can break. |
 | `nightmare_from_start` | `false` | | Offers Nightmare difficulty for a new game without finishing Story Mode first. Your save is not changed. |
 | `language` | `"english"` | | The game's text and voice language: `"english"`, `"french"`, `"german"`, `"italian"`, `"spanish"` (Spain), `"spanish_latam"` (Latin America), `"portuguese"`, `"dutch"`, `"swedish"`, `"norwegian"`, `"danish"` or `"finnish"`. |
 

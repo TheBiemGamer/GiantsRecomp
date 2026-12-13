@@ -19,6 +19,7 @@
 #include <rex/ppc/context.h>
 
 #include "game_ui/game_ui.h"
+#include "game_ui/portal_picker.h"
 #include "game_ui/script_menu.h"
 #include "game_ui/settings_file.h"
 
@@ -474,6 +475,7 @@ REX_HOOK_RAW(ScriptOpUseMacro) {
   last = cur;
   const uint32_t root = MenuRoot();
   if (!root) return;
+  PortalPickerOnMacro(ctx, base, root, cur, action == Action::kAccept);
   if (action == Action::kDpad) {
     const uint32_t info = Path(root, {"input scratch", "selection cur"});
     if (SettingIndex(Target(Member(info, "item def"))) >= 0) g_item_info = info;  // read once the macro has run
