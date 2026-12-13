@@ -11,7 +11,7 @@ Rules for AI agents working on GiantsRecomp, the ReXGlue static recompilation of
 | Builder | Claude Opus 5.5 | Builds what a spec describes, inside its file scope. |
 | Escalation | Claude Opus 5.5 | Renderer and SDK core work, and tasks a prober or builder stopped on. |
 
-- **Work from your spec.** The coordinator writes one per task from [docs/task-spec.md](docs/task-spec.md). Touch only the files in its scope. If the work needs more, stop and report.
+- **Work from your spec.** The coordinator writes one per task from [docs/dev/task-spec.md](docs/dev/task-spec.md). Touch only the files in its scope. If the work needs more, stop and report.
 - **"Done" is the spec's checks.** A feature is done when it is measured: a harness run, a frame comparison or a timing measurement against the unchanged recomp. "It builds" is not done.
 - **Stopping is the escalation trigger.** After two failed tries at the same approach, stop. Your handoff must give the next agent what you tried, the evidence, and where it failed.
 
@@ -56,7 +56,7 @@ cp ../GiantsRecomp-coord/out/build.sh out/ && systemd-run --user --scope -q -p M
 - **Never take tsapZ's UI.** Not the F4 menu, HUD, portal menu, arrival bars or the asset readers behind them. tsapZ's non-UI fixes may be taken; keep the MIT and BSD-3-Clause notices.
 - **Benched:** the native Vulkan renderer (`gpu/native`). No cheats unless Noah asks.
 - **Any display.** UI anchors to a 16:9 safe area and works at any aspect ratio. Button prompts name actions; glyph sets are data.
-- **Settings have plain names.** A cvar a player sees gets a name and help text a player understands, and the README lists it.
+- **Settings have plain names.** A cvar a player sees gets a name and help text a player understands, and `docs/settings.md` lists it.
 - **Comments say why.** One line, two at most: a constraint, a trap or a non-obvious reason. Never restate the code.
 - **No new dependency** without the coordinator's OK; the coordinator asks Noah.
 

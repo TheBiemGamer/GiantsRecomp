@@ -1,7 +1,7 @@
 # Portal wire protocol
 
 The command set and frame layout the game and a Portal of Power exchange. See
-`docs/architecture.md` for where this fits (`PortalDevice`, `SoftwarePortal`, `UsbPortal`).
+`docs/dev/architecture.md` for where this fits (`PortalDevice`, `SoftwarePortal`, `UsbPortal`).
 
 ## Frames
 
