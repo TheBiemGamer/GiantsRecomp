@@ -44,7 +44,7 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
-| `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. |
+| `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. Also in the game's Settings > General as "Skip intro movies", on the title screen and in the pause menu; a change there is saved to `giantsrecomp.toml`. |
 | `language` | `"english"` | | The game's text and voice language: `"english"`, `"french"`, `"german"`, `"spanish"` or `"italian"`. |
 
 ## Folders

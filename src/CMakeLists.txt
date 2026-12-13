@@ -4,6 +4,9 @@ set(GIANTSRECOMP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/app/localization.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/intro_skip_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/ultrawide_hook.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/game_ui/options_menu.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/game_ui/script_menu.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/game_ui/settings_file.cpp
 )
 
 if(NOT WIN32)
