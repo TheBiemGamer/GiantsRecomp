@@ -122,6 +122,8 @@ Agents share a spend limit. Every token one agent wastes stops another.
 
 ## Reporting
 
+Before you report "ready to merge: yes" for a branch that changes game code, run `python3 tools/harness/check.py` on its final build and put the result in `tests:`. It needs `out/figure.src.dump`; copy it from `../GiantsRecomp-coord/out/`.
+
 Your reader is the coordinator agent. Reply with at most 10 lines, in this shape:
 
 ```text
