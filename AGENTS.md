@@ -44,6 +44,7 @@ python3 -m venv out/tools/venv && out/tools/venv/bin/pip -q install cmake ninja
 cp ../GiantsRecomp-coord/out/build.sh out/ && systemd-run --user --scope -q -p MemoryMax=8G ./out/build.sh > out/build.log 2>&1
 ```
 
+- `out/build.sh` builds through ccache (`~/.local/bin/ccache`, shared cache in `~/.cache/ccache`, 30 GB). A clean build takes about 2.5 minutes cold and 30 s when the cache is warm. If your build dir was configured before 2026-12-13 12:00, delete `out/build/rel/` once so the new flags apply.
 - `out/build.sh` runs codegen the first time (about 100 MB in `generated/`), then a release build into `out/build/rel/`.
 - After a change to `config/default.toml` or the SDK's codegen, delete `generated/default/` and build again.
 - `rom/` is a copy-on-write copy of the player's own disc. Never write into it.
