@@ -98,7 +98,7 @@ def main():
     p.add_argument("--label", default="latest", help="Run folder: out/check/<label>/.")
     p.add_argument("--tolerance", type=float, default=2.5,
                    help="Largest mean pixel difference (0-255) to the reference shot. Two runs of one "
-                        "binary differ by 0.4 to 1.8 on these frames (waterfall, plants, idle "
+                        "binary differ by 0.4 to 2.0 on these frames (waterfall, plants, idle "
                         "animation); anisotropic_override=0 scores 3.1 to 3.5.")
     p.add_argument("--title-tolerance", type=float, default=8.0,
                    help="Largest mean pixel difference of the title logo to the reference.")
@@ -126,7 +126,7 @@ def main():
     check("level loads", first, f"frame {IDLE[0]} at {first['wall']} s" if first else "no level frame")
     pa, pb = (lv.get(f, {}).get("player") for f in WALK)
     moved = math.dist(pa, pb) if pa and pb else 0
-    check("input moves player", moved > 1, f"{moved:.1f} m between timeline frames {WALK[0]} and {WALK[-1]}")
+    check("input moves player", moved > 1, f"{moved:.1f} m between frames {WALK[0]} and {WALK[-1]}")
     last = lv.get(WALK[-1])
     fps = (last["frame"] - first["frame"]) / (last["wall"] - first["wall"]) if first and last else 0
     check("frame rate", fps >= a.min_fps, f"{fps:.1f} guest fps over the level (floor {a.min_fps})")
