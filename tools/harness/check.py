@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Is this build good? Boots the front end to the title screen, then loads Level 213 and plays the
+walk/attack input, and checks the result against references from a reference binary.
+
+  check.py --make-ref out/base/giantsrecompiled   # once: references in out/harness-ref/
+  check.py                                        # this clone's release build
+  check.py --bin other/giantsrecompiled --extra "--resolution_scale=2"
+
+Prints one PASS/FAIL table, writes out/check/<label>/check.json and exits 1 on any failure.
+Two functional runs (common.lock), each in its own game slot.
+"""
+import argparse
+import json
+import math
+import os
+import signal
+import subprocess
+import sys
+import time
+
+import capture
+import common
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REF = os.path.join(common.ROOT, "out/harness-ref")
+# Fixed so the shots are small and every binary renders the same size, whatever its toml says.
+# Both runs use the host clock at the console's 30 Hz: lockstep runs the front end at 5 fps and the
+# level at 10-15 fps on a shared machine.
+SETTINGS = "--resolution=1280x720 --resolution_scale=1 --frame_rate_limit=30"
+TITLE_FRAME = 600            # Guest frames from boot: the title menu is up.
+# The title background moves; the logo does not (frames 300-2700 of one run: 1.4 to 6.2).
+LOGO = (0.15, 0.1, 0.85, 0.6)
+IDLE = [2000, 2075, 2150]    # After the chapter intro (gone by 1900), before the first input at 2160.
+WALK = [2400, 2700]          # Walking and attacking.
+
+
+def run_capture(out, args, timeout):
+    """capture.py in a subprocess, stopped if the game runs longer than timeout seconds (the wait
+    for a game slot does not count). Returns (exit code, shot rows, hung)."""
+    stdout = out + ".stdout"
+    with open(stdout, "w") as f:
+        proc = subprocess.Popen([sys.executable, os.path.join(HERE, "capture.py"), "--out", out, *args],
+                                stdout=f, stderr=subprocess.STDOUT)
+    started, hung = None, False
+    while proc.poll() is None:
+        time.sleep(1)
+        if started is None and os.path.exists(os.path.join(out, "log.txt")):
+            started = time.time()
+        if started and time.time() - started > timeout:
+            hung = True
+            proc.terminate()  # capture.py stops the game on SIGTERM.
+            proc.wait()
+    rows = []
+    for line in open(stdout):
+        if line.startswith("{"):
+            rows.append(json.loads(line))
+    return proc.returncode, {r["timeline_frame"]: r for r in rows}, hung
+
+
+def capture_all(binary, out, extra, timeouts):
+    script = []
+    for pad, n in capture.parse_script(open(capture.DEFAULT_SCRIPT).read().strip(), 30):
+        script.append(f"{pad}:{n}f")
+        if sum(int(s.split(":")[1][:-1]) for s in script) > WALK[-1]:
+            break
+    os.makedirs(out, exist_ok=True)
+    walk = os.path.join(out, "walk.txt")
+    open(walk, "w").write(",".join(script))
+    opts = f"--extra={SETTINGS} {extra}".strip()
+    fe = run_capture(os.path.join(out, "fe"), ["--bin", binary, "--front-end", "--free", "--frames", str(TITLE_FRAME),
+                                               "--no-state", "--figure=", "--script=", opts], timeouts[0])
+    level = run_capture(os.path.join(out, "level"), ["--bin", binary, "--free", "--frames", ",".join(map(str, IDLE + WALK)),
+                                                     "--script", walk, opts], timeouts[1])
+    return fe, level
+
+
+def crop(img, box):
+    w, h, rgb = img
+    x0, y0, x1, y1 = int(w * box[0]), int(h * box[1]), int(w * box[2]), int(h * box[3])
+    return x1 - x0, y1 - y0, b"".join(rgb[(y * w + x0) * 3:(y * w + x1) * 3] for y in range(y0, y1))
+
+
+def score(a, b, box=(0, 0, 1, 1)):
+    try:
+        ia, ib = common.read_png(a), common.read_png(b)
+        if ia[:2] != ib[:2]:
+            return math.inf
+        return round(common.mean_diff(crop(ia, box), crop(ib, box)), 2)
+    except (OSError, ValueError):
+        return math.inf  # Missing frame or another size.
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--bin", default=common.BIN, help="Binary to check (default: this clone's release build).")
+    p.add_argument("--make-ref", metavar="BINARY", help="Write references from this binary to out/harness-ref/.")
+    p.add_argument("--extra", default="", help="Extra game options for the checked binary, as --name=value.")
+    p.add_argument("--label", default="latest", help="Run folder: out/check/<label>/.")
+    p.add_argument("--tolerance", type=float, default=2.5,
+                   help="Largest mean pixel difference (0-255) to the reference shot. Two runs of one "
+                        "binary differ by 0.4 to 1.8 on these frames (waterfall, plants, idle "
+                        "animation); anisotropic_override=0 scores 3.1 to 3.5.")
+    p.add_argument("--title-tolerance", type=float, default=8.0,
+                   help="Largest mean pixel difference of the title logo to the reference.")
+    p.add_argument("--title-limit", type=float, default=120, help="Seconds from launch to the title menu.")
+    p.add_argument("--min-fps", type=float, default=25,
+                   help="Lowest guest frames per second over the level (capped at 30).")
+    a = p.parse_args()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    binary = a.make_ref or a.bin
+    out = REF if a.make_ref else os.path.join(common.ROOT, "out/check", a.label)
+    if not a.make_ref and not os.path.exists(os.path.join(REF, "ref.json")):
+        sys.exit(f"no references in {REF}; run check.py --make-ref <binary> first")
+    t0 = time.time()
+    (fe_rc, fe, fe_hung), (lv_rc, lv, lv_hung) = capture_all(binary, out, "" if a.make_ref else a.extra, (120, 240))
+
+    rows = []
+    def check(name, ok, detail):
+        rows.append({"check": name, "pass": bool(ok), "detail": detail})
+
+    title = fe.get(TITLE_FRAME)
+    check("boots", fe or lv, f"front end: {len(fe)} shots, level: {len(lv)} shots")
+    check("title in time", title and title["wall"] <= a.title_limit,
+          f"frame {TITLE_FRAME} at {title['wall']} s (limit {a.title_limit} s)" if title else "title frame not reached")
+    first = lv.get(IDLE[0])
+    check("level loads", first, f"frame {IDLE[0]} at {first['wall']} s" if first else "no level frame")
+    pa, pb = (lv.get(f, {}).get("player") for f in WALK)
+    moved = math.dist(pa, pb) if pa and pb else 0
+    check("input moves player", moved > 1, f"{moved:.1f} m between timeline frames {WALK[0]} and {WALK[-1]}")
+    last = lv.get(WALK[-1])
+    fps = (last["frame"] - first["frame"]) / (last["wall"] - first["wall"]) if first and last else 0
+    check("frame rate", fps >= a.min_fps, f"{fps:.1f} guest fps over the level (floor {a.min_fps})")
+    check("no crash or hang", fe_rc == 0 and lv_rc == 0 and not fe_hung and not lv_hung,
+          f"exit codes {fe_rc}/{lv_rc}" + (", hung (stopped)" if fe_hung or lv_hung else ""))
+    if not a.make_ref:
+        png = lambda d, f: (os.path.join(REF, d, f"f{f:06d}.png"), os.path.join(out, d, f"f{f:06d}.png"))
+        logo = score(*png("fe", TITLE_FRAME), LOGO)
+        idle = [score(*png("level", f)) for f in IDLE]
+        check("title image", logo <= a.title_tolerance, f"logo {logo} (tolerance {a.title_tolerance})")
+        check("idle frames", max(idle) <= a.tolerance, f"{', '.join(map(str, idle))} (tolerance {a.tolerance})")
+        if logo > a.title_tolerance or max(idle) > a.tolerance:
+            for d in ("fe", "level"):
+                subprocess.run([sys.executable, os.path.join(HERE, "compare.py"), "--out", os.path.join(out, "cmp-" + d),
+                                "--dirs", os.path.join(REF, d), os.path.join(out, d)], stdout=subprocess.DEVNULL)
+
+    ok = all(r["pass"] for r in rows)
+    result = {"binary": os.path.realpath(binary), "extra": a.extra, "pass": ok, "seconds": round(time.time() - t0),
+              "checks": rows, "reference": REF}
+    json.dump(result, open(os.path.join(out, "ref.json" if a.make_ref else "check.json"), "w"), indent=1)
+    w = max(len(r["check"]) for r in rows)
+    for r in rows:
+        print(f"{'PASS' if r['pass'] else 'FAIL'}  {r['check']:{w}}  {r['detail']}")
+    print(f"{'PASS' if ok else 'FAIL'}: {os.path.realpath(binary)} in {result['seconds']} s; details in {out}"
+          + ("" if ok or a.make_ref else f"; sheets in {out}/cmp-*"))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

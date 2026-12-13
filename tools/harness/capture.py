@@ -144,7 +144,8 @@ def main(argv=None):
                 events += [(f, 2, None) for f in range(first, last + 1)]
             for f, kind, pad in sorted(events, key=lambda e: e[:2]):
                 st = ctl.run_to(base + f)
-                if st["frame"] != base + f and (kind == 1 or pad != "none"):
+                # On the host clock the guest may run a frame past the target before it pauses.
+                if level and st["frame"] != base + f and (kind == 1 or pad != "none"):
                     raise RuntimeError(f"timeline frame {f} is before the level start was found "
                                        f"(guest frame {st['frame']}); move it later")
                 if kind == 0:

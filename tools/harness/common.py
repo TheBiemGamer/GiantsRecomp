@@ -81,7 +81,7 @@ class Game:
     The SDK libraries load from the binary's folder, then the SDK's out folder, unless libs is given.
     """
 
-    def __init__(self, args, log_path, binary=BIN, libs=None):
+    def __init__(self, args, log_path, binary=BIN, libs=None, size=(1280, 720)):
         self.binary = os.path.realpath(binary)
         # The clone's build keeps librexruntime.so in the SDK's out folder; a copied binary keeps
         # its libraries next to it, and that folder comes first.
@@ -90,7 +90,7 @@ class Game:
         self.log = open(log_path, "w")
         self.proc = subprocess.Popen(
             ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G",
-             "gamescope", "--backend", "headless", "-W", "1280", "-H", "720", "--",
+             "gamescope", "--backend", "headless", "-W", str(size[0]), "-H", str(size[1]), "--",
              self.binary, "--audio_mute", *args],
             cwd=ROOT, env=env, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
 

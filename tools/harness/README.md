@@ -1,6 +1,23 @@
 # Harness scripts
 
-Scripts that drive or measure the game through `src/harness/`. One line each.
+Scripts that drive or measure the game through `src/harness/`. Start with these two:
+
+| Command | Answers |
+|---|---|
+| `check.py` | Is this build good? Boots to the title, loads Level 213 with the walk/attack input and checks boot, title time, level load, input, frame rate, crash or hang, and the title and idle frames against references. One PASS/FAIL table; exits 1 on a failure. About 2 minutes of game time in two functional runs, plus the wait for a slot. |
+| `perf.py --label <name> [--scale 2] [--runs 2]` | How fast is it? Frame time avg, p1, p50, p99 over 1300 frames of Level 213 walking, CPU per thread, GPU busy and a GPU- or CPU-bound hint. Writes `out/perf/<name>/perf.json`. A timing run (runs alone). |
+
+```sh
+python3 tools/harness/check.py --make-ref out/base/giantsrecompiled   # once per reference binary, into out/harness-ref/
+python3 tools/harness/check.py [--bin <binary>] [--extra "--name=value ..."]
+python3 tools/harness/perf.py --label s1 --runs 2
+python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.json
+```
+
+- `check.py` runs at 1280x720, `resolution_scale` 1 and 30 Hz on the host clock, whatever the binary's toml says (lockstep is too slow on a shared machine). The idle frames must be within 2.5 of the reference: two runs of one binary differ by 0.4 to 1.8 (waterfall, plants, idle animation), `--anisotropic_override=0` scores 3.1 to 3.5, so a change smaller than that can pass. The title background moves, so only the logo is compared (tolerance 8). On a failure, sheets land in `out/check/<label>/cmp-*`.
+- `perf.py` runs on the host clock, uncapped, as a player does; lockstep would cap the frame rate. The default window, guest frames 8500 to 9800 with `gfx1_walk.txt` as input, is Spyro walking in the courtyard with the HUD up (the GFX1 window). `--frames first:last` picks another window (guest frames from boot), `--extra` passes more options. With `--limit 30` the guest thread sleeps between frames, so CPU% x 33.3 ms is its work per frame (the GFX1 method). `--harness_frametimes=<file>` is the game option behind it (host ns per guest frame, written when the harness exits).
+
+## Other scripts
 
 - `frame_diff.py a.ppm b.ppm ...`: mean pixel difference between pairs of `--harness_shots` frames.
 - `common.py`: shared helpers for scripts: game slots (`lock()`, `lock(timing=True)`, the protocol of `gamelock.sh`), a headless muted launch, kill by PID, the control socket client, script clock and player reads, PNG files and pixel differences. `python3 common.py` runs its self-check.
@@ -25,13 +42,10 @@ Scripts that drive the recomp headless and muted under the machine-wide game loc
 
 | Script | Does |
 |---|---|
-| `gfx_run.py` | One uncapped or capped run with frame times (`--harness_frametimes`), per-thread CPU and GPU busy samples, and optional frames. Writes `summary.json`. |
 | `gfx_shots.py` | Runs paused on the control socket, steps to chosen guest frames, saves the guest output (`*_guest.ppm`) and the final window picture from gamescope (`*_win.png`). |
+| `gfx1_matrix_b.py` | The GFX1 AA image set: the same Level 213 frames under each AA option at 1440p, through `gfx_shots.py`. |
 | `crop_sheet.py` | Side-by-side crop sheet of the same regions from several images. |
 | `draw_order.py` | Per-frame summary of a `draw_log.txt`: hash order, render target sizes, copies between passes. Needs `patches/sdk-draw-log.patch` applied to the SDK. |
-| `gfx1_matrix_a.py`, `gfx1_matrix_b.py` | The GFX1 frame-time matrix (scale x output size) and AA image set. `gfx1_walk.txt` is their input script. |
-| `gfx1_matrix_c.py` | 30 Hz capped run for CPU work per frame (guest thread sleeps, so CPU% x 33.3 ms is real work). Input `gfx1_walk_30hz.txt`. |
-| `perf_table.py` | Table of `summary.json` files from `gfx_run.py`. |
 | `patches/sdk-draw-log.patch` | Probe-only SDK patch: `--draw_log=<file>` writes one line per draw, copy and swap; `--draw_log_start=<swap>` and `--draw_log_frames=<n>` limit it to a window. Each draw also lists depth state, viewport, non-zero shader constants (`K`) and the pixel shader's textures (`T`); each copy lists its source and destination. Not for merging. |
 
 Pass game options as `--name=value`. The `--name value` form is not parsed for cvars that register late (the GPU plugin and presenter ones).
