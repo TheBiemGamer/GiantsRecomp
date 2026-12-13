@@ -14,6 +14,7 @@ gpu_allow_invalid_fetch_constants = true  # works around a GPU quirk, on by defa
 ultrawide_fov = true                      # widen the camera to the window's aspect ratio
 ultrawide_hud = true                      # lay out the HUD and menus for the real screen width
 # vulkan_device = -1                      # GPU index for multi-GPU systems, -1 = auto-pick
+# bloom_strength = 1.0                    # glow around bright areas: 0 = off, 1 = the game's, up to 3
 
 ["GPU"]
 anisotropic_override = 5                  # texture filtering: 5 = 16x, 3 = 4x, 0 = off
@@ -29,6 +30,9 @@ mnk_mode = true                           # enable keyboard/mouse controller emu
 
 ["Game"]
 skip_intro = true                         # skip the Activision and Toys for Bob logo movies
+# skip_opening_movie = false              # skip the opening movie of a new game
+# movie_skip_button = "off"               # button that ends a movie: off, start, a, start_or_a
+# nightmare_from_start = false            # offer Nightmare for a new game; the save is not changed
 
 ["Runtime"]
 # user_data_root = "C:\\path\\to\\folder" # empty = Documents\giantsrecomp
