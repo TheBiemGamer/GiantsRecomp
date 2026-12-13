@@ -10,10 +10,13 @@ Scripts that drive the recomp headless and muted (each run holds a game slot thr
 | `perf.sh <figure.dump> <out-dir>` | Level 213 with no frame cap: average and 1% low frame time over 60 s of gameplay. |
 | `frontend.sh <out-dir>` | Boots a copy of `rom/` at the title screen with the intro movies on, for 60 harness seconds. |
 | `socket_check.sh <figure.dump> <out-dir>` | Level 213 with the control socket: checks pause, step, shot, peek, poke, resume and quit. |
-| `figure_time.sh <figure.dump> <out-dir>` | Level 213: seconds from portal start until the game first writes the figure (reads it in). |
+| `figure_time.sh <figure.dump> <out-dir>` | Level 213: guest frame and seconds until the game first writes the figure (reads it in). A timing run. |
 | `frametimes.py <socket> <start-frame> <seconds>` | Measures guest frame times through the control socket. |
 | `frame_diff.py a.ppm b.ppm ...` | Mean pixel difference between pairs of `--harness_shots` frames. |
 | `imgdiff.py <dir-a> <dir-b> [diff-dir]` | Mean absolute pixel difference between frames of the same name. |
+| `uw1_shots.sh bin w h prefix times [options]` | Runs the game headless at a window size and saves the game frame and the presented window at the given game times. |
+| `uw1_resize.sh bin prefix w h new_w new_h` | `uw1_shots.sh` at 20, 45 and 60 s with the game windowed, resized from w x h to new_w x new_h after the 45 s frame. |
+| `uw1_compare.py a.ppm b.ppm ...` | Mean pixel difference between frames of different sizes, after scaling both to the smaller size. |
 | `sheet.py <dir> <out.png>` | Contact sheet of the frames in a folder. |
 
 The game writes to the figure it is given, so `gameplay.sh` and `perf.sh` give each run a fresh copy of it.
