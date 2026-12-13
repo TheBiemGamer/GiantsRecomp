@@ -17,8 +17,10 @@ press a 4; press dright; focus "UI_Paused_Options" ddown
 open Options_PlayMenu_Title; open Options_Item_General; page "title settings"; shot fe_general
 focus "Skip intro" ddown; page "title focus"; shot fe_skip
 press dleft; shot fe_skip_left
-press b 2; press b 2; focus "Kingdom Adventure" dleft; press a 4; page "save slots"; press a 50
-press start 2; focus "UI_Paused_Options" dright || focus "UI_Paused_Options" dleft
+press b 2; press b 2; focus "Kingdom Adventure" dleft; press a 4; page "save slots"; press a 30
+# A new save plays the opening scenes first: start skips them, then opens the pause menu.
+i=0; until state | grep -q "Game Paused"; do i=$((i+1)); [ $i -gt 30 ] && break; press start 5; done
+focus "UI_Paused_Options" dright || focus "UI_Paused_Options" dleft
 open Options_PlayMenu_Title; open Options_Item_General; page "pause settings"; shot ig_general
 focus "Skip intro" ddown; page "pause focus"; shot ig_skip
 press dright; shot ig_skip_right

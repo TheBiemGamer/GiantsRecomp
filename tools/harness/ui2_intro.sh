@@ -10,5 +10,5 @@ SDL_VIDEODRIVER=x11 LD_LIBRARY_PATH=thirdparty/rexglue-sdk/out/linux-amd64 \
 L=$(ls -t out/build/rel/logs/*.log | head -1)
 grep -h "^skip_intro" out/build/rel/giantsrecomp.toml
 echo "logo movies cut: $(grep -c 'Skipping intro logo movie' "$L")"
-python3 tools/harness/ppm2png.py out/ui2/intro_8s.ppm "out/ui2/intro_8s_$1.png"
+python3 tools/harness/ppm2png.py out/ui2/intro_8s.ppm && mv out/ui2/intro_8s.png "out/ui2/intro_8s_$1.png"
 echo "frame at 8 s: out/ui2/intro_8s_$1.png"
