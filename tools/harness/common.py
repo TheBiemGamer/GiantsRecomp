@@ -23,7 +23,7 @@ LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "giants-recomp.lo
 
 @contextlib.contextmanager
 def lock(timing=False):
-    """Holds a game slot, as tools/harness/gamelock.sh does: up to 3 functional runs at once, or
+    """Holds a game slot, as tools/harness/gamelock.sh does: up to 2 functional runs at once, or
     with timing=True one run alone (frame times, load times). Waits for a free slot."""
     files = []
 
@@ -42,7 +42,7 @@ def lock(timing=False):
             fcntl.flock(take(".gate", fcntl.LOCK_EX), fcntl.LOCK_UN)
             take("", fcntl.LOCK_SH)
             while True:
-                for i in range(3):
+                for i in range(2):  # Slot count: keep in step with gamelock.sh.
                     f = open(f"{LOCK}.slot{i}", "a")
                     try:
                         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
