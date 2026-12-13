@@ -138,6 +138,14 @@ labels = [0x82169400, 0x82169410, 0x82169598, 0x82169720, 0x821698A8, 0x82169A30
 # perspective version). This is almost certainly what the 2D/UI system uses for screen-space
 # projection, separate from the 3D camera's perspective matrix.
 0x822D0100 = { name = "BuildOrthographicProjectionMatrix" }
+# Actor script tick: runs one actor's op list, sets Frame Rate Scale and advances its script timer.
+# src/hooks/script_tick_30hz_hook.cpp gates it to 30 Hz (script_tick_30hz).
+0x821C7558 = { name = "ActorScriptTick" }
+# Per-frame timer update, called once per frame by the actor tick right after the step is computed.
+0x821DF940 = { name = "ScriptFrameTimers" }
+# Pad poll: turns one controller's raw XInput state (+0x1C) into the game's button and stick floats.
+# src/hooks/script_tick_30hz_hook.cpp latches button presses between script passes.
+0x822EECE8 = { name = "PadStateToFloats" }
 # OpUseMacro evaluation: every menu action macro passes here. src/game_ui/ wraps it.
 0x821C4490 = { name = "ScriptOpUseMacro" }
 # 0x82153DB0 is in BinkOpen (sub_82153BE8), right after it reads the 44-byte Bink 2 header into
