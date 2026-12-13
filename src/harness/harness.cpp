@@ -25,6 +25,7 @@
 
 #include <fmt/format.h>
 
+#include <rex/chrono/clock.h>
 #include <rex/cvar.h>
 #include <rex/input/input_driver.h>
 #include <rex/input/input_system.h>
@@ -37,13 +38,15 @@
 
 REXCVAR_DEFINE_STRING(harness_script, "", "Harness",
                       "Scripted controller input, as steps of buttons:seconds separated by commas, "
-                      "for example 'none:20,a:0.2,up+x:1.5'. Buttons are a b x y lb rb lt rt start "
+                      "for example 'none:20,a:0.2,up+x:1.5'. A time ending in f counts guest frames "
+                      "instead, for example 'a:6f'. Buttons are a b x y lb rb lt rt start "
                       "back dup ddown dleft dright, up down left right for the left stick and "
                       "cup cdown cleft cright for the right stick. "
                       "Replaces keyboard and mouse input while it runs.")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_STRING(harness_shots, "", "Harness",
-                      "Frames to capture, as seconds:path.ppm pairs separated by commas.")
+                      "Frames to capture, as seconds:path.ppm pairs separated by commas. "
+                      "f1800:path.ppm captures guest frame 1800.")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_STRING(harness_memdump, "", "Harness",
                       "Writes guest memory to files, as seconds:hex-start:hex-length:path entries "
@@ -63,6 +66,15 @@ REXCVAR_DEFINE_STRING(harness_socket, "", "Harness",
 REXCVAR_DEFINE_BOOL(harness_start_paused, false, "Harness",
                     "Pauses the game at its first frame until a control command resumes it.")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(harness_lockstep, false, "Harness",
+                    "Makes guest time advance by exactly one harness frame (1 / harness_fps) per "
+                    "guest frame instead of following the host clock, so a run repeats.")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_DOUBLE(harness_lockstep_stall_ms, 250.0, "Harness",
+                      "In lockstep, lets guest time follow the host clock for every thread except "
+                      "the game's frame thread while no guest frame arrives for this many "
+                      "milliseconds (loading). 0 never does; loads then hang.")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace giantsrecomp::harness {
 namespace {
@@ -74,6 +86,12 @@ using rex::input::DeviceInfo;
 using Clock = std::chrono::steady_clock;
 
 constexpr DeviceId kHarnessDevice = static_cast<DeviceId>(0x48524E53);
+
+// Pad reads off the frame thread see input at a moment that depends on thread timing, so a run
+// with any is not repeatable; the status command reports both counts.
+thread_local bool on_frame_thread = false;
+std::atomic<uint64_t> pad_reads_frame_thread{0};
+std::atomic<uint64_t> pad_reads_other_threads{0};
 
 struct Pad {
   uint16_t buttons = 0;
@@ -87,16 +105,16 @@ struct Pad {
 
 struct Step {
   Pad pad;
-  double seconds = 0;
+  uint64_t frames = 0;
 };
 
 struct Shot {
-  double at = 0;
+  uint64_t at = 0;
   std::string path;
 };
 
 struct MemDump {
-  double at = 0;
+  uint64_t at = 0;
   uint32_t start = 0;
   uint32_t length = 0;
   std::string path;
@@ -183,7 +201,17 @@ bool ParsePad(const std::string& spec, Pad& pad, std::string& bad) {
   return true;
 }
 
-std::vector<Step> ParseScript(const std::string& text) {
+// "12.5" is seconds at fps; "f375" or "375f" is a guest frame count. Rounded to whole frames, so
+// script and shot times compare as integers and never drift by float error.
+uint64_t ParseFrames(std::string text, double fps) {
+  if (!text.empty() && (text.front() == 'f' || text.back() == 'f')) {
+    text.erase(text.front() == 'f' ? 0 : text.size() - 1, 1);
+    return std::stoull(text);
+  }
+  return uint64_t(std::llround(std::atof(text.c_str()) * fps));
+}
+
+std::vector<Step> ParseScript(const std::string& text, double fps) {
   std::vector<Step> steps;
   for (const std::string& item : Split(text, ',')) {
     const size_t colon = item.rfind(':');
@@ -192,7 +220,7 @@ std::vector<Step> ParseScript(const std::string& text) {
       continue;
     }
     Step step;
-    step.seconds = std::atof(item.c_str() + colon + 1);
+    step.frames = ParseFrames(item.substr(colon + 1), fps);
     std::string bad;
     if (!ParsePad(item.substr(0, colon), step.pad, bad)) {
       REXLOG_ERROR("Harness: unknown button '{}'", bad);
@@ -202,17 +230,17 @@ std::vector<Step> ParseScript(const std::string& text) {
   return steps;
 }
 
-std::vector<Shot> ParseShots(const std::string& text) {
+std::vector<Shot> ParseShots(const std::string& text, double fps) {
   std::vector<Shot> shots;
   for (const std::string& item : Split(text, ',')) {
     const size_t colon = item.find(':');
     if (colon == std::string::npos) continue;
-    shots.push_back({std::atof(item.c_str()), item.substr(colon + 1)});
+    shots.push_back({ParseFrames(item.substr(0, colon), fps), item.substr(colon + 1)});
   }
   return shots;
 }
 
-std::vector<MemDump> ParseMemDumps(const std::string& text) {
+std::vector<MemDump> ParseMemDumps(const std::string& text, double fps) {
   std::vector<MemDump> dumps;
   for (const std::string& item : Split(text, ',')) {
     const std::vector<std::string> f = Split(item, ':');
@@ -220,7 +248,7 @@ std::vector<MemDump> ParseMemDumps(const std::string& text) {
       REXLOG_ERROR("Harness: memdump entry '{}' needs seconds:start:length:path", item);
       continue;
     }
-    dumps.push_back({std::atof(f[0].c_str()), uint32_t(std::stoul(f[1], nullptr, 16)),
+    dumps.push_back({ParseFrames(f[0], fps), uint32_t(std::stoul(f[1], nullptr, 16)),
                      uint32_t(std::stoul(f[2], nullptr, 16)), f[3]});
   }
   return dumps;
@@ -249,6 +277,7 @@ class HarnessDriver final : public rex::input::InputDriver {
 
   X_RESULT GetDeviceState(DeviceId id, rex::input::X_INPUT_STATE* out) override {
     if (id != kHarnessDevice) return X_ERROR_DEVICE_NOT_CONNECTED;
+    ++(on_frame_thread ? pad_reads_frame_thread : pad_reads_other_threads);
     std::lock_guard lock(mutex_);
     std::memset(out, 0, sizeof(*out));
     out->packet_number = packet_;
@@ -295,11 +324,14 @@ struct State {
   rex::Runtime* runtime = nullptr;
   HarnessDriver* driver = nullptr;
   double fps = 30;
-  double exit_at = 0;
+  uint64_t exit_at = 0;
+  bool lockstep = false;
+  uint64_t stall_ticks = 0;
+  Clock::time_point last_frame_time;
 
   std::vector<Step> steps;
   size_t next_step = 0;
-  double step_end = 0;
+  uint64_t step_end = 0;
   std::atomic<bool> script_done{true};
   std::vector<Shot> shots;
   std::vector<MemDump> dumps;
@@ -490,6 +522,7 @@ void Install() {
 
 // Runs on the guest render thread once per frame.
 void OnGuestFrame() {
+  on_frame_thread = true;
   uint64_t frame;
   {
     std::lock_guard lock(g->mutex);
@@ -498,12 +531,26 @@ void OnGuestFrame() {
       g->release_at = 0;
       g->driver->Set(Pad{});
     }
+    if (g->lockstep) {
+      const uint64_t freq = rex::chrono::Clock::guest_tick_frequency();
+      if (frame == 1) {
+        // This thread runs the game's update and render; it must never see stall time. Its
+        // offset covers the boot stalls, rounded so it is the same in every run.
+        const uint64_t step = 10 * freq;
+        rex::chrono::Clock::PinThreadGuestClock(
+            (rex::chrono::Clock::guest_background_lead() / step + 1) * step);
+      }
+      // Integer ticks per frame would drift (50 MHz / 30 is not whole), so advance to the exact
+      // total for this frame count.
+      const auto ticks = [&](uint64_t f) { return uint64_t(double(f) * double(freq) / g->fps); };
+      rex::chrono::Clock::AdvanceGuestTicks(ticks(frame) - ticks(frame - 1));
+    }
   }
   const double t = double(frame) / g->fps;
 
-  while (!g->script_done && t >= g->step_end) {
+  while (!g->script_done && frame >= g->step_end) {
     if (++g->next_step < g->steps.size()) {
-      g->step_end += g->steps[g->next_step].seconds;
+      g->step_end += g->steps[g->next_step].frames;
       g->driver->Set(g->steps[g->next_step].pad);
     } else {
       g->driver->Set(Pad{});
@@ -513,20 +560,20 @@ void OnGuestFrame() {
   }
 
   for (Shot& shot : g->shots) {
-    if (shot.path.empty() || t < shot.at) continue;
+    if (shot.path.empty() || frame < shot.at) continue;
     WaitForGpu(frame);
-    if (Capture(shot.path, 0)) REXLOG_INFO("Harness: captured {} at {:.2f}s", shot.path, t);
+    if (Capture(shot.path, 0)) REXLOG_INFO("Harness: captured {} at frame {} ({:.2f}s)", shot.path, frame, t);
     else REXLOG_ERROR("Harness: capture of {} failed", shot.path);
     shot.path.clear();
   }
 
   for (MemDump& dump : g->dumps) {
-    if (dump.path.empty() || t < dump.at) continue;
+    if (dump.path.empty() || frame < dump.at) continue;
     WriteMemDump(dump);
     dump.path.clear();
   }
 
-  if (g->exit_at > 0 && t >= g->exit_at) Exit(t);
+  if (g->exit_at > 0 && frame >= g->exit_at) Exit(t);
 
   std::unique_lock lock(g->mutex);
   while (g->paused && g->frames >= g->run_until) {
@@ -535,12 +582,35 @@ void OnGuestFrame() {
     g->cv.wait(lock);
   }
   g->blocked = false;
+  g->last_frame_time = Clock::now();
+}
+
+// Lockstep stops guest time between frames, but boot and level loads run for seconds without a
+// frame and hang if guest time stands still. Let it flow there for every thread except the frame
+// thread; the others then wait for the frame clock to catch up (SDK Clock).
+void WatchStalls(double stall_ms) {
+  const auto limit = std::chrono::duration<double, std::milli>(stall_ms);
+  const uint64_t freq = rex::chrono::Clock::guest_tick_frequency();
+  auto last = Clock::now();
+  for (;;) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    const auto now = Clock::now();
+    std::lock_guard lock(g->mutex);
+    if (!g->blocked && now - g->last_frame_time > limit) {
+      const uint64_t ticks = uint64_t(std::chrono::duration<double>(now - last).count() * freq);
+      rex::chrono::Clock::AdvanceGuestBackgroundTicks(ticks);
+      g->stall_ticks += ticks;
+    }
+    last = now;
+  }
 }
 
 std::string Status() {
   std::lock_guard lock(g->mutex);
-  return fmt::format(R"({{"ok":true,"frame":{},"gpu_frame":{},"paused":{},"blocked":{}}})",
-                     g->frames, GpuFrames(), g->paused, g->blocked);
+  return fmt::format(
+      R"({{"ok":true,"frame":{},"gpu_frame":{},"paused":{},"blocked":{},"guest_ticks":{},"stall_ticks":{},"pad_reads":[{},{}]}})",
+      g->frames, GpuFrames(), g->paused, g->blocked, rex::chrono::Clock::QueryGuestTickCount(),
+      g->stall_ticks, pad_reads_frame_thread.load(), pad_reads_other_threads.load());
 }
 
 std::string Error(const std::string& message) {
@@ -757,16 +827,32 @@ void Install(rex::Runtime* runtime) {
   const std::string dumps = REXCVAR_GET(harness_memdump);
   const std::string socket_path = REXCVAR_GET(harness_socket);
   const double exit_at = REXCVAR_GET(harness_exit);
-  if (script.empty() && shots.empty() && dumps.empty() && socket_path.empty() && exit_at <= 0) return;
+  if (script.empty() && shots.empty() && dumps.empty() && socket_path.empty() && exit_at <= 0 &&
+      !REXCVAR_GET(harness_lockstep)) {
+    return;
+  }
 
   g = new State;
   g->runtime = runtime;
   g->fps = REXCVAR_GET(harness_fps);
-  g->exit_at = exit_at;
-  g->steps = ParseScript(script);
-  g->shots = ParseShots(shots);
-  g->dumps = ParseMemDumps(dumps);
+  g->exit_at = uint64_t(std::llround(exit_at * g->fps));
+  g->steps = ParseScript(script, g->fps);
+  g->shots = ParseShots(shots, g->fps);
+  g->dumps = ParseMemDumps(dumps, g->fps);
   g->paused = REXCVAR_GET(harness_start_paused);
+  g->last_frame_time = Clock::now();
+  g->lockstep = REXCVAR_GET(harness_lockstep);
+  if (g->lockstep) {
+    // Fixed start values: the game may seed from the date or the tick count. The tick count only
+    // moves forward, because the vblank thread already counts from the host clock.
+    using rex::chrono::Clock;
+    Clock::set_guest_system_time_base(129952512000000000ull);  // 2012-10-21 00:00 UTC
+    Clock::SetManualGuestClock(std::max<uint64_t>(Clock::QueryGuestTickCount(),
+                                                  5 * Clock::guest_tick_frequency()));
+    if (REXCVAR_GET(harness_lockstep_stall_ms) > 0) {
+      std::thread(WatchStalls, REXCVAR_GET(harness_lockstep_stall_ms)).detach();
+    }
+  }
 
   if (!script.empty() || !socket_path.empty()) {
     // Keyboard input would take the first controller slot and mix into the harness input.
@@ -777,7 +863,7 @@ void Install(rex::Runtime* runtime) {
   }
   if (!g->steps.empty()) {
     g->script_done = false;
-    g->step_end = g->steps[0].seconds;
+    g->step_end = g->steps[0].frames;
     g->driver->Set(g->steps[0].pad);
   }
 
