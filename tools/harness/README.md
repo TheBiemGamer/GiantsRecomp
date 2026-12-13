@@ -9,6 +9,7 @@ Scripts that drive the recomp headless and muted (under the machine-wide game lo
 | `perf.sh <figure.dump> <out-dir>` | Level 213 with no frame cap: average and 1% low frame time over 60 s of gameplay. |
 | `frontend.sh <out-dir>` | Boots a copy of `rom/` at the title screen with the intro movies on, for 60 harness seconds. |
 | `socket_check.sh <figure.dump> <out-dir>` | Level 213 with the control socket: checks pause, step, shot, peek, poke, resume and quit. |
+| `figure_time.sh <figure.dump> <out-dir>` | Level 213: seconds from portal start until the game first writes the figure (reads it in). |
 | `frametimes.py <socket> <start-frame> <seconds>` | Measures guest frame times through the control socket. |
 | `imgdiff.py <dir-a> <dir-b> [diff-dir]` | Mean absolute pixel difference between frames of the same name. |
 | `sheet.py <dir> <out.png>` | Contact sheet of the frames in a folder. |
