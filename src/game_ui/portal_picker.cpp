@@ -200,11 +200,14 @@ std::u16string GameName(const GameArt& art, const Choice& c) {
 }
 
 // The portrait of a loaded character: the variant's own (Series 2 = 0x800, LightCore = 0x200,
-// Legendary) when the archive has one, else the base one.
+// Legendary "004_L_MinionHead") when the archive has one, else the base one.
 uint32_t Portrait(const GameArt& art, const Choice& c) {
   const std::string head = fmt::format("{:03}_MinionHead", BaseId(c));
-  const char* suffix = Legendary(c) ? "_Legendary" : c.variant & 0x800 ? "_Series2" : c.variant & 0x200 ? "_LightCore" : "";
-  for (const std::string& key : {head + suffix, head}) {
+  const std::string own = Legendary(c)            ? fmt::format("{:03}_L_MinionHead", BaseId(c))
+                          : c.variant & 0x800 ? head + "_Series2"
+                          : c.variant & 0x200 ? head + "_LightCore"
+                                              : head;
+  for (const std::string& key : {own, head}) {
     if (auto it = art.sprites.find(key); it != art.sprites.end()) return it->second;
   }
   return 0;
