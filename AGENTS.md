@@ -38,6 +38,7 @@ Do not touch `GiantsRecomp/` (a plain copy another harness uses), `GiantsRecomp-
 cd /home/agent/Documents/GitHub
 git clone -b next --recurse-submodules https://github.com/TheBiemGamer/GiantsRecomp.git GiantsRecomp-<track>
 cd GiantsRecomp-<track> && git switch -c <branch>
+git config user.name TheBiemGamer && git config user.email 47662596+TheBiemGamer@users.noreply.github.com
 cp -a --reflink=always ../GiantsRecomp-coord/rom/. rom/
 python3 -m venv out/tools/venv && out/tools/venv/bin/pip -q install cmake ninja
 cp ../GiantsRecomp-coord/out/build.sh out/ && systemd-run --user --scope -q -p MemoryMax=8G ./out/build.sh > out/build.log 2>&1
