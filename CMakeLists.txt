@@ -34,16 +34,7 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/sources.cmake")
         "See README.md.")
 endif()
 
-# Sources
-set(GIANTSRECOMP_SOURCES
-    src/main.cpp
-    src/game/kernel_stubs.cpp
-    src/harness/harness.cpp
-    src/hooks/intro_skip_hook.cpp
-    src/hooks/ultrawide_hook.cpp
-    src/hooks/world_query_hook.cpp
-    src/localization.cpp
-)
+add_subdirectory(src)
 
 if(WIN32)
     add_executable(giantsrecompiled WIN32 ${GIANTSRECOMP_SOURCES})
@@ -74,7 +65,7 @@ if(NOT GIANTSRECOMP_XEX_SHA256_LEN EQUAL 64)
     message(FATAL_ERROR "docs/game/default.xex.sha256 must start with a 64-character hex SHA-256 (found ${GIANTSRECOMP_XEX_SHA256_LEN} hex characters)")
 endif()
 
-add_library(giantsrecomp_verify STATIC src/xex_verify.cpp)
+add_library(giantsrecomp_verify STATIC src/app/xex_verify.cpp)
 target_include_directories(giantsrecomp_verify PUBLIC src)
 # Uses the SDK's vendored, portable SHA-256 (thirdparty/crypto) instead of a platform crypto API
 # (BCrypt on Windows has no Linux/macOS equivalent), so this one implementation covers every preset.
@@ -92,7 +83,7 @@ add_executable(giantsrecomp_tests tests/xex_verify_test.cpp)
 target_link_libraries(giantsrecomp_tests PRIVATE giantsrecomp_verify)
 add_test(NAME xex_verify COMMAND giantsrecomp_tests)
 
-add_executable(giantsrecomp_xexcheck src/tools/xex_check_cli.cpp)
+add_executable(giantsrecomp_xexcheck src/xexcheck/xex_check_cli.cpp)
 target_link_libraries(giantsrecomp_xexcheck PRIVATE giantsrecomp_verify)
 target_compile_definitions(giantsrecomp_xexcheck PRIVATE GIANTSRECOMP_XEX_SHA256="${GIANTSRECOMP_XEX_SHA256}")
 

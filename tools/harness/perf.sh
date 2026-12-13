@@ -14,7 +14,7 @@ cycle=$(sed 's/^none:72,//; s/,none:5$//' "$here/walk_attack.txt")
 script="none:72"
 for i in 1 2 3 4 5 6; do script="$script,$cycle"; done
 # frame_rate_limit 1000 is the cvar's maximum; 0 would cap the guest at 30 Hz.
-"$here/run.sh" --portal_figure "$out/figure.dump" --harness_script "$script" \
+GIANTS_TIMING=1 "$here/run.sh" --portal_figure "$out/figure.dump" --harness_script "$script" \
   --harness_socket "$out/ctl.sock" --harness_exit 3000 --frame_rate_limit 1000 "$@" \
   > "$out/log.txt" 2>&1 &
 python3 "$here/frametimes.py" "$out/ctl.sock" 2250 60 "$out/frametimes.csv"

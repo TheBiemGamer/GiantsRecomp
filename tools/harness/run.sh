@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs the recomp headless and muted under the machine-wide game lock.
+# Runs the recomp headless and muted in a game slot (gamelock.sh). GIANTS_TIMING=1 makes it a
+# timing run, which waits until no other game runs.
 # Usage: tools/harness/run.sh [game options...]
 # GIANTS_BIN picks another binary (for a baseline build). The SDK libraries load from the binary's
 # folder; GIANTS_LIBS overrides that, for a build that keeps them elsewhere.
@@ -11,7 +12,9 @@ libs=${GIANTS_LIBS:-$(dirname "$bin")}
 # when both have the same file there (or none).
 cfg=$(dirname "$bin")/giantsrecomp.toml
 [ -f "$cfg" ] && echo "run.sh: $cfg sets options for this run" >&2
-exec flock "$XDG_RUNTIME_DIR/giants-recomp.lock" \
+lock="tools/harness/gamelock.sh"
+[ "${GIANTS_TIMING:-0}" = 1 ] && lock="$lock --timing"
+exec $lock \
   systemd-run --user --scope -q -p MemoryMax=8G \
   env SDL_VIDEODRIVER=x11 LD_LIBRARY_PATH="$libs" \
   gamescope --backend headless -W 1280 -H 720 -- "$bin" --audio_mute "$@"

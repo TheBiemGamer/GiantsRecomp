@@ -4,6 +4,10 @@ How to work out what a function in `default.xex` does, give it a real name, and 
 into the recompiled C++. Everything runs from the command line; you don't need to open the
 Ghidra GUI.
 
+> [!NOTE]
+> The scripts in `tools/re/` run on Windows only: `ghidra_re.ps1` downloads Windows builds of the JDK
+> and Ghidra and calls their `.bat` and `.exe` files.
+
 ## Why this exists
 
 Giants Recompiled is a *static* recompile (ReXGlue): every function starts out named
@@ -12,15 +16,15 @@ at what the function actually does yet. This workflow lets you identify a functi
 get a real name into the next `generated/` rebuild. No ReXGlue changes are needed; the only manual
 part is deciding what to call the function.
 
-`rom/default.xex` is pinned by SHA-256 (`src/xex_verify.cpp`) — the build only runs against
+`rom/default.xex` is pinned by SHA-256 (`src/app/xex_verify.cpp`) — the build only runs against
 this exact executable, so addresses found today stay valid for as long as this project targets
 this build.
 
 ## One-time setup
 
 ```
-pwsh tools/ghidra_re.ps1 setup    # downloads a JDK, Ghidra, XEXLoaderWV, and PyGhidra into logs/toolchain/
-pwsh tools/ghidra_re.ps1 import   # imports + auto-analyzes rom/default.xex into logs/ghidra_project/
+pwsh tools/re/ghidra_re.ps1 setup    # downloads a JDK, Ghidra, XEXLoaderWV, and PyGhidra into logs/toolchain/
+pwsh tools/re/ghidra_re.ps1 import   # imports + auto-analyzes rom/default.xex into logs/ghidra_project/
 ```
 
 Both are safe to re-run; `setup` skips anything already downloaded, `import`
@@ -36,16 +40,16 @@ import-and-analyze operation PyGhidra doesn't need to wrap.
 
 ## Workflow
 
-1. `pwsh tools/ghidra_re.ps1 dump <address>` — prints the function's decompiled C, its
+1. `pwsh tools/re/ghidra_re.ps1 dump <address>` — prints the function's decompiled C, its
    callers/callees, and any referenced string literals. Read this to work out what the
    function does.
-2. `pwsh tools/ghidra_re.ps1 rename <address> <name> [<address> <name> ...]` — renames the
+2. `pwsh tools/re/ghidra_re.ps1 rename <address> <name> [<address> <name> ...]` — renames the
    function(s) in Ghidra's database and updates `config/default.toml`'s `[functions]` section in
    the same call. It prints how many entries were updated or added, and any name conflicts.
 3. `git diff config/default.toml` — should show only the entries for the functions you just
    renamed.
 4. Re-run codegen and rebuild to confirm the new names show up in `generated/` and the project
-   still builds: `just regen-debug` (see `docs/build.md` for what codegen fixes are and how
+   still builds: `just regen-debug` (see `docs/dev/build.md` for what codegen fixes are and how
    they're tested).
 5. Add a one-line comment above any newly-added entry explaining what the function is and how
    it was identified, matching the convention already used throughout
@@ -73,7 +77,7 @@ genuinely different functions, disambiguate by module/subsystem (e.g. `Camera_Up
 
 - **`setup` fails to find a release asset**: GitHub's release asset naming for Ghidra or
   XEXLoaderWV changed. Check the actual latest release on GitHub and adjust the `-match` pattern
-  in `Invoke-Setup` in `tools/ghidra_re.ps1`.
+  in `Invoke-Setup` in `tools/re/ghidra_re.ps1`.
 - **`import` doesn't pick up the XEX loader automatically**: add `-loader <LoaderClassName>`
   (see XEXLoaderWV's README for the exact class name) to the `analyzeHeadless` call in
   `Invoke-Import`.

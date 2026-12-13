@@ -7,14 +7,13 @@ This page helps the coordinator split work into tasks that one agent can finish 
 - **Probe** when the rule, address or layout is not known yet. A prober reads game code or measures the recomp and reports facts. The coordinator then writes a build spec from the report.
 - **Harness** when no existing check can measure the feature. Build the check first, in `tools/harness/`, and prove it on the unchanged recomp.
 - **Build** when the facts are in `game-facts.md`, `findings.md` or a probe report.
-- **Escalate** to Opus for renderer work, SDK core (codegen, kernel, GPU), and tasks an agent stopped on.
+- **Escalate** when an agent stopped: a new agent starts from its handoff.
 
 ## Pick the model
 
 | Task | Model |
 |---|---|
-| Probe, harness, build | Claude Sonnet 5.5 |
-| Renderer, SDK core, escalation | Claude Opus 5.5 |
+| Probe, harness, build, renderer, SDK core, escalation | Claude Opus 5.5 |
 
 Never GPT models. At most 8 agents at once, at most 3 of them probes.
 

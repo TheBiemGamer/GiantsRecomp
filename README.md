@@ -31,11 +31,14 @@ Pick how you want to use the portal with `portal_mode`. You can set it in the in
 
 | Mode | What it does |
 | --- | --- |
-| `"software"` (default) | A virtual portal with your own figures, up to 16 at once. Press **F6** to pick figures. |
-| `"usb"` | Uses a real Portal of Power over USB. Just plug it in, no driver changes needed. Tested with a Wii U Traptanium portal. |
+| `"hybrid"` (default) | The virtual portal, plus a real Portal of Power as soon as you plug one in. Without a real portal it works like `"software"`. |
+| `"software"` | A virtual portal with your own figures, up to 16 at once. Press **F6** to pick figures. |
+| `"usb"` | Uses only a real Portal of Power over USB. Just plug it in, no driver changes needed. Tested with a Wii U Traptanium portal. |
 | `"none"` | No portal at all. |
 
-**Want to use your real figures on the virtual portal?** Plug in a real portal, press **F6**, and click **Dump to file**. That saves a copy of the figure to your figures folder, and you can use it without the toy afterwards. Dumping only reads the figure, so it won't change anything on it.
+**Want to use your real figures without the toy?** In `"hybrid"` mode, each figure you put on a real portal is copied to the `real` folder in your figures folder, and the game's progress is saved both to the toy and to that copy. Use the copy later from **F6**. In `"usb"` mode, press **F6** and click **Dump to file** instead; dumping only reads the figure.
+
+Before the game first saves over a figure file in a session, and every 30 minutes after that, it keeps a backup (the newest 10 per figure). To restore one, press **F6**, choose the figure's slot, and open **Backups of** that figure.
 
 ---
 
@@ -52,7 +55,7 @@ These keys work no matter what you're playing with:
 
 ### Playing with keyboard and mouse
 
-With `mnk_mode = true` (the default), your keyboard works as a controller. You can rebind any key with its own `keybind_*` setting, for example `keybind_a = "Semicolon,Space"`. A comma-separated list means either key works.
+With `mnk_mode = true` (on in the settings file you get), your keyboard works as a controller. You can rebind any key with its own `keybind_*` setting, for example `keybind_a = "Semicolon,Space"`. A comma-separated list means either key works.
 
 | Controller | Default key(s) |
 | --- | --- |
@@ -80,24 +83,9 @@ With `mnk_mode = true` (the default), your keyboard works as a controller. You c
 The easiest way to change settings is to press **F4** in-game. Everything is saved in `giantsrecomp.toml`, which lives next to `giantsrecompiled.exe`:
 
 - **If you used the installer:** `%LOCALAPPDATA%\Programs\Giants Recompiled`
-- **If you built from source:** in your build folder (for example `out\build\win-amd64-release`). It's created the first time you run the game, as a copy of [`giantsrecomp.toml.example`](giantsrecomp.toml.example), and an existing file is never overwritten.
+- **If you built from source:** in your build folder (for example `out\build\win-amd64-release`). CMake creates it when you configure the build, as a copy of [`giantsrecomp.toml.example`](giantsrecomp.toml.example), and an existing file is never overwritten.
 
-| Setting | What it does |
-| --- | --- |
-| `portal_mode` | `"software"`, `"usb"` or `"none"`. See [Portal of Power](#portal-of-power). |
-| `gpu_allow_invalid_fetch_constants` | Fixes parts of the scene (or the whole screen) showing up blank. Recommended until I find the real cause. |
-| `resolution` | Window size when the game starts, like `"3440x1440"` or `"4k"`. |
-| `resolution_scale` | Renders at 1x to 8x before scaling down to your screen. Looks sharper but is harder on your GPU. Default is `1`. |
-| `frame_rate_limit` | Caps the FPS. `0` (the default) means no limit. |
-| `present_effect` | How the picture is scaled to your window: `"bilinear"` (default), or `"cas"` / `"fsr"` for a sharper image. With `"cas"`, `present_cas_additional_sharpness` (`0.0` to `1.0`) adds more. |
-| `ui_scale` | Makes the F3/F4/F6/F7 overlays bigger or smaller. Try `1.5` or higher on a big or high-res monitor. Default is `1.0`. |
-| `mnk_mode` | Keyboard and mouse controller emulation. Set to `false` if you only want to use a real controller. Default is `true`. |
-| `ultrawide_hud` | On a screen wider than 16:9, moves the HUD to the screen edges and keeps menus in proportion. Default is `true`. |
-| `skip_intro` | Skips the Activision and Toys for Bob logo movies at startup. Default is `true`. |
-| `user_data_root` | Where saves, achievements, shader cache and figures go. Leave it empty to use `Documents\giantsrecomp`. |
-| `vulkan_device` | **Linux only.** Picks which GPU to use, by index. `-1` (the default) chooses automatically. |
-
-You can also pass any setting as a command-line flag (like `--portal_mode software`), and that overrides the settings file. The one exception is `--game_data_root` (where `rom\` lives). It can only be a flag, and it already defaults to `rom` next to the executable.
+[`docs/settings.md`](docs/settings.md) lists every setting, with its default and what it does.
 
 ---
 
@@ -129,13 +117,12 @@ You can also pass any setting as a command-line flag (like `--portal_mode softwa
 - It can be slow, especially in the Debug build
 - Modes other than Story haven't been tested
 - **Linux** builds and runs, but it's rougher than Windows: noticeably slower on the same hardware, plus the red tint bug above
-- **macOS** has build presets, but nobody has tried it yet
 
 ---
 
 ## Building from source
 
-You only need this if you're developing or would rather not use a prebuilt binary. The full guide is in [`docs/development.md`](docs/development.md).
+You only need this if you're developing or would rather not use a prebuilt binary. The full guide is in [`docs/dev/development.md`](docs/dev/development.md).
 
 - **Windows:** Visual Studio 2022 (with the C++ tools), CMake, Ninja and Git
 - **Linux:** clang 20+, CMake, Ninja and Git
@@ -166,7 +153,7 @@ I know AI is a sore subject for some people, and that's a completely fair positi
 This project stands on other people's work.
 
 - **[DimensionsRecomp](https://github.com/NeverCookFirst/DimensionsRecomp)** by NeverCookFirst inspired this project, and I looked at its code and approach. It brought LEGO Dimensions to PC with a virtual toy pad and real-portal support, built on ReXGlue.
-- **[ReXGlue SDK](https://github.com/rexglue/rexglue-sdk)** by Tom Clay is the recompiler and runtime everything here is built on. It comes from the [Xenia](https://xenia.jp) emulator (Ben Vanik and contributors) and is inspired by [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) by hedge-dev. It's included unmodified as a submodule and keeps its own license (`thirdparty/rexglue-sdk/LICENSE`).
+- **[ReXGlue SDK](https://github.com/rexglue/rexglue-sdk)** by Tom Clay is the recompiler and runtime everything here is built on. It comes from the [Xenia](https://xenia.jp) emulator (Ben Vanik and contributors) and is inspired by [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) by hedge-dev. It's included as a submodule, as a fork with a few changes ([list](docs/dev/architecture.md#sdk-fork)), and keeps its own license (`thirdparty/rexglue-sdk/LICENSE`).
 - **[Cemu](https://github.com/cemu-project/Cemu)** and **[RPCS3](https://github.com/RPCS3/rpcs3)** already emulate the Portal of Power. I read how they handle it to learn the commands, the Xbox 360 message format, and the figure layout. No code was copied, and each project has its own license.
 - **[Skylanders Ultimate NFC Pack V15](https://skylandersnfc.github.io/Skylanders-Ultimate-NFC-Pack/)** provided the figure dumps used to build the built-in Skylander name/id catalog for the figure creator and picker.
 - **[extract-xiso](https://github.com/XboxDev/extract-xiso)** is included (prebuilt, unmodified) in `installer/` to unpack an Xbox 360 ISO during installation. It keeps its own license (`installer/extract-xiso.LICENSE.txt`).

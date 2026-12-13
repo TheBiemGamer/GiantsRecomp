@@ -4,7 +4,7 @@ those names into config/default.toml's [functions] section in the same
 call, so renaming and exporting is one non-interactive step.
 
 Uses PyGhidra directly (native CPython, no analyzeHeadless -postScript) --
-see tools/ghidra_dump_function.py for why: Ghidra 12's .py GhidraScript
+see tools/re/ghidra_dump_function.py for why: Ghidra 12's .py GhidraScript
 provider requires PyGhidra, which is itself a standalone Python library
 that starts its own embedded JVM, so there's no separate script-runner
 step needed at all.
@@ -25,7 +25,7 @@ file can never end up disagreeing with each other over a partially-applied
 batch.
 
 Usage: python3 ghidra_rename_and_export.py <project_dir> <project_name> <toml path> <hex address> <name> [<hex address> <name> ...]
-Requires JAVA_HOME and GHIDRA_INSTALL_DIR to be set (tools/ghidra_re.ps1 sets both).
+Requires JAVA_HOME and GHIDRA_INSTALL_DIR to be set (tools/re/ghidra_re.ps1 sets both).
 """
 
 import os

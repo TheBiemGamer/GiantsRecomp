@@ -22,7 +22,7 @@ WizardStyle=modern
 Source: "staging\giantsrecompiled.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "staging\*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "staging\giantsrecomp_xexcheck.exe"; DestDir: "{tmp}"; Flags: dontcopy
-Source: "settings_template.toml"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "..\giantsrecomp.toml.example"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "extract-xiso.exe"; DestDir: "{tmp}"; Flags: dontcopy
 ; Vendored Visual C++ runtime DLLs (from the maintainer's own VS install, redistributable per
 ; Microsoft's VC++ Redistributable license): giantsrecompiled.exe and its own DLLs need these permanently
@@ -206,7 +206,7 @@ begin
     if IsIso then DelTree(ExpandConstant('{app}') + '\rom', True, True, True);
     Exit;
   end;
-  // Exit codes match giantsrecomp_xexcheck's own giantsrecomp::XexCheckExitCode (src/tools/xex_check_exit_code.h):
+  // Exit codes match giantsrecomp_xexcheck's own giantsrecomp::XexCheckExitCode (src/xexcheck/xex_check_exit_code.h):
   // 0 = match, 2 = version mismatch, 3 = unreadable, 4 = bad pinned hash (should never happen -- a
   // build-time invariant, not a user-triggerable state). A negative code means the process itself
   // crashed before printing anything meaningful (e.g. a missing Visual C++ runtime DLL) -- that must
@@ -231,10 +231,11 @@ end;
 function PortalModeTomlValue: AnsiString;
 begin
   case PortalModeCombo.ItemIndex of
-    1: Result := 'usb';
-    2: Result := 'none';
+    1: Result := 'software';
+    2: Result := 'usb';
+    3: Result := 'none';
   else
-    Result := 'software';
+    Result := 'hybrid';
   end;
 end;
 
@@ -257,8 +258,8 @@ begin
   Result := Work;
 end;
 
-// Writes {app}\giantsrecomp.toml from the vendored template, substituting the three wizard-chosen
-// values. Never overwrites an existing file: an update run (Task 7) relies on this exact check to
+// Writes {app}\giantsrecomp.toml from giantsrecomp.toml.example, replacing the default values of the
+// three wizard-chosen settings. Never overwrites an existing file: an update run (Task 7) relies on this exact check to
 // leave a previously-configured, possibly hand-edited toml untouched.
 procedure WriteSettingsFile;
 var
@@ -270,8 +271,8 @@ begin
   DestPath := ExpandConstant('{app}') + '\giantsrecomp.toml';
   if FileExists(DestPath) then Exit;
 
-  ExtractTemporaryFile('settings_template.toml');
-  TemplatePath := ExpandConstant('{tmp}') + '\settings_template.toml';
+  ExtractTemporaryFile('giantsrecomp.toml.example');
+  TemplatePath := ExpandConstant('{tmp}') + '\giantsrecomp.toml.example';
   LoadStringFromFile(TemplatePath, Contents);
 
   // Re-serialize through IntToStr rather than writing the trimmed text as-is: StrToIntDef accepts
@@ -282,9 +283,10 @@ begin
   if ScaleValue > 8 then ScaleValue := 8;
   ResolutionScale := IntToStr(ScaleValue);
 
-  Contents := ReplaceAll(Contents, '__PORTAL_MODE__', PortalModeTomlValue);
-  Contents := ReplaceAll(Contents, '__RESOLUTION__', ResolutionCombo.Items[ResolutionCombo.ItemIndex]);
-  Contents := ReplaceAll(Contents, '__RESOLUTION_SCALE__', ResolutionScale);
+  // These must match the default lines in giantsrecomp.toml.example exactly.
+  Contents := ReplaceAll(Contents, 'portal_mode = "hybrid"', 'portal_mode = "' + PortalModeTomlValue + '"');
+  Contents := ReplaceAll(Contents, 'resolution = "1920x1080"', 'resolution = "' + ResolutionCombo.Items[ResolutionCombo.ItemIndex] + '"');
+  Contents := ReplaceAll(Contents, 'resolution_scale = 2', 'resolution_scale = ' + ResolutionScale);
 
   SaveStringToFile(DestPath, Contents, False);
 end;
@@ -308,7 +310,7 @@ end;
 
 // RomPage is always skipped when a valid rom/ already exists. SettingsPage is only skipped when
 // the toml ALSO still exists -- if a user deleted just giantsrecomp.toml (Review Focus: this
-// project's own docs/build.md notes settings are user-editable), skipping this page too would
+// project's own docs/dev/build.md notes settings are user-editable), skipping this page too would
 // leave the install with rom/ but no settings file at all. Skipping settings independently of the
 // rom check lets WriteSettingsFile (Task 6) regenerate a fresh default file for that case.
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -377,8 +379,9 @@ begin
   PortalModeCombo := TNewComboBox.Create(SettingsPage);
   PortalModeCombo.Parent := SettingsPage.Surface;
   PortalModeCombo.Style := csDropDownList;
-  PortalModeCombo.Items.Add('software (virtual Portal of Power)');
-  PortalModeCombo.Items.Add('usb (real Portal of Power over USB)');
+  PortalModeCombo.Items.Add('hybrid (virtual Portal of Power, plus a real one when plugged in)');
+  PortalModeCombo.Items.Add('software (virtual Portal of Power only)');
+  PortalModeCombo.Items.Add('usb (real Portal of Power over USB only)');
   PortalModeCombo.Items.Add('none (no portal)');
   PortalModeCombo.ItemIndex := 0;
   PortalModeCombo.Top := PortalModeLabel.Top + PortalModeLabel.Height + 4;

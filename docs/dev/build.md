@@ -1,6 +1,6 @@
 # Build and test notes
 
-See also: `docs/development.md` (building from source), `docs/releasing.md` (cutting a release).
+See also: `docs/dev/development.md` (building from source), `docs/dev/releasing.md` (cutting a release).
 
 Codegen fixes needed to recompile `default.xex`, and how the project is tested.
 
@@ -24,7 +24,7 @@ Recompiling `default.xex` needs a handful of manual corrections, recorded as `[f
   (`src/hooks/world_query_hook.cpp`) stops a crash while a Heroic Challenge loads.
 
 All are keyed by guest address and are specific to this build of `default.xex`, which is why the
-SHA-256 check at startup (`src/xex_verify.cpp`) exists.
+SHA-256 check at startup (`src/app/xex_verify.cpp`) exists.
 
 ## Testing
 
@@ -35,3 +35,6 @@ round-trips, the catalog scanner, the `SoftwarePortal` protocol state machine dr
 report sequences, and Xbox frame conversion. `tests/` holds this project's own tests (XEX
 verification). Anything needing a real game dump,
 a real figure, or real USB hardware is exercised by hand and is not part of the automated suite.
+
+`xex_check_cli_argv` tests non-ASCII paths on the Windows command line. It runs only on Windows; on
+Linux it prints "skipped" and passes, so a Linux ctest pass does not cover it.

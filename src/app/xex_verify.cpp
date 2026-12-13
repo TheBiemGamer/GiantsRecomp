@@ -1,4 +1,4 @@
-#include "xex_verify.h"
+#include "app/xex_verify.h"
 
 #include <crypto/sha256.h>
 
