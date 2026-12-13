@@ -70,11 +70,13 @@ Pass game options as `--name=value`. The `--name value` form is not parsed for c
 - `ui1_session.py <seconds> [game args]`: starts one game run and keeps it open; runs one command per line from `out/ui1/cmd.fifo` and writes the reply to `out/ui1/session.out`.
 - `ui1_send.sh '<command>'`: sends one command to a running session and prints the reply. Commands: harness socket commands, `sleep <s>`, `exec <file.py>`, `png <name>`, `end`.
 - `ui1_to_general.sh`: drives a fresh session from the title screen to the in-game pause menu > Settings > General page.
-- `ui1_page.py`: `exec` script: returns the title of the current menu page and the focused item. Needs a build with game_ui or `--ui1_probe=true`.
+- `ui1_page.py`: `exec` script: returns the current menu page and the focused item (key and shown text). Needs a build with game_ui or `--ui1_probe=true`.
 - `ui1_game.py`: the `Game` class the scripts above use: lock, launch, socket client.
 - `ui1_igz.py`: lists objects, script ops and their variable paths in an extracted `.bld` (uses `grtool at`).
 - `ui1_mem.py`: reads guest memory dumps saved by the harness: values, strings, references, objects by name.
-- `ui2_settings.sh`: on a fresh `ui1_session` run, toggles "Skip intro movies" on the title screen and in the pause menu Settings > General, uses the game's own items and plays a minute; shots in `out/ui2/`. Start the session with `UI_NO_SKIP_INTRO_FLAG=1`.
+- `ui3_check.sh`: on a fresh `ui1_session` run (story save in slot 1), opens Settings > PC Settings on the title screen and in the pause menu, changes one item of each kind, turns the glow off and to full in play, uses the game's own General items and plays a minute; shots in `out/ui3/`. Start the session with `UI_NO_SKIP_INTRO_FLAG=1`.
+- `ui3_lib.sh`: shell steps the `ui3_*` checks share (state, press, shot, open a page, focus an item, reach the title or pause Settings page).
+- `ui3_dump.py`: `exec` script: appends the open page's item defs, grid rows and item infos to `out/ui3/dump.txt`.
 - `ui2_intro.sh`: boots the title screen with the current `giantsrecomp.toml` and prints `skip_intro` and the logo movies cut, and saves the frame at 8 s.
 - `ui2_dump.py`: `exec` script: appends the open menu page, its item infos and their members as a tree to `out/ui2/dump.txt`.
 - `ppm2png.py <in.ppm>...`: converts harness frames to PNG next to them.

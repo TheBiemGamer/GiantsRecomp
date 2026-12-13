@@ -38,10 +38,13 @@ class GuestCalls {
   GuestCalls(PPCContext& ctx, uint8_t* base);
   ~GuestCalls();
   uint32_t Call(uint32_t fn, uint64_t r3 = 0, uint64_t r4 = 0, uint64_t r5 = 0);
-  // Clones an object the way OpCloneVariable does; returns 0 on failure.
+  // Clones an object the way OpCloneVariable does; returns 0 on failure. The caller owns one
+  // reference: Release it once the clone is stored, or keep it to hold the clone alive.
   uint32_t Clone(uint32_t obj);
+  void Release(uint32_t obj);
   void SetRef(uint32_t ref, uint32_t obj);  // ScriptReference target, refcounted
   void Append(uint32_t set, uint32_t obj);  // refcounted
+  void RemoveAt(uint32_t set, uint32_t index);  // releases the entry
 
  private:
   PPCContext& ctx_;

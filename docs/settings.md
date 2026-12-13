@@ -2,7 +2,20 @@
 
 This page lists every setting a player can change, with its default and what it does.
 
-Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-line flag such as `--portal_mode usb`. A flag overrides the file. The installer and a source build both create `giantsrecomp.toml` from [`giantsrecomp.toml.example`](../giantsrecomp.toml.example). Some settings in that file differ from the built-in default; the **Settings file** column shows those values.
+Change settings in the game's own menus under **Settings > PC Settings** (on the title screen and in the pause menu), with **F4**, in `giantsrecomp.toml`, or as a command-line flag such as `--portal_mode usb`. A flag overrides the file. The installer and a source build both create `giantsrecomp.toml` from [`giantsrecomp.toml.example`](../giantsrecomp.toml.example). Some settings in that file differ from the built-in default; the **Settings file** column shows those values.
+
+## PC Settings in the game's menus
+
+**Settings > PC Settings** has four pages. Left and right change a value; the change is saved to `giantsrecomp.toml` at once. Items marked "(restart)" are used after the next start.
+
+| Page | Items (setting) |
+| --- | --- |
+| Display | Render scale (`resolution_scale`, 1x to 4x), Frame rate limit (`frame_rate_limit`, 30 to 240), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`) |
+| Graphics | Texture filter (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Fit picture to window (`present_use_actual_aspect`) |
+| Controls | Keyboard as controller (`mnk_mode`), Mouse moves camera (`mnk_mouse`), Mouse speed (`mnk_sensitivity`, 0.25 to 3.0) |
+| Game | Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Movie skip button (`movie_skip_button`), Nightmare from start (`nightmare_from_start`) |
+
+A value in the file that is not one of the menu's choices shows as the nearest choice, and stays in the file until you change it in the menu.
 
 ## Portal of Power
 
@@ -45,7 +58,7 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
-| `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. Also in the game's Settings > General as "Skip intro movies", on the title screen and in the pause menu; a change there is saved to `giantsrecomp.toml`. |
+| `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. |
 | `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
 | `movie_skip_button` | `"off"` | | The controller button that ends the movie that is playing: `"off"`, `"start"`, `"a"` or `"start_or_a"`. |
 | `nightmare_from_start` | `false` | | Offers Nightmare difficulty for a new game without finishing Story Mode first. Your save is not changed. |
