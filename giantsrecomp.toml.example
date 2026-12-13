@@ -9,7 +9,7 @@ portal_figures_dir = ""                   # empty = "figures" next to your saves
 ["Graphics"]
 resolution = "1920x1080"                  # startup window size
 resolution_scale = 2                      # 1-8 supersample multiplier, 1 = off
-frame_rate_limit = 60                     # 0 = unlimited
+frame_rate_limit = 60                     # 0 = 30 FPS (the console speed)
 gpu_allow_invalid_fetch_constants = true  # works around a GPU quirk, on by default
 ultrawide_fov = true                      # widen camera FOV to match resolution's aspect ratio
 ultrawide_hud = true                      # lay out the HUD and menus for the real screen width

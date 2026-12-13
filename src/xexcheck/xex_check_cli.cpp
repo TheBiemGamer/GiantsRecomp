@@ -1,5 +1,5 @@
-#include "tools/xex_check_exit_code.h"
-#include "xex_verify.h"
+#include "xexcheck/xex_check_exit_code.h"
+#include "app/xex_verify.h"
 
 #include <cstdio>
 #include <filesystem>

@@ -2,31 +2,57 @@
 
 How Giants Recompiled is put together, and how the game talks to a Portal of Power. See also:
 `docs/portal-protocol.md` (wire format), `docs/figures.md` (figure format and the in-game picker),
-`docs/build.md` (codegen fixes and testing), `docs/reverse-engineering.md` (identifying
+`docs/dev/build.md` (codegen fixes and testing), `docs/dev/reverse-engineering.md` (identifying
 functions and naming them).
 
 ## Repository layout
 
 ```
 GiantsRecomp/
-  rom/                       user's own game dump, git-ignored (except rom/README.md)
-  giantsrecomp_manifest.toml  ReXGlue project manifest
-  config/default.toml        codegen fixes for default.xex (included by the manifest)
-  generated/                 codegen output, git-ignored (rexglue.cmake is tracked)
+  rom/                         user's own game dump, git-ignored (except rom/README.md)
+  giantsrecomp_manifest.toml   ReXGlue project manifest
+  giantsrecomp.toml.example    settings template (build dirs, packages and the installer use it)
+  config/default.toml          codegen fixes for default.xex (included by the manifest)
+  generated/                   codegen output, git-ignored (rexglue.cmake is tracked)
   src/
-    game/                    game-specific recompile fixes (kernel stubs, overrides)
-    hooks/                   game hooks (ultrawide)
-  tests/                     unit tests for the app (XEX verification)
-  thirdparty/                rexglue-sdk and skylanders-portal, as git submodules
+    CMakeLists.txt             list of the game executable's own sources
+    main.cpp                   entry point
+    app/                       app class (startup, fonts, paths, frame stats), language, XEX check
+    hooks/                     game hooks, one file per fix (intro skip, ultrawide)
+    harness/                   test harness: scripted input, frame capture, memory dumps (not on Windows)
+    xexcheck/                  giantsrecomp_xexcheck, the XEX check the installer runs
+  tests/                       unit tests for the app (XEX check)
+  tools/re/                    Ghidra scripts for naming functions (Windows only)
+  installer/                   Inno Setup script and files for the Windows installer
+  thirdparty/                  rexglue-sdk and skylanders-portal, as git submodules
   docs/
-    architecture.md          this file
-    portal-protocol.md       wire protocol
-    figures.md               figure format, catalog, overlay
-    build.md                 codegen fixes and testing
-    development.md           building from source
-    releasing.md             cutting a release and packaging the installer
-    reverse-engineering.md   identifying and naming functions with Ghidra
+    settings.md                every player setting
+    portal-protocol.md         wire protocol
+    figures.md                 figure format, catalog, overlay
+    game/default.xex.sha256    the pinned game executable
+    dev/
+      architecture.md          this file
+      build.md                 codegen fixes and testing
+      development.md           building from source
+      releasing.md             cutting a release and packaging the installer
+      reverse-engineering.md   identifying and naming functions with Ghidra
+      task-spec.md             template for agent task specs
 ```
+
+## SDK fork
+
+`thirdparty/rexglue-sdk` is a fork of ReXGlue v0.10.0
+([TheBiemGamer/rexglue-sdk](https://github.com/TheBiemGamer/rexglue-sdk)). Its changes:
+
+- Portal: the `XamInputNonControllerGetRaw`/`SetRaw` exports forward to an app handler.
+- Language: `XGetLanguage` and `XamGetLanguage` follow `user_language`; more `XLanguage` values.
+- Frame rate: the `frame_rate_limit` setting, guest speed separate from the host frame rate, steady
+  frame pacing, and a guest frame counter for the F3 FPS line.
+- Display: guest video modes snap to a console resolution; `present_use_actual_aspect`.
+- Codegen: GapFill also splits functions after a tail `bctr` and a backward `b`.
+- Settings file: TOML strings are escaped, and settings are saved grouped by category.
+- Harness: a guest frame hook at the end of `VdSwap`, and `capture_shader_constants`.
+- Build: the FidelityFX targets build without the UTF-16 resource script.
 
 ## Portal layering
 
@@ -78,10 +104,9 @@ the F6 overlay.
 ## Settings
 
 Runtime configuration is ReXGlue cvars (`REXCVAR_DEFINE_*`), loaded from `giantsrecomp.toml` next
-to the executable and overridable with `--flag` or `REX_*` environment variables. See
-`giantsrecomp.toml.example` for the full list with descriptions; the notable portal-related ones
-are `portal_mode`, `portal_figure`, `portal_figures_dir`, and `portal_test_figure` (development
-only — an all-zero test figure the game reports as a problem toy).
+to the executable and overridable with `--flag` or `REX_*` environment variables. `docs/settings.md`
+lists every player setting. `portal_test_figure` is for development only: it puts an all-zero test
+figure on the portal, which the game reports as a problem toy.
 
 `gpu_allow_invalid_fetch_constants` is on by default: ReXGlue's Xenos GPU plugin skips a texture or
 draw call whenever a fetch constant's type is "invalid" unless this flag is set, and this game

@@ -7,7 +7,7 @@ understand, like booleans, arrays, or single-quoted strings) stay exactly as
 they were.
 
 No file I/O and no Ghidra dependency here, so this is testable with plain
-`python3 -m unittest`. tools/ghidra_rename_and_export.py is the headless
+`python3 -m unittest`. tools/re/ghidra_rename_and_export.py is the headless
 Ghidra driver that collects function data from the open program and calls
 sync_functions().
 """

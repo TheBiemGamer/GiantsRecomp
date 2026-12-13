@@ -1,6 +1,6 @@
-"""Unit tests for tools/rexglue_toml_sync.py. Stdlib only.
+"""Unit tests for tools/re/rexglue_toml_sync.py. Stdlib only.
 
-Run with: python3 -m unittest rexglue_toml_sync_test (from inside tools/)
+Run with: python3 -m unittest rexglue_toml_sync_test (from inside tools/re/)
 """
 
 import unittest

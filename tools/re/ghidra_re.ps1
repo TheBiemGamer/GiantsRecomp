@@ -5,11 +5,11 @@ importing default.xex, reading a function's decompiled code, and renaming +
 exporting names into config/default.toml. No GUI involved anywhere.
 
 .USAGE
-    tools/ghidra_re.ps1 setup
-    tools/ghidra_re.ps1 import
-    tools/ghidra_re.ps1 search <term> [<term> ...]
-    tools/ghidra_re.ps1 dump <address>
-    tools/ghidra_re.ps1 rename <address> <name> [<address> <name> ...]
+    tools/re/ghidra_re.ps1 setup
+    tools/re/ghidra_re.ps1 import
+    tools/re/ghidra_re.ps1 search <term> [<term> ...]
+    tools/re/ghidra_re.ps1 dump <address>
+    tools/re/ghidra_re.ps1 rename <address> <name> [<address> <name> ...]
 #>
 
 param(
@@ -22,7 +22,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $ToolchainDir = Join-Path $RepoRoot "logs\toolchain"
 $JdkDir = Join-Path $ToolchainDir "jdk"
 $GhidraDir = Join-Path $ToolchainDir "ghidra"
@@ -34,7 +34,7 @@ function Get-AnalyzeHeadlessPath {
     $found = Get-ChildItem -Path $GhidraDir -Filter "analyzeHeadless.bat" -Recurse -ErrorAction SilentlyContinue |
         Select-Object -First 1
     if (-not $found) {
-        throw "analyzeHeadless.bat not found under $GhidraDir -- run 'tools/ghidra_re.ps1 setup' first."
+        throw "analyzeHeadless.bat not found under $GhidraDir -- run 'tools/re/ghidra_re.ps1 setup' first."
     }
     return $found.FullName
 }
@@ -43,7 +43,7 @@ function Get-JavaHome {
     $found = Get-ChildItem -Path $JdkDir -Filter "java.exe" -Recurse -ErrorAction SilentlyContinue |
         Select-Object -First 1
     if (-not $found) {
-        throw "java.exe not found under $JdkDir -- run 'tools/ghidra_re.ps1 setup' first."
+        throw "java.exe not found under $JdkDir -- run 'tools/re/ghidra_re.ps1 setup' first."
     }
     # java.exe is at <home>\bin\java.exe
     return (Get-Item $found.FullName).Directory.Parent.FullName
@@ -52,7 +52,7 @@ function Get-JavaHome {
 function Get-GhidraInstallDir {
     $found = Get-ChildItem -Path $GhidraDir -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $found) {
-        throw "Ghidra install not found under $GhidraDir -- run 'tools/ghidra_re.ps1 setup' first."
+        throw "Ghidra install not found under $GhidraDir -- run 'tools/re/ghidra_re.ps1 setup' first."
     }
     return $found.FullName
 }
@@ -126,8 +126,8 @@ function Invoke-Setup {
 
     # Ghidra 12's .py GhidraScript provider requires PyGhidra (native CPython via JPype) --
     # there's no more Jython fallback for headless .py scripts. PyGhidra is also usable as a
-    # standalone library, which is what tools/ghidra_dump_function.py and
-    # tools/ghidra_rename_and_export.py use directly, bypassing analyzeHeadless -postScript
+    # standalone library, which is what tools/re/ghidra_dump_function.py and
+    # tools/re/ghidra_rename_and_export.py use directly, bypassing analyzeHeadless -postScript
     # entirely for those two operations. Installed from PyPI (not the offline wheel bundled
     # under Ghidra's pypkg/dist, which is pinned to jpype 1.5.2 with no wheel for newer
     # Python versions) so it resolves a jpype build compatible with whatever python3 is on
@@ -160,35 +160,35 @@ switch ($Command) {
     "import" { Invoke-Import }
     "search" {
         if ($Rest.Count -lt 1) {
-            throw "Usage: tools/ghidra_re.ps1 search <term> [<term> ...]"
+            throw "Usage: tools/re/ghidra_re.ps1 search <term> [<term> ...]"
         }
         $env:JAVA_HOME = Get-JavaHome
         $env:GHIDRA_INSTALL_DIR = Get-GhidraInstallDir
-        python3 (Join-Path $RepoRoot "tools\ghidra_search_strings.py") $ProjectDir $ProjectName @Rest
+        python3 (Join-Path $RepoRoot "tools\re\ghidra_search_strings.py") $ProjectDir $ProjectName @Rest
         if ($LASTEXITCODE -ne 0) {
             throw "ghidra_search_strings.py failed with exit code $LASTEXITCODE"
         }
     }
     "dump" {
         if ($Rest.Count -ne 1) {
-            throw "Usage: tools/ghidra_re.ps1 dump <address>"
+            throw "Usage: tools/re/ghidra_re.ps1 dump <address>"
         }
         $env:JAVA_HOME = Get-JavaHome
         $env:GHIDRA_INSTALL_DIR = Get-GhidraInstallDir
-        python3 (Join-Path $RepoRoot "tools\ghidra_dump_function.py") $ProjectDir $ProjectName $Rest[0]
+        python3 (Join-Path $RepoRoot "tools\re\ghidra_dump_function.py") $ProjectDir $ProjectName $Rest[0]
         if ($LASTEXITCODE -ne 0) {
             throw "ghidra_dump_function.py failed with exit code $LASTEXITCODE"
         }
     }
     "rename" {
         if ($Rest.Count -lt 2 -or $Rest.Count % 2 -ne 0) {
-            throw "Usage: tools/ghidra_re.ps1 rename <address> <name> [<address> <name> ...]"
+            throw "Usage: tools/re/ghidra_re.ps1 rename <address> <name> [<address> <name> ...]"
         }
         $env:JAVA_HOME = Get-JavaHome
         $env:GHIDRA_INSTALL_DIR = Get-GhidraInstallDir
         $tomlPath = Join-Path $RepoRoot "config\default.toml"
         $scriptArgs = @($ProjectDir, $ProjectName, $tomlPath) + $Rest
-        python3 (Join-Path $RepoRoot "tools\ghidra_rename_and_export.py") @scriptArgs
+        python3 (Join-Path $RepoRoot "tools\re\ghidra_rename_and_export.py") @scriptArgs
         if ($LASTEXITCODE -ne 0) {
             throw "ghidra_rename_and_export.py failed with exit code $LASTEXITCODE"
         }
