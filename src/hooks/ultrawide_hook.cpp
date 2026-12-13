@@ -1,111 +1,137 @@
-// Widens the camera's horizontal frustum bounds to the real configured aspect ratio.
-//
-// The game builds every perspective projection matrix through one function
-// (BuildPerspectiveProjectionMatrix, found while RE'ing for ultrawide support -- see
-// docs/superpowers/ RE notes / config/default.toml's comment above 0x822D0198 for how it was
-// identified). Its signature, confirmed from its own math (matches the standard
-// glFrustum/D3DXMatrixPerspectiveOffCenter form -- (right+left)/(right-left) and
-// (top+bottom)/(top-bottom) center-offset terms are present verbatim):
-//
-//   BuildPerspectiveProjectionMatrix(double left, double right, double bottom, double top,
-//                                    double near, double far, float* out_4x4)
-//
-// left/right/bottom/top define the frustum at the near plane -- exactly the values that encode
-// the camera's field of view and aspect ratio. The caller (ComputeCameraFrustumBounds,
-// 0x821984B0) computes these from a fixed/bucketed SD-or-HD resolution assumption, not the
-// actual runtime window size, so on anything wider than 16:9 the image is either stretched or
-// the extra width is simply never shown.
-//
-// The fix: intercept the call, and if the real configured aspect ratio is wider than what the
-// incoming bounds already represent, widen left/right symmetrically about their existing center
-// so the vertical FOV (top/bottom) is preserved exactly -- the standard "Hor+" widescreen-fix
-// technique. Never narrows (a 4:3 or already-correct 16:9 window is untouched), so this can only
-// show more of the scene, never less.
+// Fits the camera and the UI layout to the window's aspect ratio, read live from the presenter.
+// Both only widen: the game is built for 16:9, so a narrower window keeps 16:9 and letterboxes.
+
+#include <atomic>
+#include <cmath>
 
 #include <rex/cvar.h>
-#include <rex/graphics/video_mode_util.h>
 #include <rex/hook.h>
 #include <rex/memory/utils.h>
-
-REXCVAR_DECLARE(std::string, resolution);
+#include <rex/runtime.h>
+#include <rex/system/interfaces/graphics.h>
+#include <rex/ui/presenter.h>
 
 REXCVAR_DEFINE_BOOL(ultrawide_hud, true, "Graphics",
-                    "Lay out the UI/HUD for the resolution's real aspect ratio, with edge "
-                    "elements at the screen edges, instead of stretching the 16:9 layout. Only "
-                    "ever widens. Requires 'resolution' to be set to see the real window size.");
+                    "On a screen wider than 16:9, lay out the HUD and menus for the real screen "
+                    "width, with edge elements at the screen edges, instead of stretching the 16:9 "
+                    "layout.");
 
-// The UI camera refresh (0x821910A8, reached via vtable) builds the UI's 2D projection through
-// BuildOrthographicProjectionMatrix (0x822D0100) with left=0, top=0 and right/bottom taken from a
-// screen object, [[ctx + 20] + 236] with width at +180 and height at +184 (1280x720), where ctx is
-// still in r28 at the call. It also caches the width as an int at camera + 112. The UI layout
-// aligns elements (left, center, right) to that same screen width, so widening it to
-// height * aspect, and the canvas with it, makes the game put edge-anchored elements at the real
-// screen edges and keep centered ones centered, instead of stretching everything. The guest frame
-// is still 1280 wide; the presenter's horizontal stretch then brings it back to the right
-// proportions. Only the call from that one site (lr 0x8219118C) is touched, so render-target and
-// other orthographic uses of the shared builder are left alone.
+REXCVAR_DEFINE_BOOL(ultrawide_fov, true, "Graphics",
+                    "On a screen wider than 16:9, show more of the scene at the sides instead of "
+                    "stretching the picture.");
+
+namespace {
+
+std::atomic<rex::ui::Presenter*> g_presenter{nullptr};
+
+// Window width / height, or 0 before the window exists. The presenter updates it on resize.
+double WindowAspect() {
+  rex::ui::Presenter* presenter = g_presenter.load(std::memory_order_relaxed);
+  if (!presenter) {
+    auto* runtime = rex::Runtime::instance();
+    auto* graphics = runtime ? runtime->graphics_system() : nullptr;
+    presenter = graphics ? graphics->presenter() : nullptr;
+    if (!presenter) return 0.0;
+    g_presenter.store(presenter, std::memory_order_relaxed);
+  }
+  uint32_t width = 0, height = 0;
+  return presenter->GetSurfaceSize(width, height) ? double(width) / double(height) : 0.0;
+}
+
+// The game sets the screen width once and later calls read back what this hook wrote, so keep
+// the game's own width to narrow back to after a resize.
+float g_game_screen_width = 0.0f;
+float g_hook_screen_width = -1.0f;
+
+// The UI camera refresh runs only now and then, not every frame, so the perspective hook replays
+// its last call when the window aspect changes. Guest addresses and the call's other arguments.
+struct UiCamera {
+  uint32_t screen = 0, camera = 0, matrix = 0;
+  double game_right = 0.0, bottom = 0.0, z_near = 0.0, z_far = 0.0;
+};
+UiCamera g_ui;
+std::atomic<double> g_ui_aspect{-1.0};
+
+// Widens the screen object, the camera's cached width and right (f2) of an ortho call to aspect.
+void FitUiCamera(PPCContext& ctx, uint8_t* base, double aspect, uint32_t screen, uint32_t camera) {
+  using rex::memory::load_and_swap;
+  using rex::memory::store_and_swap;
+  double game_right = ctx.f2.f64;
+  if (screen) {
+    const float width = load_and_swap<float>(base + screen + 180);
+    const float height = load_and_swap<float>(base + screen + 184);
+    const bool ours = width == g_hook_screen_width;
+    if (!ours) g_game_screen_width = width;
+    // right was read from this width, truncated, before the call.
+    if (ours && game_right == std::trunc(width)) game_right = std::trunc(g_game_screen_width);
+    // The 0.5 px margin keeps a 16:9 window bit-identical to the game's own layout.
+    const float fit = float(height * aspect);
+    const float wide = fit > g_game_screen_width + 0.5f ? fit : g_game_screen_width;
+    if (wide != width) store_and_swap<float>(base + screen + 180, wide);
+    g_hook_screen_width = wide;
+  }
+  g_ui.game_right = game_right;
+  if (ctx.f1.f64 == 0.0) {
+    const double fit = ctx.f3.f64 * aspect;
+    const double right = fit > game_right + 0.5 ? fit : game_right;
+    ctx.f2.f64 = right;
+    store_and_swap<int32_t>(base + camera + 112, int32_t(right));
+  }
+  g_ui_aspect.store(aspect, std::memory_order_relaxed);
+}
+
+}  // namespace
+
+// The UI camera refresh (0x821910A8) builds the UI's 2D projection through
+// BuildOrthographicProjectionMatrix with left=0, top=0 and right/bottom from a screen object,
+// [[r28 + 20] + 236], width at +180 and height at +184; it also caches the width at r29 + 112.
+// The UI layout aligns left, center and right elements to that width, so widening it puts edge
+// elements at the real screen edges. Only that call site (lr 0x8219118C) is touched.
 REX_EXTERN(__imp__BuildOrthographicProjectionMatrix);
 REX_HOOK_RAW(BuildOrthographicProjectionMatrix) {
-  int32_t width = 0;
-  int32_t height = 0;
-  if (REXCVAR_GET(ultrawide_hud) && uint32_t(ctx.lr) == 0x8219118C &&
-      rex::graphics::video_mode_util::TryParseResolutionPreset(REXCVAR_GET(resolution), width,
-                                                                height) &&
-      width > 0 && height > 0) {
+  if (uint32_t(ctx.lr) == 0x8219118C) {
     using rex::memory::load_and_swap;
-    const double aspect = double(width) / double(height);
     const uint32_t owner = load_and_swap<uint32_t>(base + ctx.r28.u32 + 20);
     const uint32_t screen = owner ? load_and_swap<uint32_t>(base + owner + 236) : 0;
-    if (screen) {
-      const float screen_width = load_and_swap<float>(base + screen + 180);
-      const float screen_height = load_and_swap<float>(base + screen + 184);
-      const float wide = float(screen_height * aspect);
-      if (screen_height > 0.0f && wide > screen_width) {  // only ever widens
-        rex::memory::store_and_swap<float>(base + screen + 180, wide);
-      }
-    }
-    const double wide_right = ctx.f3.f64 * aspect;
-    if (ctx.f1.f64 == 0.0 && wide_right > ctx.f2.f64) {
-      ctx.f2.f64 = wide_right;
-      rex::memory::store_and_swap<int32_t>(base + ctx.r29.u32 + 112, int32_t(wide_right));
-    }
+    g_ui.screen = screen;
+    g_ui.camera = ctx.r29.u32;
+    g_ui.matrix = ctx.r3.u32;
+    g_ui.bottom = ctx.f3.f64;
+    g_ui.z_near = ctx.f5.f64;
+    g_ui.z_far = ctx.f6.f64;
+    FitUiCamera(ctx, base, REXCVAR_GET(ultrawide_hud) ? WindowAspect() : 0.0, screen, ctx.r29.u32);
   }
 
   __imp__BuildOrthographicProjectionMatrix(ctx, base);
 }
 
-REXCVAR_DEFINE_BOOL(ultrawide_fov, true, "Graphics",
-                    "Widen the camera's horizontal field of view to match the configured "
-                    "resolution's real aspect ratio, instead of the game's built-in 16:9 "
-                    "assumption. Only ever widens (a 4:3 or 16:9 resolution is untouched). "
-                    "Requires 'resolution' to be set to see the real window size.");
-
+// Every perspective projection goes through
+// BuildPerspectiveProjectionMatrix(left, right, bottom, top, near, far, out); widening left/right
+// about their center keeps the vertical field of view (Hor+).
 REX_EXTERN(__imp__BuildPerspectiveProjectionMatrix);
-
 REX_HOOK_RAW(BuildPerspectiveProjectionMatrix) {
-  if (REXCVAR_GET(ultrawide_fov)) {
-    int32_t width = 0;
-    int32_t height = 0;
-    if (rex::graphics::video_mode_util::TryParseResolutionPreset(REXCVAR_GET(resolution), width,
-                                                                  height) &&
-        width > 0 && height > 0) {
-      const double left = ctx.f1.f64;
-      const double right = ctx.f2.f64;
-      const double bottom = ctx.f3.f64;
-      const double top = ctx.f4.f64;
+  const double ui_aspect = REXCVAR_GET(ultrawide_hud) ? WindowAspect() : 0.0;
+  if (g_ui.matrix && ui_aspect != g_ui_aspect.load(std::memory_order_relaxed)) {
+    PPCContext ui = ctx;
+    ui.f1.f64 = 0.0;
+    ui.f2.f64 = g_ui.game_right;
+    ui.f3.f64 = g_ui.bottom;
+    ui.f4.f64 = 0.0;
+    ui.f5.f64 = g_ui.z_near;
+    ui.f6.f64 = g_ui.z_far;
+    ui.r3.u32 = g_ui.matrix;
+    FitUiCamera(ui, base, ui_aspect, g_ui.screen, g_ui.camera);
+    __imp__BuildOrthographicProjectionMatrix(ui, base);
+  }
 
-      const double half_height = (top - bottom) * 0.5;
-      const double current_half_width = (right - left) * 0.5;
-      if (half_height > 0.0) {
-        const double real_aspect = double(width) / double(height);
-        const double new_half_width = half_height * real_aspect;
-        if (new_half_width > current_half_width) {  // only widen, never narrow
-          const double center_x = (left + right) * 0.5;
-          ctx.f1.f64 = center_x - new_half_width;
-          ctx.f2.f64 = center_x + new_half_width;
-        }
-      }
-    }
+  const double aspect = REXCVAR_GET(ultrawide_fov) ? WindowAspect() : 0.0;
+  const double half_height = (ctx.f4.f64 - ctx.f3.f64) * 0.5;
+  const double half_width = half_height * aspect;
+  // The margin keeps a 16:9 window bit-identical to the game's own projection.
+  if (half_height > 0.0 && half_width > (ctx.f2.f64 - ctx.f1.f64) * 0.5 * 1.001) {
+    const double center = (ctx.f1.f64 + ctx.f2.f64) * 0.5;
+    ctx.f1.f64 = center - half_width;
+    ctx.f2.f64 = center + half_width;
   }
 
   __imp__BuildPerspectiveProjectionMatrix(ctx, base);
