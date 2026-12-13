@@ -62,7 +62,7 @@ cp ../GiantsRecomp-coord/out/build.sh out/ && systemd-run --user --scope -q -p M
 
 ## Running the game
 
-- **One instance at a time, machine-wide.** Hold the lock for the whole run: `flock "$XDG_RUNTIME_DIR/giants-recomp.lock" <command>`, or `fcntl.flock` on that file in Python. The lock can be held for many minutes by another agent; wait for it.
+- **One instance at a time, machine-wide.** Hold the lock for the whole run: `flock "$XDG_RUNTIME_DIR/giants-recomp.lock" <command>`, or `fcntl.flock` on that file in Python. Hold it at most 10 minutes per run, then release it and queue again: up to eight agents share it. Plan what a run must read or capture before you take the lock.
 - **Headless and muted.** Run under `gamescope --backend headless -W 1280 -H 720 --` with `SDL_VIDEODRIVER=x11`, `LD_LIBRARY_PATH=thirdparty/rexglue-sdk/out/linux-amd64` and the game options `--audio_mute`. Never open a visible window.
 - **Quit when done.** Use `--harness_exit <seconds>` or stop the game yourself. Never leave it running.
 - **Kill by PID.** Stop only processes you started, after checking `/proc/<pid>/cwd` is your clone. Never `pkill -f` or `killall`: other agents run the same binary.
