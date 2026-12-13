@@ -1,22 +1,42 @@
 #!/bin/sh
-# Seconds from portal start to the game's first read-back of the figure (its first write to the
-# figure file) in level 213. Usage: tools/harness/figure_time.sh <figure.dump> <out-dir> [game options...]
+# Level 213: the guest frame at which the game first writes the figure (it reads the figure in
+# then), and the wall-clock seconds since the first frame. A timing run: it waits until it runs alone.
+# Usage: tools/harness/figure_time.sh <figure.dump> <out-dir> [game options...]
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 fig=$1 out=$(realpath -m "$2")
 shift 2
 mkdir -p "$out"
 cp "$fig" "$out/figure.dump"
-cd "$here/../.."
-logs=$(dirname "${GIANTS_BIN:-out/build/rel/giantsrecompiled}")/logs
-before=$(ls "$logs" 2>/dev/null || true)
-"$here/run.sh" --portal_figure "$out/figure.dump" --harness_exit 110 "$@" > "$out/log.txt" 2>&1
-new=$(ls "$logs" | grep -vxF "$before" | sed "s|^|$logs/|")
-python3 - $new <<'PY'
-import datetime, sys
-ts = lambda l: datetime.datetime.strptime(l[1:24], "%Y-%m-%d %H:%M:%S.%f")
-lines = sorted(l for f in sys.argv[1:] for l in open(f, errors="ignore") if l.startswith("[20"))
-start = next(ts(l) for l in lines if "Portal: software" in l)
-saved = next((ts(l) for l in lines if "Portal: saved" in l), None)
-print("first figure write:", f"{(saved - start).total_seconds():.1f} s" if saved else "none")
+rm -f "$out/ctl.sock"
+GIANTS_TIMING=1 "$here/run.sh" --portal_figure "$out/figure.dump" --harness_socket "$out/ctl.sock" \
+  --harness_exit 600 "$@" > "$out/log.txt" 2>&1 &
+python3 - "$out/ctl.sock" "$out/figure.dump" <<'PY'
+import json, os, socket, sys, time
+path, fig = sys.argv[1], sys.argv[2]
+for _ in range(7200):  # the slot may be held by other runs for a long time
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(path)
+        break
+    except OSError:
+        time.sleep(1)
+f = s.makefile("rw")
+def cmd(c):
+    f.write(c + "\n"); f.flush(); return json.loads(f.readline())
+original = open(fig, "rb").read()
+first = None
+while True:
+    frame = cmd("status")["frame"]
+    if first is None and frame > 0:
+        first = time.monotonic()
+    if open(fig, "rb").read() != original:
+        print(f"first figure write: guest frame {frame}, {time.monotonic() - first:.1f} s after the first frame")
+        break
+    if frame > 30 * 300:
+        print("no figure write in 300 harness seconds")
+        break
+    time.sleep(0.05)
+f.write("quit\n"); f.flush()
 PY
+wait
