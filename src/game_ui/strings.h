@@ -5,11 +5,12 @@
 
 namespace giantsrecomp::game_ui {
 
-enum class TextId { kSkipIntro };
+enum class TextId { kSkipIntro, kPerfOverlay };
 
 inline const char16_t* Text(TextId id) {
   switch (id) {
     case TextId::kSkipIntro: return u"Skip intro movies";
+    case TextId::kPerfOverlay: return u"Show performance";
   }
   return u"";
 }

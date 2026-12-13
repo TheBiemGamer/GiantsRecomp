@@ -32,6 +32,7 @@ struct ToggleSetting {
 };
 constexpr ToggleSetting kToggles[] = {
     {TextId::kSkipIntro, "skip_intro", "Game"},
+    {TextId::kPerfOverlay, "perf_overlay", "Game"},
 };
 
 // Pages that get every toggle, by the key of their title; the template is one of the page's own
