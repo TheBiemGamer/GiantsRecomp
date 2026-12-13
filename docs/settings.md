@@ -49,6 +49,8 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 | `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
 | `game_step_floor_fix` | `true` | | Keeps the game at its normal speed above 120 FPS. The console game never moves time forward by less than 1/120 s per frame, so at a higher frame rate it runs too fast. Turn it off only to get the console behavior back. |
 | `movie_skip_button` | `"off"` | | The controller button that ends the movie that is playing: `"off"`, `"start"`, `"a"` or `"start_or_a"`. |
+| `movie_skip_with_a` | `true` | | **A** skips a story movie, as **Start** does. The Skylander movies in the menus are not affected. |
+| `cutscene_skip_always` | `false` | | Lets **Y**, the game's cutscene skip button, also skip the cutscenes the game marks as unskippable or skippable on a replay only, such as boss-phase scenes. Their skip was not tested by the developers, so a level can break. |
 | `nightmare_from_start` | `false` | | Offers Nightmare difficulty for a new game without finishing Story Mode first. Your save is not changed. |
 | `language` | `"english"` | | The game's text and voice language: `"english"`, `"french"`, `"german"`, `"italian"`, `"spanish"` (Spain), `"spanish_latam"` (Latin America), `"portuguese"`, `"dutch"`, `"swedish"`, `"norwegian"`, `"danish"` or `"finnish"`. |
 

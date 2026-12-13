@@ -192,3 +192,12 @@ registers = ["f0", "f13", "r31"]
 address = 0x8223C704
 name = "GameStepFloorHook"
 registers = ["f0", "f13", "r31"]
+
+# 0x821E2438 is the entry of OpCheckValue's exec (r3 = op). src/hooks/cutscene_skip_hook.cpp makes
+# the cutscene skip check's "skippable == 0" test false (cutscene_skip_always) and returns.
+[[midasm_hook]]
+address = 0x821E2438
+name = "CutsceneSkippableCheckHook"
+registers = ["r3"]
+return_on_true = true
+
