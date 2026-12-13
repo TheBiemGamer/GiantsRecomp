@@ -1,0 +1,132 @@
+diff --git a/src/graphics/vulkan/command_processor.cpp b/src/graphics/vulkan/command_processor.cpp
+index 952d108..a7da74b 100644
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -57,6 +57,35 @@ REXCVAR_DEFINE_STRING(capture_shader_constants, "", "GPU",
+                       "shader with this ucode hash (as in dump_shaders file names) to path. "
+                       "all:path records the first draw of every pixel shader.");
+ 
++// GFX1 probe only: one line per draw, copy (resolve) and swap, for draw-order analysis.
++REXCVAR_DEFINE_STRING(draw_log, "", "GPU", "Path to append a per-draw log to (probe only).");
++REXCVAR_DEFINE_INT32(draw_log_start, 0, "GPU", "First swap to log (probe only).");
++REXCVAR_DEFINE_INT32(draw_log_frames, 0, "GPU", "Frames to log, 0 = all (probe only).");
++
++namespace {
++uint32_t draw_log_swaps = 0;
++FILE* DrawLogFile() {
++  if (draw_log_swaps < uint32_t(REXCVAR_GET(draw_log_start)) ||
++      (REXCVAR_GET(draw_log_frames) > 0 &&
++       draw_log_swaps >= uint32_t(REXCVAR_GET(draw_log_start) + REXCVAR_GET(draw_log_frames)))) {
++    return nullptr;
++  }
++  static FILE* f = nullptr;
++  static bool tried = false;
++  if (!tried) {
++    tried = true;
++    const std::string& path = REXCVAR_GET(draw_log);
++    if (!path.empty()) {
++      f = std::fopen(path.c_str(), "w");
++      if (f) {
++        std::setvbuf(f, nullptr, _IOFBF, 1 << 20);
++      }
++    }
++  }
++  return f;
++}
++}  // namespace
++
+ REXCVAR_DEFINE_BOOL(vulkan_readback_resolve, false, "GPU/Vulkan",
+                     "Read render-to-texture results on the CPU")
+     .lifecycle(rex::cvar::Lifecycle::kHotReload);
+@@ -2284,6 +2313,11 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontb
+   SCOPE_profile_cpu_f("gpu");
+   vertex_buffers_in_sync_[0] = 0;
+   vertex_buffers_in_sync_[1] = 0;
++  if (FILE* dl = DrawLogFile()) {
++    std::fprintf(dl, "S %u %ux%u\n", draw_log_swaps, frontbuffer_width, frontbuffer_height);
++    std::fflush(dl);
++  }
++  ++draw_log_swaps;
+ 
+   if (!graphics_system_)
+     return;
+@@ -3735,6 +3769,53 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t
+   if (pixel_shader && !REXCVAR_GET(capture_shader_constants).empty()) {
+     CaptureShaderConstants(regs, *vertex_shader, *pixel_shader);
+   }
++  if (FILE* dl = DrawLogFile()) {
++    static uint32_t draw_n = 0;
++    auto ci = regs.Get<reg::RB_COLOR_INFO>();
++    auto si = regs.Get<reg::RB_SURFACE_INFO>();
++    auto sbr = regs.Get<reg::PA_SC_WINDOW_SCISSOR_BR>();
++    std::fprintf(dl, "D %u vs %016llX ps %016llX idx %u rt0 base %u fmt %u pitch %u msaa %u scissor_br %ux%u\n",
++                 draw_n++, static_cast<unsigned long long>(vertex_shader->ucode_data_hash()),
++                 pixel_shader ? static_cast<unsigned long long>(pixel_shader->ucode_data_hash()) : 0ull,
++                 index_count, uint32_t(ci.color_base), uint32_t(ci.color_format),
++                 uint32_t(si.surface_pitch), uint32_t(si.msaa_samples), uint32_t(sbr.br_x),
++                 uint32_t(sbr.br_y));
++    auto di = regs.Get<reg::RB_DEPTH_INFO>();
++    auto dc = regs.Get<reg::RB_DEPTHCONTROL>();
++    auto cm = regs.Get<reg::RB_COLOR_MASK>();
++    std::fprintf(dl, "  Z base %u fmt %u en %u wr %u func %u st %u | cmask %04x c1 %u c2 %u c3 %u | vz %g %g vxy %g %g %g %g\n",
++                 uint32_t(di.depth_base), uint32_t(di.depth_format), uint32_t(dc.z_enable),
++                 uint32_t(dc.z_write_enable), uint32_t(dc.zfunc), uint32_t(dc.stencil_enable),
++                 uint32_t(cm.value & 0xFFFF), regs.values[XE_GPU_REG_RB_COLOR1_INFO] & 0xFFF,
++                 regs.values[XE_GPU_REG_RB_COLOR1_INFO + 1] & 0xFFF,
++                 regs.values[XE_GPU_REG_RB_COLOR1_INFO + 2] & 0xFFF,
++                 regs.Get<float>(XE_GPU_REG_PA_CL_VPORT_ZSCALE),
++                 regs.Get<float>(XE_GPU_REG_PA_CL_VPORT_ZSCALE + 1),
++                 regs.Get<float>(XE_GPU_REG_PA_CL_VPORT_XSCALE),
++                 regs.Get<float>(XE_GPU_REG_PA_CL_VPORT_XSCALE + 1),
++                 regs.Get<float>(XE_GPU_REG_PA_CL_VPORT_XSCALE + 2),
++                 regs.Get<float>(XE_GPU_REG_PA_CL_VPORT_XSCALE + 3));
++    for (uint32_t i = 0; i < 512; ++i) {
++      float c[4];
++      std::memcpy(c, &regs.values[XE_GPU_REG_SHADER_CONSTANT_000_X + i * 4], sizeof(c));
++      if (c[0] != 0.0f || c[1] != 0.0f || c[2] != 0.0f || c[3] != 0.0f) {
++        std::fprintf(dl, "  K %s%u %g %g %g %g\n", i < 256 ? "v" : "p", i & 255, c[0], c[1], c[2], c[3]);
++      }
++    }
++    if (pixel_shader) {
++      uint32_t seen_mask = 0;
++      for (const auto& tb : pixel_shader->texture_bindings()) {
++        if (seen_mask & (1u << tb.fetch_constant)) continue;
++        seen_mask |= 1u << tb.fetch_constant;
++        auto tf = regs.GetTextureFetch(tb.fetch_constant);
++        std::fprintf(dl, "  T%u addr %08x fmt %u dim %u %ux%u tiled %u mips %u sign %u\n",
++                     tb.fetch_constant, uint32_t(tf.base_address) << 12, uint32_t(tf.format),
++                     uint32_t(tf.dimension), uint32_t(tf.size_2d.width) + 1,
++                     uint32_t(tf.size_2d.height) + 1, uint32_t(tf.tiled),
++                     uint32_t(tf.mip_max_level), uint32_t(tf.sign_x));
++      }
++    }
++  }
+   bool memexport_used_pixel = pixel_shader && (pixel_shader->memexport_eM_written() != 0);
+   if (memexport_used_pixel) {
+     if (!device_properties.fragmentStoresAndAtomics) {
+@@ -4456,6 +4537,25 @@ bool VulkanCommandProcessor::IssueCopy() {
+     return false;
+   }
+ 
++  if (FILE* dl = DrawLogFile()) {
++    auto cc = register_file_->Get<reg::RB_COPY_CONTROL>();
++    std::fprintf(dl, "C src %u cmd %u color_clear %u depth_clear %u dest_pitch %u\n",
++                 uint32_t(cc.copy_src_select), uint32_t(cc.copy_command),
++                 uint32_t(cc.color_clear_enable), uint32_t(cc.depth_clear_enable),
++                 register_file_->values[XE_GPU_REG_RB_COPY_DEST_PITCH]);
++    auto cdi = register_file_->Get<reg::RB_COPY_DEST_INFO>();
++    auto cdp = register_file_->Get<reg::RB_COPY_DEST_PITCH>();
++    auto sdi = register_file_->Get<reg::RB_DEPTH_INFO>();
++    auto sci = register_file_->Get<reg::RB_COLOR_INFO>();
++    auto ssi = register_file_->Get<reg::RB_SURFACE_INFO>();
++    std::fprintf(dl, "  dest %08x fmt %u num %u %ux%u sample %u | srcZ base %u fmt %u srcC0 base %u fmt %u pitch %u msaa %u\n",
++                 register_file_->values[XE_GPU_REG_RB_COPY_DEST_BASE], uint32_t(cdi.copy_dest_format),
++                 uint32_t(cdi.copy_dest_number), uint32_t(cdp.copy_dest_pitch),
++                 uint32_t(cdp.copy_dest_height), uint32_t(cc.copy_sample_select),
++                 uint32_t(sdi.depth_base), uint32_t(sdi.depth_format), uint32_t(sci.color_base),
++                 uint32_t(sci.color_format), uint32_t(ssi.surface_pitch), uint32_t(ssi.msaa_samples));
++  }
++
+   ReadbackResolveMode readback_mode = GetReadbackResolveMode(REXCVAR_GET(vulkan_readback_resolve));
+   if (readback_mode == ReadbackResolveMode::kDisabled) {
+     uint32_t written_address, written_length;
