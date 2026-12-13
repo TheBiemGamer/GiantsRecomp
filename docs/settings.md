@@ -10,8 +10,8 @@ Change settings in the game's own menus under **Settings > PC Settings** (on the
 
 | Page | Items (setting) |
 | --- | --- |
-| Display | Render scale (`resolution_scale`, 1x to 4x), Frame rate limit (`frame_rate_limit`, 30 to 240), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`) |
-| Graphics | Texture filter (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Fit picture to window (`present_use_actual_aspect`) |
+| Display | Render scale (`resolution_scale`, 1x to 4x), Frame rate limit (`frame_rate_limit`, 30 to 240), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`) |
+| Graphics | Texture filter (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`) |
 | Controls | Keyboard as controller (`mnk_mode`), Mouse moves camera (`mnk_mouse`), Mouse speed (`mnk_sensitivity`, 0.25 to 3.0) |
 | Game | Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Movie skip button (`movie_skip_button`), Nightmare from start (`nightmare_from_start`) |
 
@@ -62,6 +62,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
 | `game_step_floor_fix` | `true` | | Keeps the game at its normal speed above 120 FPS. The console game never moves time forward by less than 1/120 s per frame, so at a higher frame rate it runs too fast. Turn it off only to get the console behavior back. |
 | `movie_skip_button` | `"off"` | | The controller button that ends the movie that is playing: `"off"`, `"start"`, `"a"` or `"start_or_a"`. |
+| `perf_overlay` | `false` | | Shows the frame rate, frame time and 1% low frame rate in the top-left corner, in the game's own font. Also in the game's Settings > PC Settings > Display as "Show performance"; a change there takes effect at once and is saved to `giantsrecomp.toml`. |
 | `movie_skip_with_a` | `true` | | **A** skips a story movie, as **Start** does. The Skylander movies in the menus are not affected. |
 | `cutscene_skip_always` | `false` | | Lets **Y**, the game's cutscene skip button, also skip the cutscenes the game marks as unskippable or skippable on a replay only, such as boss-phase scenes. Their skip was not tested by the developers, so a level can break. |
 | `nightmare_from_start` | `false` | | Offers Nightmare difficulty for a new game without finishing Story Mode first. Your save is not changed. |
