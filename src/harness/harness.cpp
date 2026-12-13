@@ -60,6 +60,10 @@ REXCVAR_DEFINE_STRING(harness_socket, "", "Harness",
                       "Path of a Unix socket that accepts control commands (pause, step, shot, "
                       "peek, poke, input). Empty turns the control socket off.")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_STRING(harness_frametimes, "", "Harness",
+                      "Writes the host time of every guest frame (one nanosecond count per line, "
+                      "from the first frame) to this file when the harness exits.")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(harness_start_paused, false, "Harness",
                     "Pauses the game at its first frame until a control command resumes it.")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -388,7 +392,17 @@ void WriteMemDump(const MemDump& dump) {
   REXLOG_INFO("Harness: wrote {:#x} bytes from {:#x} to {}", dump.length, dump.start, dump.path);
 }
 
+std::vector<uint64_t> g_frame_times;
+
+void WriteFrameTimes() {
+  const std::string path = REXCVAR_GET(harness_frametimes);
+  if (path.empty()) return;
+  std::ofstream out(path);
+  for (uint64_t ns : g_frame_times) out << ns << '\n';
+}
+
 void Exit(double t) {
+  WriteFrameTimes();
   REXLOG_INFO("Harness: exiting at {:.2f}s", t);
   rex::FlushLogging();
   std::_Exit(0);
@@ -494,6 +508,9 @@ void OnGuestFrame() {
   {
     std::lock_guard lock(g->mutex);
     frame = ++g->frames;
+    g_frame_times.push_back(uint64_t(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch())
+            .count()));
     if (g->release_at && frame >= g->release_at) {
       g->release_at = 0;
       g->driver->Set(Pad{});
@@ -750,7 +767,9 @@ void Install(rex::Runtime* runtime) {
   const std::string dumps = REXCVAR_GET(harness_memdump);
   const std::string socket_path = REXCVAR_GET(harness_socket);
   const double exit_at = REXCVAR_GET(harness_exit);
-  if (script.empty() && shots.empty() && dumps.empty() && socket_path.empty() && exit_at <= 0) return;
+  if (script.empty() && shots.empty() && dumps.empty() && socket_path.empty() && exit_at <= 0 &&
+      REXCVAR_GET(harness_frametimes).empty())
+    return;
 
   g = new State;
   g->runtime = runtime;
