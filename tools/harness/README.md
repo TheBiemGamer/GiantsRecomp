@@ -14,6 +14,7 @@ python3 tools/harness/perf.py --label s1 --runs 2
 python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.json
 ```
 
+- `check.py`, `capture.py` and `compare.py` place the figure dump `out/figure.src.dump` on the software portal. Copy a figure dump there first, or the level run fails.
 - `check.py` runs at 1280x720, `resolution_scale` 1 and 30 Hz on the host clock, whatever the binary's toml says (lockstep is too slow on a shared machine). The idle frames must be within 2.5 of the reference: two runs of one binary differ by 0.4 to 2.0 (waterfall, plants, idle animation), `--anisotropic_override=0` scores 3.1 to 3.5, so a change smaller than that can pass. The title background moves, so only the logo is compared (tolerance 8). On a failure, sheets land in `out/check/<label>/cmp-*`.
 - `perf.py` runs on the host clock, uncapped, as a player does; lockstep would cap the frame rate. The default window, guest frames 8500 to 9800 with `gfx1_walk.txt` as input, is Spyro walking in the courtyard with the HUD up (the GFX1 window). `--frames first:last` picks another window (guest frames from boot), `--extra` passes more options. With `--limit 30` the guest thread sleeps between frames, so CPU% x 33.3 ms is its work per frame (the GFX1 method). `--harness_frametimes=<file>` is the game option behind it (host ns per guest frame, written when the harness exits).
 
