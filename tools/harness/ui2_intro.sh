@@ -9,6 +9,6 @@ SDL_VIDEODRIVER=x11 LD_LIBRARY_PATH=thirdparty/rexglue-sdk/out/linux-amd64 \
   --game_data_root "$PWD/out/fe/rom" --user_data_root "$PWD/out/userdata/ui2_intro_$1" --harness_exit 20 --harness_shots 8:out/ui2/intro_8s.ppm > out/ui2/intro_game.log 2>&1
 L=$(ls -t out/build/rel/logs/*.log | head -1)
 grep -h "^skip_intro" out/build/rel/giantsrecomp.toml
-echo "logo movies cut: $(grep -c 'Skipping intro logo movie' "$L")"
+echo "logo movies cut: $(grep -cE 'Skipping (intro logo )?movie \(' "$L")"
 python3 tools/harness/ppm2png.py out/ui2/intro_8s.ppm && mv out/ui2/intro_8s.png "out/ui2/intro_8s_$1.png"
 echo "frame at 8 s: out/ui2/intro_8s_$1.png"
