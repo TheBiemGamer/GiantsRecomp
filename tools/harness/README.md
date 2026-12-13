@@ -19,6 +19,9 @@ Scripts that drive or measure the game through `src/harness/`. One line each.
 - `tsap1_sock.py <socket> <command...>`: sends one command to a running game's `--harness_socket`.
 - `tsap1_fe_newgame.sh <out-dir> [game options...]`: front end to a new game on a fresh save (needs `out/fe/rom`), with shots of the title, the difficulty menu and 10 s and 20 s after it.
 - `tsap1_pair_frames.py <ref-glob> <other-glob>...`: pairs frames from runs with different timing by structure and prints their mean brightness.
+- `fps_probe.py run <exe-dir> <rates> <out.json> [reps] [resolution] [step-scale]`: game clock speed, walk speed and fall time at several `frame_rate_limit` values in one launch; `report` prints the table. A step scale below 1 (`game_step_scale`) stands in for a frame rate the machine cannot reach, in slow motion.
+- `fps_check.py run <exe-dir> <rate> <out.json> [key=value ...]`: camera follow, melee lunge, pause menu fade, the First Vista cutscene and frame-time percentiles at one frame rate; `report` prints one line per run.
+- `fps_pace_probe.patch`: temporary SDK patch (apply in `thirdparty/rexglue-sdk`, never commit) that logs the frame limiter every 5 s: how late frames reach it, sleep overshoot and frame-interval percentiles.
 - `load1_run.py --out <dir> [--front-end] [--cache <dir> --cold-cache] [--press ...] [--shot-every s]`: runs the game once as a timing run and logs guest frames, file reads and thread CPU every 5 ms, with scripted pad presses and small shots.
 - `load1_batch.sh <warm cache> <runs> [out]`: repeats `load1_run.py` for the direct Level 213 boot and the front-end path to gameplay, with a cold and a warm shader cache.
 - `load1_milestones.py <run>...`: first frame, title screen, gameplay HUD, load spans and frames over 50 ms in the first 60 s of gameplay, with medians per run group.
