@@ -18,16 +18,17 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
-| `resolution` | `""` | `"1920x1080"` | The window size at startup, like `"1920x1080"`, `"1440p"` or `"4k"`. The ultrawide fixes need this to be set to your screen's resolution. The installer asks for this one. |
+| `resolution` | `""` | `"1920x1080"` | The window size at startup, like `"1920x1080"`, `"1440p"` or `"4k"`. The installer asks for this one. |
 | `resolution_scale` | `1` | `2` | Renders at 1x to 8x the resolution, then scales down to your window. Sharper, but harder on your GPU. The installer asks for this one. |
 | `frame_rate_limit` | `0` | `60` | The frame rate the game runs and draws at, from `1` to `1000`. `0` means 30 FPS, the speed of the console. With `game_step_floor_fix` on, the game keeps its normal speed from 20 FPS up; below 20 FPS it runs in slow motion, as on the console. |
-| `ultrawide_fov` | `true` | | On a screen wider than 16:9, widens the camera to fill the screen. |
+| `ultrawide_fov` | `true` | | On a screen wider than 16:9, shows more of the scene at the sides instead of stretching the picture. Follows the window when you resize it. |
 | `ultrawide_hud` | `true` | | On a screen wider than 16:9, moves the HUD to the screen edges and keeps menus in proportion. |
-| `present_use_actual_aspect` | `true` | | Shows the picture at the shape the game really renders, so the ultrawide picture is not squeezed. |
+| `present_use_actual_aspect` | `true` | | On a screen wider than 16:9, shows the picture at the window's shape, so the ultrawide picture is not squeezed. |
 | `present_effect` | `"bilinear"` | | How the picture is scaled to your window. `"cas"` and `"fsr"` give a sharper image, but only the Windows build has them. |
 | `present_cas_additional_sharpness` | `0.0` | | Extra sharpness with `"cas"`, from `0.0` to `1.0`. |
 | `anisotropic_override` | `5` | `5` | Texture sharpness at a shallow angle: `5` = 16x, `4` = 8x, `2` = 2x, `1` = 1x, `0` = off, `-1` = what the game asks for. |
 | `gpu_allow_invalid_fetch_constants` | `false` | `true` | Fixes parts of the scene, or the whole screen, showing up blank. Keep it on. |
+| `bloom_strength` | `1.0` | | Strength of the glow around bright areas, from `0.0` (off) to `3.0`. `1.0` is the game's own. |
 | `vulkan_device` | `-1` | | **Linux only.** The GPU to use, by number. `-1` picks one for you. On a laptop, set your discrete GPU if the game runs slowly. |
 
 ## Controls and overlays
@@ -45,8 +46,11 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
 | `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. |
+| `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
 | `game_step_floor_fix` | `true` | | Keeps the game at its normal speed above 120 FPS. The console game never moves time forward by less than 1/120 s per frame, so at a higher frame rate it runs too fast. Turn it off only to get the console behavior back. |
-| `language` | `"english"` | | The game's text and voice language: `"english"`, `"french"`, `"german"`, `"spanish"` or `"italian"`. |
+| `movie_skip_button` | `"off"` | | The controller button that ends the movie that is playing: `"off"`, `"start"`, `"a"` or `"start_or_a"`. |
+| `nightmare_from_start` | `false` | | Offers Nightmare difficulty for a new game without finishing Story Mode first. Your save is not changed. |
+| `language` | `"english"` | | The game's text and voice language: `"english"`, `"french"`, `"german"`, `"italian"`, `"spanish"` (Spain), `"spanish_latam"` (Latin America), `"portuguese"`, `"dutch"`, `"swedish"`, `"norwegian"`, `"danish"` or `"finnish"`. |
 
 ## Folders
 
