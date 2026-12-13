@@ -73,7 +73,7 @@ cp ../GiantsRecomp-coord/out/build.sh out/ && systemd-run --user --scope -q -p M
 | Option | Does |
 |---|---|
 | `--harness_script <file>` | Plays a scripted controller input. |
-| `--harness_shots <frames>` | Saves frames at the given guest frame numbers. |
+| `--harness_shots <s:path.ppm,...>` | Saves a frame at each game time in seconds, to the given path. |
 | `--harness_memdump <spec>` | Dumps guest memory. |
 | `--harness_exit <s>` | Quits after this many seconds. |
 | `--harness_fps <n>` | Guest frame rate the harness assumes. |
