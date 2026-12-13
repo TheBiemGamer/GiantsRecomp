@@ -15,6 +15,9 @@ def dump(o, depth, ind, lines, seen):
         line += f" '{m.text(o)}'"
     elif kind == "set":
         line += f" count {len(m.set_items(o))}"
+    elif vt == 0x820E06E8:
+        import struct
+        line += " = " + " ".join(f"{struct.unpack('>f', struct.pack('>I', m.u(o + 0x20 + 4 * k)))[0]:g}" for k in range(4))
     lines.append(line)
     if depth <= 0 or o in seen:
         return
