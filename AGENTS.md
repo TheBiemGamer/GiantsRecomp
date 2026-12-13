@@ -1,0 +1,123 @@
+# Agent guide
+
+Rules for AI agents working on GiantsRecomp, the ReXGlue static recompilation of Skylanders Giants (Xbox 360). The goal is the best way to play Giants on a modern PC: any frame rate, a clean codebase, UI inside the game's own menus, better graphics and quality-of-life fixes. The game itself is not reimplemented.
+
+## Roles
+
+| Role | Model | Does |
+|---|---|---|
+| Coordinator | Claude Opus 5.5, main thread | Plans, writes task specs, merges into `next`, reports to Noah. Writes no feature code. |
+| Prober | Claude Sonnet 5.5 | Finds facts in game code or in the running recomp. Reports evidence, writes no feature code. |
+| Builder | Claude Sonnet 5.5 | Builds what a spec describes, inside its file scope. |
+| Escalation | Claude Opus 5.5 | Renderer and SDK core work, and tasks a prober or builder stopped on. |
+
+- **Work from your spec.** The coordinator writes one per task from [docs/task-spec.md](docs/task-spec.md). Touch only the files in its scope. If the work needs more, stop and report.
+- **"Done" is the spec's checks.** A feature is done when it is measured: a harness run, a frame comparison or a timing measurement against the unchanged recomp. "It builds" is not done.
+- **Stopping is the escalation trigger.** After two failed tries at the same approach, stop. Your handoff must give the next agent what you tried, the evidence, and where it failed.
+
+## Shared resources
+
+All paths are under `/home/agent/Documents/GitHub/`.
+
+| Path | What |
+|---|---|
+| `GiantsRecomp-coord/` | The coordinator's checkout. Read it, never edit it. |
+| `GiantsRecomp-coord/out/agents/` | `claims.md`, `findings.md`, `handoff/<track>.md`. Append only. |
+| `GiantsRecomp-coord/out/reports/<track>.md` | Your full report. |
+| `giants-shared/game-facts.md` | Known game layouts, script VM ops, hash rules, function addresses. Grep it before you reverse engineer. |
+| `giants-shared/giants64.elf` | ELF64 wrapper of the game image, for REA and Ghidra (`PowerPC:BE:64:A2ALT`). |
+| `giants-shared/decomp/functions/` | Whole-game pseudocode, one file per function. Grep it before you decompile. |
+| `giants-shared/grtool` | Reads the game's archives and scripts offline (`script`, `vm`, `sets`, `strings`, `font`, `refs`, `tree`). |
+| `giants-shared/*.md` | Background reports: tsapZ's changes, UI and graphics feasibility, front-end map. |
+
+Do not touch `GiantsRecomp/` (a plain copy another harness uses), `GiantsRecomp-coord/` or any `giantsremake*` folder.
+
+## Set up your clone
+
+```sh
+cd /home/agent/Documents/GitHub
+git clone -b next --recurse-submodules https://github.com/TheBiemGamer/GiantsRecomp.git GiantsRecomp-<track>
+cd GiantsRecomp-<track> && git switch -c <branch>
+cp -a --reflink=always ../GiantsRecomp-coord/rom/. rom/
+python3 -m venv out/tools/venv && out/tools/venv/bin/pip -q install cmake ninja
+cp ../GiantsRecomp-coord/out/build.sh out/ && systemd-run --user --scope -q -p MemoryMax=8G ./out/build.sh > out/build.log 2>&1
+```
+
+- `out/build.sh` runs codegen the first time (about 100 MB in `generated/`), then a release build into `out/build/rel/`.
+- After a change to `config/default.toml` or the SDK's codegen, delete `generated/default/` and build again.
+- `rom/` is a copy-on-write copy of the player's own disc. Never write into it.
+
+## Ground rules
+
+- **Facts come from the game.** Take behaviour from game code (the decomp, REA on `giants64.elf`) or measure it in the running recomp. Do not guess. When you assume, say so in the commit message and the report.
+- **No game data in git.** No extracted files, dumps, screenshots, recordings or `rom/` content. They go in `out/`, which git ignores.
+- **UI lives in the game's own menus.** Hook the game's menu scripts: clone its items and pages, catch their actions in native code. Never add an external ImGui overlay or window.
+- **Never take tsapZ's UI.** Not the F4 menu, HUD, portal menu, arrival bars or the asset readers behind them. tsapZ's non-UI fixes may be taken; keep the MIT and BSD-3-Clause notices.
+- **Benched:** the native Vulkan renderer (`gpu/native`). No cheats unless Noah asks.
+- **Any display.** UI anchors to a 16:9 safe area and works at any aspect ratio. Button prompts name actions; glyph sets are data.
+- **Settings have plain names.** A cvar a player sees gets a name and help text a player understands, and the README lists it.
+- **Comments say why.** One line, two at most: a constraint, a trap or a non-obvious reason. Never restate the code.
+- **No new dependency** without the coordinator's OK; the coordinator asks Noah.
+
+## Running the game
+
+- **One instance at a time, machine-wide.** Hold the lock for the whole run: `flock "$XDG_RUNTIME_DIR/giants-recomp.lock" <command>`, or `fcntl.flock` on that file in Python. The lock can be held for many minutes by another agent; wait for it.
+- **Headless and muted.** Run under `gamescope --backend headless -W 1280 -H 720 --` with `SDL_VIDEODRIVER=x11`, `LD_LIBRARY_PATH=thirdparty/rexglue-sdk/out/linux-amd64` and the game options `--audio_mute`. Never open a visible window.
+- **Quit when done.** Use `--harness_exit <seconds>` or stop the game yourself. Never leave it running.
+- **Kill by PID.** Stop only processes you started, after checking `/proc/<pid>/cwd` is your clone. Never `pkill -f` or `killall`: other agents run the same binary.
+- **Heavy jobs run under a memory cap:** `systemd-run --user --scope -q -p MemoryMax=8G <command>`.
+
+### Harness options (`src/harness/`)
+
+| Option | Does |
+|---|---|
+| `--harness_script <file>` | Plays a scripted controller input. |
+| `--harness_shots <frames>` | Saves frames at the given guest frame numbers. |
+| `--harness_memdump <spec>` | Dumps guest memory. |
+| `--harness_exit <s>` | Quits after this many seconds. |
+| `--harness_fps <n>` | Guest frame rate the harness assumes. |
+| `--harness_socket <path>` | Control socket: pause, step, shot, peek, poke, input, watchpoints. |
+| `--harness_start_paused` | Starts paused, for the socket. |
+
+Reusable harness scripts (input scripts, memory probes, frame and timing comparisons, performance captures) go in `tools/harness/`, with a line in `tools/harness/README.md`. A check that only lives in your scratchpad is lost when your task ends.
+
+## Parallel agents
+
+Coordination files live in `/home/agent/Documents/GitHub/GiantsRecomp-coord/out/agents/` (`$AGENTS_DIR` below).
+
+- **Claim before you build.** Search `$AGENTS_DIR/claims.md` for your system or file. If free, add one line: `<track> <branch> <system or files>`. If taken, build on that branch or ask the coordinator.
+- **Share findings.** A game fact other tracks need (an address, a field offset, a rule) goes in `$AGENTS_DIR/findings.md` as one line with its evidence, the moment you confirm it.
+- **Hand off.** When a task ends, write `$AGENTS_DIR/handoff/<track>.md`: branch, head, what is done, what is open, what the next task needs to know.
+- **Stay on your track.** Do not fix another track's code on your branch; name it in your report.
+
+## Saving tokens
+
+Agents share a spend limit. Every token one agent wastes stops another.
+
+- **Read narrowly.** Grep game-facts, findings, the decomp and source for your topic. Read the matching lines, not whole files. `generated/` is huge: grep it, never read it whole.
+- **Cap command output.** Pipe builds through `grep -E 'error|warning: ' | head`. Never print whole logs or dumps.
+- **Decompile on your path only.** Batch the functions you need. Do not walk callers or callees "for context".
+- **Work silently.** No progress messages between steps. Write only the final report.
+
+## Git
+
+- Branch from `next`. Commit on your own branch, merge `next` into it before you report, and push your branch to origin. Never push `next`, `main` or `harness`.
+- **SDK changes** go in the SDK fork (`thirdparty/rexglue-sdk`, github.com/TheBiemGamer/rexglue-sdk) on a branch with the same name as yours. Push it, then commit the new submodule pointer on your recomp branch.
+- Commit messages say what changed and why, in the imperative.
+- No Co-Authored-By, Claude-Session or "Generated with" lines in commits or PRs.
+
+## Reporting
+
+Your reader is the coordinator agent. Reply with at most 10 lines, in this shape:
+
+```text
+branch: <name>  head: <sha>  sdk branch: <name@sha | none>  merged next: <sha>
+ready to merge: yes | no (<reason>)
+measured: <the spec's checks and their numbers>
+tests: pass | <failures>
+done: <one line>
+blockers: <one line or none>
+for other tracks: <facts or none>
+```
+
+Put full detail (evidence, numbers, commands to reproduce, open questions) in `$AGENTS_DIR/../reports/<track>.md` and name it in the reply.
