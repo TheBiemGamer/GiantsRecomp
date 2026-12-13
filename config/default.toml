@@ -189,4 +189,4 @@ registers = ["f0", "f13", "r31"]
 [[midasm_hook]]
 address = 0x8223C704
 name = "GameStepFloorHook"
-registers = ["f13"]
+registers = ["f0", "f13", "r31"]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measures the game's speed against wall time at several frame_rate_limit values in one launch.
 
-  fps_probe.py run <exe-dir> <rates> <out.json> [reps] [resolution] [clock-scale]
+  fps_probe.py run <exe-dir> <rates> <out.json> [reps] [resolution] [step-scale]
   fps_probe.py report <out.json>...
 
 <exe-dir> holds giantsrecompiled (out/build/rel); the SDK's shared libraries come from <exe-dir>/lib or
@@ -9,8 +9,9 @@ thirdparty/rexglue-sdk/out/linux-amd64. Run it from the repository
 root under `gamelock.sh --timing`. For each rate (changed live through the
 harness `set` command) it records: FPS and game clock per wall second while idle, walk speed and
 distance for a fixed hold, and the time a 15 m fall takes. Needs the game's spyro.dump figure.
-A clock-scale below 1 shortens the game clock's step by that factor, which stands in for a faster
-frame rate than the machine can reach: the game must then run at that fraction of real speed.
+A step scale below 1 multiplies the game's per-frame step by that factor (game_step_scale), which
+stands in for a faster frame rate than the machine can reach: the game must then run at that fraction
+of real speed, and holds and waits are stretched to match.
 GAME_ARGS adds game options, such as `--game_step_floor_fix false`.
 """
 import collections, json, math, os, shutil, socket, struct, subprocess, sys, time
@@ -123,18 +124,16 @@ def run(exe_dir, rates, out, reps=3, res="1280x720", scale=1.0):
             if time.monotonic() - t0 > 150: raise RuntimeError("no control")
             time.sleep(1.5)
         if scale != 1.0:
-            import re
-            log = "".join(f.read_text(errors="ignore") for f in sorted(work.glob(f"game-{os.getpid()}*.log")))
-            clock = int(re.findall(r"Game clock ([0-9A-F]{8}):", log)[0], 16)
-            g(f"poke {clock + 0xC:x} " + struct.pack(">f", scale).hex())
+            g(f"set game_step_scale {scale}")
+        st = 1 / scale  # slow motion stretches every hold and wait
         for rep in range(reps):
             for r in rates[rep % len(rates):] + rates[:rep % len(rates)]:
                 g(f"set frame_rate_limit {r}"); time.sleep(2.0); tele()
                 ph = {"rate": r, "rep": rep, "idle": phase(5)}
                 for k in ("walkA", "walkB"):
-                    tele(); ph[k] = phase(3.2, "input up", 1.0, 1.8)
+                    tele(); ph[k] = phase(1.0 + 2.2 * st, "input up", 1.0, 1.0 + 0.8 * st)
                 for k in ("fallA", "fallB"):
-                    tele(); ph[k] = phase(3.0, f"poke {box[0] + POS:x} " +
+                    tele(); ph[k] = phase(1.0 + 2.0 * st, f"poke {box[0] + POS:x} " +
                                           struct.pack(">3f", SPAWN[0], SPAWN[1] + 15, SPAWN[2]).hex(), 1.0)
                 res_["phases"].append(ph); print("phase", r, rep, flush=True)
         res_["load"] = os.getloadavg()
@@ -153,19 +152,19 @@ def fit(xs, ys):
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
 
 
-def metrics(ph):
+def metrics(ph, st=1.0):
     s = ph["idle"]; t = [x[0] for x in s]
     o = {"fps": fit(t, [x[1] for x in s]), "clk": fit(t, [x[2] for x in s])}
     for k in ("walkA", "walkB"):
         s = ph[k]; p0 = s[0][3:6]; m0 = next(x for x in s if math.dist(x[3:6], p0) > 0.05)[0]
-        w = [x for x in s if m0 + 0.25 <= x[0] <= m0 + 0.75]
+        w = [x for x in s if m0 + 0.25 * st <= x[0] <= m0 + 0.75 * st]
         o[k + "_speed"] = math.dist(w[0][3:6], w[-1][3:6]) / (w[-1][0] - w[0][0])
         o[k + "_dist"] = math.dist(p0, s[-1][3:6])
     for k in ("fallA", "fallB"):
         s = ph[k]; base = s[0][4]; t0 = next(x for x in s if x[4] > base + 5)[0]
         land = next((x for x in s if x[0] > t0 and x[4] < base + 0.4), None)
         o[k + "_t"] = land[0] - t0 if land else float("nan")
-        o[k + "_y04"] = min(s, key=lambda x: abs(x[0] - t0 - 0.4))[4] - base
+        o[k + "_y04"] = min(s, key=lambda x: abs(x[0] - t0 - 0.4 * st))[4] - base
     return o
 
 
@@ -174,8 +173,8 @@ def report(paths):
             "fallA_y04", "fallB_y04"]
     for p in paths:
         r = json.load(open(p)); by = collections.defaultdict(list)
-        for ph in r["phases"]: by[int(ph["rate"])].append(metrics(ph))
-        print(Path(p).name, "clock scale", r.get("scale", 1.0), "load", [round(x, 1) for x in r.get("load", [])], r.get("error") or "")
+        for ph in r["phases"]: by[int(ph["rate"])].append(metrics(ph, 1 / r.get("scale", 1.0)))
+        print(Path(p).name, "step scale", r.get("scale", 1.0), "load", [round(x, 1) for x in r.get("load", [])], r.get("error") or "")
         print("rate " + " ".join(f"{k:>13}" for k in keys))
         for rate in sorted(by):
             line = f"{rate:>4} "
