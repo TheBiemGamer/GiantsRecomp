@@ -50,6 +50,16 @@ cp ../GiantsRecomp-coord/out/build.sh out/ && systemd-run --user --scope -q -p M
 - After a change to `config/default.toml` or the SDK's codegen, delete `generated/default/` and build again.
 - `rom/` is a copy-on-write copy of the player's own disc. Never write into it.
 
+### Build-only tasks on the dev box
+
+Some tasks run on the dev box (Debian, user `dev`, 8 cores, no GPU). It builds and runs ctest but cannot run the game, and it cannot reach biem-worker.
+
+- Clone into `/home/dev/code/GiantsRecomp-<track>` over SSH (`git@github.com:TheBiemGamer/GiantsRecomp.git`).
+- It holds only `default.xex`: `mkdir -p rom && cp /home/dev/code/giants-rom/default.xex rom/`. That is enough for codegen.
+- Copy `/home/dev/code/GiantsRecomp/out/build.sh` (clang 20, ccache, `-j 6`) and make the venv as above. A cold build takes about 4.5 minutes.
+- Disk is small (15 GB free). Delete your `out/build/` and `generated/` when your task ends.
+- No sudo. If a system package is missing, stop and name it.
+
 ## Ground rules
 
 - **Facts come from the game.** Take behaviour from game code (the decomp, REA on `giants64.elf`) or measure it in the running recomp. Do not guess. When you assume, say so in the commit message and the report.
