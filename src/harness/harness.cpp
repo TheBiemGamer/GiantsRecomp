@@ -61,7 +61,7 @@ REXCVAR_DEFINE_DOUBLE(harness_fps, 30.0, "Harness",
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_STRING(harness_socket, "", "Harness",
                       "Path of a Unix socket that accepts control commands (pause, step, shot, "
-                      "peek, poke, input). Empty turns the control socket off.")
+                      "peek, poke, input, set). Empty turns the control socket off.")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(harness_start_paused, false, "Harness",
                     "Pauses the game at its first frame until a control command resumes it.")
@@ -761,6 +761,13 @@ std::string Handle(const std::string& line) {
     }
     watch::hit_count = 0;
     return out + "]}";
+  }
+
+  if (cmd == "set") {
+    // set <cvar> <value>: changes a hot-reloadable option while the game runs.
+    if (a.size() < 3) return Error("usage: set <cvar> <value>");
+    if (!rex::cvar::SetFlagByName(a[1], a[2])) return Error("could not set " + a[1]);
+    return R"({"ok":true})";
   }
 
   if (cmd == "quit") Exit(double(g->frames) / g->fps);
