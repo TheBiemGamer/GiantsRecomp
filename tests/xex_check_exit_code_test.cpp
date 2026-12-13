@@ -1,4 +1,4 @@
-#include "tools/xex_check_exit_code.h"
+#include "xexcheck/xex_check_exit_code.h"
 
 #include <cstdio>
 

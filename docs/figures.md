@@ -28,7 +28,7 @@ The figure file format, the built-in catalog, and the in-game picker. See
 ## Overlay
 
 `thirdparty/skylanders-portal/src/portal_rex/portal_overlay_dialog.cpp` is a `rex::ui::ImGuiDialog`, opened with **F6**
-(bound by `skylanders::RegisterPortalOverlay`, called from `OnCreateDialogs` in `src/giantsrecomp_app.h`). It has a Browse tab (filterable list
+(bound by `skylanders::RegisterPortalOverlay`, called from `OnCreateDialogs` in `src/app/giantsrecomp_app.cpp`). It has a Browse tab (filterable list
 from `ScanFigureCatalog`, Place/Remove into a chosen slot 0-15) and a New Figure tab (pick a
 Skylander from `AllSkylanders()`, create and place it via `CreateAndPlaceFigure`). It only calls
 the control API in `portal_rex/portal_rex.h` and `portal/figure_catalog.h` — it never touches

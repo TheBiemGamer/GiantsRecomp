@@ -1,7 +1,7 @@
 # Development
 
 Building GiantsRecomp from source. If you just want to play, download the installer instead — see
-`README.md`.
+[`README.md`](../../README.md).
 
 ## What you need
 
@@ -12,7 +12,7 @@ Building GiantsRecomp from source. If you just want to play, download the instal
 
 ## Setup
 
-A [`justfile`](../justfile) wraps every command below (`just build-debug`, `just build-release`, `just play-debug`, `just play-release`, ...; run `just` with no arguments to list them all) and picks the right preset for your OS automatically. It's optional — the plain `cmake`/`ctest` commands below always work too — but shortens most of this section to one command.
+A [`justfile`](../../justfile) wraps every command below (`just build-debug`, `just build-release`, `just play-debug`, `just play-release`, ...; run `just` with no arguments to list them all) and picks the right preset for your OS automatically. It's optional — the plain `cmake`/`ctest` commands below always work too — but shortens most of this section to one command.
 
 ### Windows
 
@@ -31,7 +31,7 @@ cd GiantsRecomp
 
 If you already cloned without `--recursive`, run `git submodule update --init --recursive`.
 
-**3. Install the build tools.** You need Visual Studio 2022 with the "Desktop development with C++" workload and the "C++ Clang tools for Windows" component (clang 18 or newer), plus CMake 3.25 or newer and Ninja. From now on, run every command in the **x64 Native Tools Command Prompt for VS 2022** (search for it in the Start menu).
+**3. Install the build tools.** You need Visual Studio 2022 with the "Desktop development with C++" workload and the "C++ Clang tools for Windows" component (clang 20 or newer), plus CMake 3.25 or newer and Ninja. From now on, run every command in the **x64 Native Tools Command Prompt for VS 2022** (search for it in the Start menu).
 
 **4. Put your game files in place.** Copy the extracted disc into the `rom` folder so that `rom\default.xex` exists. That folder is ignored by git.
 
@@ -83,10 +83,10 @@ With `just` installed, all of the above (both platforms) is just `just build-deb
 ## For developers
 
 - `giantsrecomp_manifest.toml` and `config/default.toml` are the project settings and the fixes needed to convert `default.xex` correctly.
-- `thirdparty/skylanders-portal` is the portal emulation (settings, F6 overlay, software and USB portals), included as a git submodule and shared with Trap Team Recompiled. `src/hooks/` and `src/game/` hold game-specific code.
+- `thirdparty/skylanders-portal` is the portal emulation (settings, F6 overlay, software and USB portals), included as a git submodule and shared with Trap Team Recompiled. `src/hooks/` holds the game fixes and `src/app/` the app itself.
 - `thirdparty/rexglue-sdk` is the ReXGlue SDK, included as a git submodule.
-- `docs/architecture.md` covers the repository layout and portal architecture, `docs/portal-protocol.md` the wire protocol, `docs/figures.md` the figure format and overlay, `docs/build.md` the codegen fixes and testing, `docs/reverse-engineering.md` how to identify and name functions.
+- `docs/dev/architecture.md` covers the repository layout and portal architecture, `docs/portal-protocol.md` the wire protocol, `docs/figures.md` the figure format and overlay, `docs/dev/build.md` the codegen fixes and testing, `docs/dev/reverse-engineering.md` how to identify and name functions.
 - Run the unit tests with `ctest --test-dir out/build/win-amd64-debug` (`linux-amd64-debug` on Linux), or `just test-debug`.
 
-See also: `docs/architecture.md` (repository layout and portal architecture), `docs/build.md`
-(codegen fixes and testing), `docs/releasing.md` (cutting a release).
+See also: `docs/dev/architecture.md` (repository layout and portal architecture), `docs/dev/build.md`
+(codegen fixes and testing), `docs/dev/releasing.md` (cutting a release).

@@ -8,7 +8,6 @@
 #   - Linux: clang-20/clang++-20 on PATH. Some distros (e.g. Arch's `clang20` package) install them
 #     unversioned under a version-specific directory (e.g. /usr/lib/llvm20/bin/clang++, no
 #     "-20" suffix) -- add that directory to PATH, or symlink clang-20/clang++-20 onto it yourself.
-#   - macOS: Xcode's clang normally suffices.
 
 set windows-shell := ["C:/Program Files/Git/usr/bin/sh.exe", "-cu"]
 
@@ -20,10 +19,8 @@ export PATH := if os() == "windows" {
     env_var('PATH')
 }
 
-# Preset/output-directory triple for the host OS -- matches the *-amd64-* preset names in
-# CMakePresets.json (win-amd64, linux-amd64, mac-amd64). Not parameterized for arm64: neither was
-# the original Windows-only version of this file.
-triple := if os() == "windows" { "win-amd64" } else if os() == "macos" { "mac-amd64" } else { "linux-amd64" }
+# Preset/output-directory triple for the host OS: CMakePresets.json has win-amd64 and linux-amd64.
+triple := if os() == "windows" { "win-amd64" } else { "linux-amd64" }
 
 # Host executable suffix: ".exe" on Windows, empty everywhere else.
 exe_suffix := if os() == "windows" { ".exe" } else { "" }
@@ -66,7 +63,7 @@ build-release:
     cmake --build --preset {{ triple }}-release
 
 # Regenerate recompiled code from rom/default.xex, then reconfigure and rebuild (debug). Run this
-# after replacing rom/default.xex with a different dump -- see README.md's "For developers".
+# after replacing rom/default.xex with a different dump -- see docs/dev/development.md.
 regen-debug:
     if [ ! -f out/build/{{ triple }}-debug/build.ninja ]; then just configure-debug; fi
     cmake --build --preset {{ triple }}-debug --target giantsrecomp_codegen
@@ -112,7 +109,7 @@ package-release: build-release
     echo "(rom/default.xex must exist) before running it."
 
 # Build the release binary, stage it alongside the installer's other inputs, and compile the
-# Windows installer with Inno Setup (ISCC.exe). Windows only -- see docs/releasing.md. Checks both
+# Windows installer with Inno Setup (ISCC.exe). Windows only -- see docs/dev/releasing.md. Checks both
 # common Inno Setup 6 install locations (Program Files, from its official installer running
 # elevated, and the per-user AppData location winget can use instead).
 package-installer: build-release

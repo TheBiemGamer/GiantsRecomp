@@ -1,0 +1,14 @@
+set(GIANTSRECOMP_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/app/giantsrecomp_app.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/app/localization.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/hooks/intro_skip_hook.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/hooks/ultrawide_hook.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/hooks/ui1_probe_hook.cpp
+)
+
+if(NOT WIN32)
+    list(APPEND GIANTSRECOMP_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/harness/harness.cpp)
+endif()
+
+set(GIANTSRECOMP_SOURCES ${GIANTSRECOMP_SOURCES} PARENT_SCOPE)
