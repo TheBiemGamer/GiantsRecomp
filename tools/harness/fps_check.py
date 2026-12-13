@@ -5,8 +5,7 @@ fade and the First Vista cutscene, all against wall time.
   fps_check.py run <exe-dir> <rate> <out.json> [key=value ...]
   fps_check.py report <out.json>...
 
-Keys: res=1280x720, scale=1 (resolution_scale), fix=true (game_step_floor_fix), clock=1.0 (game clock
-scale; below 1 stands in for a faster frame rate). Run it from the repository root under
+Keys: res=1280x720, scale=1 (resolution_scale), fix=true (game_step_floor_fix). Run it from the repository root under
 `gamelock.sh --timing`. The cutscene plays once per launch, so it comes last. The game log holds the
 frame-time percentiles (game_clock_log) for the run.
 """
@@ -45,7 +44,7 @@ def launch(exe_dir, rate, opts, work, out):
     args = ["gamescope", "--backend", "headless", "-W", "1280", "-H", "720", "--", "env",
             f"LD_LIBRARY_PATH={lib}", "SDL_VIDEODRIVER=x11", str(exe_dir / "giantsrecompiled"),
             "--resolution", opts.get("res", "1280x720"), "--resolution_scale", opts.get("scale", "1"),
-            "--frame_rate_limit", str(rate), "--game_step_floor_fix", opts.get("fix", "true"),
+            "--frame_rate_limit", str(rate), f"--game_step_floor_fix={opts.get('fix', 'true')}",
             "--audio_mute", "--skip_intro", "--game_clock_log", "true", "--harness_socket", str(sock),
             "--user_data_root", str(ROOT / "out/userdata" / Path(out).stem),
             "--portal_figure", str(fig), "--log_file", str(log)]
@@ -82,15 +81,11 @@ def run(exe_dir, rate, out, opts):
             if math.dist(p0, p1) > 0.2: break
             if time.monotonic() - t0 > 150: raise RuntimeError("no control")
             time.sleep(1.5)
-        if float(opts.get("clock", 1)) != 1:
-            text = log.read_text(errors="ignore")
-            clock = int(re.findall(r"Game clock ([0-9A-F]{8}):", text)[0], 16)
-            g(f"poke {clock + 0xC:x} " + struct.pack(">f", float(opts["clock"])).hex())
         c0, w0 = clk(), time.monotonic(); time.sleep(4); res["clk"] = (clk() - c0) / (time.monotonic() - w0)
 
         # Camera: walk 2 s, release, follow the eye until it settles.
         res["camera"] = []
-        for _ in range(2):
+        for _ in range(3):
             tele(); s = []; t0 = time.monotonic(); g("input up")
             released = False
             while time.monotonic() - t0 < 5:
@@ -100,7 +95,7 @@ def run(exe_dir, rate, out, opts):
 
         # Melee lunge: tap x for 0.1 s, follow the player.
         res["lunge"] = []
-        for _ in range(3):
+        for _ in range(5):
             tele(); s = []; t0 = time.monotonic(); g("input x")
             released = False
             while time.monotonic() - t0 < 2.0:
@@ -156,6 +151,7 @@ def metrics(r):
         cam.append((lag, settle, math.dist(stop[0][4:7], end[4:7])))
     if cam:
         o["cam_lag_m"], o["cam_settle_s"], o["cam_drift_m"] = (sum(c[i] for c in cam) / len(cam) for i in range(3))
+        o["cam_settle_each"] = " ".join(f"{c[1]:.2f}" for c in cam)
     lg = []
     for s in r.get("lunge", []):
         p0 = s[0][1:4]; end = s[-1][1:4]
@@ -165,6 +161,7 @@ def metrics(r):
             lg.append((math.dist(p0, end), stop - start))
     if lg:
         o["lunge_m"], o["lunge_s"] = (sum(c[i] for c in lg) / len(lg) for i in range(2))
+        o["lunge_m_each"] = " ".join(f"{c[0]:.2f}" for c in lg)
     fd = []
     for s in r.get("pause", []):
         b0, b1 = s[0][1], s[-1][1]
@@ -197,6 +194,7 @@ def report(paths):
 
 if __name__ == "__main__":
     if sys.argv[1] == "run":
-        run(sys.argv[2], int(sys.argv[3]), sys.argv[4], dict(a.split("=", 1) for a in sys.argv[5:]))
+        pos = [a for a in sys.argv[2:] if "=" not in a]
+        run(pos[0], int(pos[1]), pos[2], dict(a.split("=", 1) for a in sys.argv[2:] if "=" in a))
     else:
         report(sys.argv[2:])

@@ -13,3 +13,4 @@ Scripts that drive or measure the game through `src/harness/`. One line each.
 - `tsap1_pair_frames.py <ref-glob> <other-glob>...`: pairs frames from runs with different timing by structure and prints their mean brightness.
 - `fps_probe.py run <exe-dir> <rates> <out.json> [reps] [resolution] [clock-scale]`: game clock speed, walk speed and fall time at several `frame_rate_limit` values in one launch; `report` prints the table. A clock scale below 1 stands in for a frame rate the machine cannot reach.
 - `fps_check.py run <exe-dir> <rate> <out.json> [key=value ...]`: camera follow, melee lunge, pause menu fade, the First Vista cutscene and frame-time percentiles at one frame rate; `report` prints one line per run.
+- `fps_pace_probe.patch`: temporary SDK patch (apply in `thirdparty/rexglue-sdk`, never commit) that logs the frame limiter every 5 s: how late frames reach it, sleep overshoot and frame-interval percentiles.
