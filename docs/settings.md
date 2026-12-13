@@ -20,6 +20,7 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 | --- | --- | --- | --- |
 | `resolution` | `""` | `"1920x1080"` | The window size at startup, like `"1920x1080"`, `"1440p"` or `"4k"`. The installer asks for this one. |
 | `resolution_scale` | `1` | `2` | Renders at 1x to 8x the resolution, then scales down to your window. Sharper, but harder on your GPU. The installer asks for this one. |
+| `scene_resolution` | `"native"` | | 3D resolution. `"native"` draws the 3D scene to fit your window and `resolution_scale`, up to about 1440x810 per scale step, with square pixels. `"console"` draws it at the Xbox 360's 1000x600 and stretches it. A size such as `"1280x720"` also works. Needs a restart. |
 | `frame_rate_limit` | `0` | `60` | The highest frame rate. `0` means 30 FPS, the speed of the console. |
 | `ultrawide_fov` | `true` | | On a screen wider than 16:9, shows more of the scene at the sides instead of stretching the picture. Follows the window when you resize it. |
 | `ultrawide_hud` | `true` | | On a screen wider than 16:9, moves the HUD to the screen edges and keeps menus in proportion. |
