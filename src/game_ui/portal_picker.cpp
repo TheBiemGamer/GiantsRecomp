@@ -17,6 +17,7 @@
 
 #include "game_ui/script_menu.h"
 #include "portal/figure_catalog.h"
+#include "portal/figure_file.h"
 #include "portal/portal_device.h"
 #include "portal/software/software_portal.h"
 #include "portal/utf8_path.h"
@@ -27,10 +28,13 @@ namespace {
 
 constexpr uint32_t kFnListRemove = 0x822593D0;  // (list, index)
 constexpr uint32_t kVtScriptValue = 0x820DF500;
+constexpr uint32_t kVtSpriteInfo = 0x820E22E8;
 
 struct Choice {
   uint32_t item_def;
   std::filesystem::path path;
+  uint16_t id;
+  uint16_t variant;
 };
 
 uint32_t g_pause = 0;        // the "Game Paused" page def our item and page were made for
@@ -39,6 +43,9 @@ uint32_t g_title = 0;        // our page's title, kept for the whole run
 uint32_t g_item_choose = 0;  // pause item titles: nothing on the portal yet / a figure to swap
 uint32_t g_item_swap = 0;
 std::vector<Choice> g_choices;
+uint32_t g_image = 0;               // the Collections button's image, shown when no portrait is loaded
+std::filesystem::path g_placed;     // the figure we placed last
+std::filesystem::path g_portraits;  // the placed figure whose portrait the buttons last showed
 bool g_unpause = false;  // a figure was picked; unpause once "Game Paused" is back on top
 bool g_unpause_set = false;
 
@@ -121,6 +128,111 @@ const char16_t* Utf16(const std::string& s) {
   return t.c_str();
 }
 
+// Calls fn(address, vtable) for every word of the game heap. Script variables, strings and sprites
+// are not in the object directory, so they are found this way.
+template <class F>
+void ScanHeap(F&& fn) {
+  auto* memory = rex::system::kernel_state()->memory();
+  const uint8_t* base = memory->virtual_membase();
+  for (uint32_t page = 0xA0000000; page < 0xC0000000; page += 0x1000) {
+    auto* heap = memory->LookupHeap(page);
+    uint32_t protect = 0;
+    if (!heap || !heap->QueryProtect(page, &protect) || !(protect & rex::memory::kMemoryProtectRead)) continue;
+    for (uint32_t a = page; a < page + 0x1000; a += 4) {
+      const uint32_t vt = rex::memory::load_and_swap<uint32_t>(base + a);
+      if (vt >= 0x820D0000 && vt < 0x820F0000 && fn(a, vt)) return;
+    }
+  }
+}
+
+uint32_t FindNamed(uint32_t vtable, const char* name) {
+  uint32_t found = 0;
+  ScanHeap([&](uint32_t a, uint32_t vt) { return vt == vtable && Name(a) == name && (found = a); });
+  return found;
+}
+
+std::u16string Text(uint32_t string_info) {
+  std::u16string t;
+  const uint8_t* base = rex::system::kernel_state()->memory()->virtual_membase();
+  for (uint32_t a = U32(string_info + 0x18); a && t.size() < 256; a += 2) {
+    const char16_t c = rex::memory::load_and_swap<uint16_t>(base + a);
+    if (!c) break;
+    t += c;
+  }
+  return t;
+}
+
+// The game's name strings ("009_Toy_Name" = "Eruptor", "ToyType_Legendary") and the portraits of
+// the characters whose archives are loaded ("009_MinionHead", the HUD's), by key. The first sprite
+// of a name is the archive's own; spawned copies come later.
+struct GameArt {
+  std::map<std::string, uint32_t> strings;
+  std::map<std::string, uint32_t> sprites;
+};
+
+GameArt ScanArt() {
+  GameArt art;
+  ScanHeap([&](uint32_t a, uint32_t vt) {
+    if (vt != kVtStringInfo && vt != kVtSpriteInfo) return false;
+    const std::string n = Name(a);
+    if (vt == kVtStringInfo && (n.ends_with("_Toy_Name") || n == "ToyType_Legendary")) art.strings.emplace(n, a);
+    if (vt == kVtSpriteInfo && n.find("_MinionHead") != std::string::npos) art.sprites.emplace(n, a);
+    return false;
+  });
+  return art;
+}
+
+// Legendaries of Spyro's Adventure have ids 400 + n (404 Legendary Bash); Giants' have the
+// alternate-deco bit (0x400) with deco id 3. Both load the "_Legendary" archive.
+uint16_t BaseId(const Choice& c) { return c.id >= 400 && c.id < 500 ? uint16_t(c.id - 400) : c.id; }
+bool Legendary(const Choice& c) { return (c.id >= 400 && c.id < 500) || (c.variant & 0x4FF) == 0x403; }
+
+// The game's name of a figure: its toy name, after "Legendary" like the Collection's type strings.
+// Empty when the id has no name string.
+std::u16string GameName(const GameArt& art, const Choice& c) {
+  auto name = art.strings.find(fmt::format("{:03}_Toy_Name", c.id));
+  if (name != art.strings.end()) return Text(name->second);
+  name = art.strings.find(fmt::format("{:03}_Toy_Name", BaseId(c)));
+  auto legendary = art.strings.find("ToyType_Legendary");
+  if (name == art.strings.end()) return {};
+  if (!Legendary(c) || legendary == art.strings.end()) return Text(name->second);
+  return Text(legendary->second) + u" " + Text(name->second);
+}
+
+// The portrait of a loaded character: the variant's own (Series 2 = 0x800, LightCore = 0x200,
+// Legendary) when the archive has one, else the base one.
+uint32_t Portrait(const GameArt& art, const Choice& c) {
+  const std::string head = fmt::format("{:03}_MinionHead", BaseId(c));
+  const char* suffix = Legendary(c) ? "_Legendary" : c.variant & 0x800 ? "_Series2" : c.variant & 0x200 ? "_LightCore" : "";
+  for (const std::string& key : {head + suffix, head}) {
+    if (auto it = art.sprites.find(key); it != art.sprites.end()) return it->second;
+  }
+  return 0;
+}
+
+// Points each button at its figure's portrait when that character is loaded, else at the
+// Collections image. Only the placed figure's archive is loaded and a swapped-out one is unloaded,
+// so every button is set again.
+void SetPortraits(GuestCalls& g, const GameArt& art) {
+  int shown = 0;
+  for (const Choice& c : g_choices) {
+    const uint32_t portrait = Portrait(art, c);
+    g.SetRef(Member(c.item_def, "image"), portrait ? portrait : g_image);
+    shown += portrait != 0;
+    // The placed figure's archive loads after the pick; try again on the next page until it is in.
+    if (c.path == g_placed && portrait) g_portraits = g_placed;
+  }
+  std::string loaded;
+  for (const auto& [key, sprite] : art.sprites) loaded += " " + key;
+  REXLOG_INFO("portal picker: {} of {} buttons show a portrait (loaded:{})", shown, g_choices.size(), loaded);
+}
+
+// Stable storage for a game text; SetStringText keeps a guest buffer per pointer.
+const char16_t* Utf16Keep(const std::u16string& s) {
+  static std::map<std::u16string, std::u16string> texts;
+  return texts.emplace(s, s).first->second.c_str();
+}
+
 uint32_t NewTitle(GuestCalls& g, uint32_t source, const char16_t* text) {
   const uint32_t title = g.Clone(source);
   if (title) SetStringText(title, text);
@@ -153,20 +265,28 @@ uint32_t BuildPage(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t source
   ClearSet(options);
   ClearSet(cols);
   g_choices.clear();
+  g_image = Target(Member(source, "image"));
+  const GameArt art = ScanArt();
   for (const auto& figure : figures) {
+    const auto data = skylanders::portal::LoadFigureFile(figure.path);
+    const Choice choice{0, figure.path, data ? skylanders::portal::ReadFigureId(*data) : uint16_t(0xFFFF),
+                        data ? skylanders::portal::ReadFigureVariant(*data) : uint16_t(0)};
     const uint32_t item = g.Clone(source);
     const uint32_t title = item ? g.Clone(TitleOf(source)) : 0;
     const uint32_t col = title ? g.Clone(col_src) : 0;
     if (!col) return 0;
-    SetStringText(title, Utf16(figure.display_name));
+    const std::u16string name = GameName(art, choice);
+    SetStringText(title, name.empty() ? Utf16(figure.display_name) : Utf16Keep(name));
     g.SetRef(Member(item, "title"), title);
     SetOnly(Member(item, "button action macros"), close_menu);
     SetOnly(Member(col, "items"), item);
     g.Append(cols, col);
     g.Append(options, item);
-    g_choices.push_back({item, figure.path});
+    g_choices.push_back(choice);
+    g_choices.back().item_def = item;
   }
   g.SetRef(Member(page, "default menu option"), g_choices.front().item_def);
+  SetPortraits(g, art);
   g.Append(defs, page);
   REXLOG_INFO("portal picker: page {:08X} with {} figures", page, g_choices.size());
   return page;
@@ -219,22 +339,6 @@ void AddPauseItem(GuestCalls& g, uint32_t defs) {
     g.SetRef(Member(pause, "default menu option"), item);
   }
   REXLOG_INFO("portal picker: added '{}' to Game Paused", placed ? "Swap Skylander" : "Choose a Skylander");
-}
-
-// First object with this vtable and name in the game heap; script variables and strings are not in
-// the object directory, so they are found this way, once.
-uint32_t FindNamed(uint32_t vtable, const char* name) {
-  auto* memory = rex::system::kernel_state()->memory();
-  const uint8_t* base = memory->virtual_membase();
-  for (uint32_t page = 0xA0000000; page < 0xC0000000; page += 0x1000) {
-    auto* heap = memory->LookupHeap(page);
-    uint32_t protect = 0;
-    if (!heap || !heap->QueryProtect(page, &protect) || !(protect & rex::memory::kMemoryProtectRead)) continue;
-    for (uint32_t a = page; a < page + 0x1000; a += 4) {
-      if (rex::memory::load_and_swap<uint32_t>(base + a) == vtable && Name(a) == name) return a;
-    }
-  }
-  return 0;
 }
 
 // The Pause Controller's "trigger unpause", which the pause menu's back-out sets. A macro cannot be
@@ -293,11 +397,13 @@ void Pick(const Choice& c) {
   std::string error;
   if (skylanders::PlaceFigureFromFile(slot, c.path, &error)) {
     REXLOG_INFO("portal picker: placed {} in slot {}", c.path.string(), slot);
+    g_placed = c.path;
     g_unpause = true;
   } else {
     REXLOG_WARN("portal picker: could not place {}: {}", c.path.string(), error);
   }
 }
+
 
 }  // namespace
 
@@ -316,6 +422,7 @@ void PortalPickerOnMacro(PPCContext& ctx, uint8_t* base, uint32_t root, uint32_t
   if (Wanted()) {
     HintAtPrompt();
     AddPauseItem(g, defs);
+    if (g_page && name == "Menu - Show Menu Page" && g_portraits != g_placed) SetPortraits(g, ScanArt());
     return;
   }
   const int index = IndexOf(defs, g_page);
