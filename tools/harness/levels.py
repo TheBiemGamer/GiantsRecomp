@@ -67,6 +67,9 @@ class Slot:
     """A functional game slot taken as gamelock.sh takes one, kept for several levels in a row."""
     lock = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "giants-recomp.lock"
 
+    # The slot count is whatever gamelock.sh loops over ("for i in 0 1"), so both always agree.
+    count = len(re.search(r"for i in ([\d ]+); do", (ROOT / "tools/harness/gamelock.sh").read_text())[1].split())
+
     def __init__(self):
         self.files, self.since = [], 0.0
 
@@ -76,7 +79,7 @@ class Slot:
         main = open(self.lock, "a")
         fcntl.flock(main, fcntl.LOCK_SH)
         while True:
-            for i in range(3):
+            for i in range(self.count):
                 f = open(f"{self.lock}.slot{i}", "a")
                 try:
                     fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -341,7 +344,7 @@ def contact_sheets(results, out):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("levels", nargs="*", help="level names or globs (default: all rom/level/*.bld)")
-    ap.add_argument("--jobs", type=int, default=2, help="levels run at once (3 game slots exist)")
+    ap.add_argument("--jobs", type=int, default=2, help="levels run at once, at most the game slots gamelock.sh allows")
     ap.add_argument("--bin", default=str(ROOT / "out/build/rel/giantsrecompiled"))
     ap.add_argument("--figure", default=os.environ.get("GIANTS_FIGURE"),
                     help="figure dump to place (copied per level); default: the all-zero test figure")
