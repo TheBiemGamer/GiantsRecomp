@@ -11,6 +11,7 @@
 
 #include "app/localization.h"
 #include "app/xex_verify.h"
+#include "game_ui/game_ui.h"
 #include "generated/default/giantsrecomp_pch.h"
 #include "harness/harness.h"
 #include "portal_rex/portal_rex.h"
@@ -114,6 +115,7 @@ void GiantsrecompApp::OnConfigurePaths(rex::PathConfig& paths) {
   // entry for it.
   if (paths.game_data_root.empty()) paths.game_data_root = "rom";
   game_data_root_ = paths.game_data_root;
+  giantsrecomp::game_ui::Install(paths.config_path);
 }
 
 void GiantsrecompApp::OnPostInitLogging() {

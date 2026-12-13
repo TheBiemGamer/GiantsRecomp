@@ -67,3 +67,19 @@ Pass game options as `--name=value`. The `--name value` form is not parsed for c
 > Two runs of one binary still differ. With no input, frames differ by a mean pixel difference of about 2 (0-255): the waterfall, wind-blown plants and leaf particles follow a timer that also counts load frames. With movement, the player's position differs in the last float bit two frames after the first input and the paths drift apart; frames then differ by 1 to 30. The cause is the load: actors load in a different order and at different addresses from run to run. Turning anisotropic filtering off scores about 3.4 against 2 for the same binary on idle frames, so compare a change against a same-binary pair, and on the idle script (`--script=`) for graphics changes.
 
 `capture.py --trace <first:last>` logs the player position every frame, to find where two runs part.
+
+## Menu scripts
+
+- `ui1_session.py <seconds> [game args]`: starts one game run and keeps it open; runs one command per line from `out/ui1/cmd.fifo` and writes the reply to `out/ui1/session.out`.
+- `ui1_send.sh '<command>'`: sends one command to a running session and prints the reply. Commands: harness socket commands, `sleep <s>`, `exec <file.py>`, `png <name>`, `end`.
+- `ui1_to_general.sh`: drives a fresh session from the title screen to the in-game pause menu > Settings > General page.
+- `ui1_page.py`: `exec` script: returns the title of the current menu page and the focused item. Needs a build with game_ui or `--ui1_probe=true`.
+- `ui1_game.py`: the `Game` class the scripts above use: lock, launch, socket client.
+- `ui1_igz.py`: lists objects, script ops and their variable paths in an extracted `.bld` (uses `grtool at`).
+- `ui1_mem.py`: reads guest memory dumps saved by the harness: values, strings, references, objects by name.
+- `ui2_settings.sh`: on a fresh `ui1_session` run, toggles "Skip intro movies" on the title screen and in the pause menu Settings > General, uses the game's own items and plays a minute; shots in `out/ui2/`. Start the session with `UI_NO_SKIP_INTRO_FLAG=1`.
+- `ui2_intro.sh`: boots the title screen with the current `giantsrecomp.toml` and prints `skip_intro` and the logo movies cut, and saves the frame at 8 s.
+- `ui2_dump.py`: `exec` script: appends the open menu page, its item infos and their members as a tree to `out/ui2/dump.txt`.
+- `ppm2png.py <in.ppm>...`: converts harness frames to PNG next to them.
+
+The `ui1_*` scripts take the machine-wide game lock (or none with `GAME_SLOT_HELD=1`, when started under `gamelock.sh`); `UI_NO_SKIP_INTRO_FLAG=1` leaves out `--skip_intro=false` so `giantsrecomp.toml` decides. They use a reflinked copy of `rom/` in `out/fe/rom` that starts at the title screen.

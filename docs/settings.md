@@ -45,7 +45,7 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
-| `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. |
+| `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. Also in the game's Settings > General as "Skip intro movies", on the title screen and in the pause menu; a change there is saved to `giantsrecomp.toml`. |
 | `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
 | `movie_skip_button` | `"off"` | | The controller button that ends the movie that is playing: `"off"`, `"start"`, `"a"` or `"start_or_a"`. |
 | `movie_skip_with_a` | `true` | | **A** skips a story movie, as **Start** does. The Skylander movies in the menus are not affected. |
