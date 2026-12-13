@@ -46,6 +46,7 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
 | `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. Also in the game's Settings > General as "Skip intro movies", on the title screen and in the pause menu; a change there is saved to `giantsrecomp.toml`. |
+| `fast_boot` | `true` | | Faster startup: the copyright screen closes as soon as the title screen is loaded, instead of staying for 6 seconds. |
 | `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
 | `game_step_floor_fix` | `true` | | Keeps the game at its normal speed above 120 FPS. The console game never moves time forward by less than 1/120 s per frame, so at a higher frame rate it runs too fast. Turn it off only to get the console behavior back. |
 | `movie_skip_button` | `"off"` | | The controller button that ends the movie that is playing: `"off"`, `"start"`, `"a"` or `"start_or_a"`. |
