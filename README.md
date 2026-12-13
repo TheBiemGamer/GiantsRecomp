@@ -55,16 +55,16 @@ These keys work no matter what you're playing with:
 
 ### Playing with keyboard and mouse
 
-With `mnk_mode = true` (on in the settings file you get), your keyboard works as a controller. You can rebind any key with its own `keybind_*` setting, for example `keybind_a = "Semicolon,Space"`. A comma-separated list means either key works.
+With `mnk_mode = true` (on in the settings file you get), your keyboard works as a controller. You can rebind any key with its own `keybind_*` setting, for example `keybind_a = "LMB,Space"`. A comma-separated list means either key works.
 
 | Controller | Default key(s) |
 | --- | --- |
-| A | `Semicolon` or `Space` |
-| B | `Quote` or `Backspace` |
-| X | `L` |
-| Y | `P` |
-| Left trigger | `Q` or `I` |
-| Right trigger | `E` or `O` |
+| A (attack 1, accept) | Left mouse button or `Space` |
+| B (attack 3, back in menus) | Middle mouse button or `Backspace` |
+| X (attack 2) | Right mouse button |
+| Y | `E` |
+| Left trigger | `Q` |
+| Right trigger | `R` |
 | Left shoulder | `1` |
 | Right shoulder | `3` |
 | Left stick | `W` `A` `S` `D` |
@@ -72,8 +72,8 @@ With `mnk_mode = true` (on in the settings file you get), your keyboard works as
 | Right stick | Arrow keys |
 | Right stick press | `K` |
 | D-pad | `Shift` + arrow keys |
-| Back | `Z` or `Tab` |
-| Start | `X` or `Return` |
+| Back | `Tab` |
+| Start (pause) | `Escape` or `Return` |
 | Guide | Not bound |
 
 ---
