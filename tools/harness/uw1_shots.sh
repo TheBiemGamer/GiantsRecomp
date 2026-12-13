@@ -2,7 +2,7 @@
 # Usage: uw1_shots.sh <binary> <width> <height> <out_prefix> <times> [game options...]
 # Runs the game headless at a window size and saves a frame at each game time (seconds, comma list)
 # as <out_prefix>_<time>.ppm (the game's frame) and <out_prefix>_<time>_win.png (the presented
-# window, from gamescope). Holds the machine-wide game lock for the run.
+# window, from gamescope). Holds a functional game slot (gamelock.sh) for the run.
 # With UW1_RESIZE=<time>:<w>x<h>, resizes the game window after the frame at that time.
 set -e
 if [ "$1" = --inside-gamescope ]; then
@@ -33,7 +33,7 @@ for t in $(echo "$times" | tr ',' ' '); do
   shots="${shots:+$shots,}$t:${prefix}_$t.ppm"
   last=$t
 done
-exec flock "$XDG_RUNTIME_DIR/giants-recomp.lock" \
+exec tools/harness/gamelock.sh \
   systemd-run --user --scope -q -p MemoryMax=8G \
   env SDL_VIDEODRIVER=x11 LD_LIBRARY_PATH="$(dirname "$bin"):thirdparty/rexglue-sdk/out/linux-amd64" \
   gamescope --backend headless -W "$w" -H "$h" -- \
