@@ -50,6 +50,7 @@ python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.jso
 - `load1_run.py --functional`: the same run in a shared game slot, for checks that need no wall-clock numbers.
 - `load2_probe.py --out <dir> [--front-end] --events 400:press:y,460:shot --until <frame>`: a functional run in lockstep with presses and shots at guest frames, so a busy machine cannot move them; writes `frames.csv` (script clock, player position).
 - `load2_batch.sh <warm cache> <runs> [out]`: LOAD1's direct and front-end timelines with LOAD1's presses and with the fast presses (Y skips the Level 213 intro, A skips FMV01), plus FMV01 A-press runs with and without shots.
+- `load3_watch.py --out <dir> --addr <hex> [--front-end] [--from f] [--to f]`: finds the writer of a guest address with the socket write watch. The socket `hits` command reports, per write, the host instruction, the guest frame and the writer's guest LR and stack pointer.
 
 ## GFX1 probe tools
 

@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
 #include <ucontext.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -31,6 +32,7 @@
 #include <rex/input/input_system.h>
 #include <rex/kernel/xboxkrnl/video.h>
 #include <rex/logging.h>
+#include <rex/ppc/context.h>
 #include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
@@ -458,6 +460,7 @@ struct Hit {
   uintptr_t rip;
   uint32_t guest;
   uint64_t frame;
+  uintptr_t rdi;  // Recompiled functions take the guest PPCContext here, at least on entry.
 };
 
 Range ranges[kMaxRanges];
@@ -499,7 +502,7 @@ void OnSegv(int sig, siginfo_t* info, void* ctx) {
       const int n = hit_count.fetch_add(1);
       if (n < kMaxHits) {
         hits[n] = {uintptr_t(uc->uc_mcontext.gregs[REG_RIP]), uint32_t(r.guest + (addr - r.host)),
-                   g ? g->frames : 0};
+                   g ? g->frames : 0, uintptr_t(uc->uc_mcontext.gregs[REG_RDI])};
       }
     }
     mprotect(reinterpret_cast<void*>(PageOf(addr)), 0x1000, PROT_READ | PROT_WRITE);
@@ -773,8 +776,13 @@ std::string Handle(const std::string& line) {
     std::string out = R"({"ok":true,"total":)" + std::to_string(watch::hit_count.load()) + R"(,"hits":[)";
     for (int i = 0; i < n; ++i) {
       const watch::Hit& h = watch::hits[i];
-      out += fmt::format(R"({}{{"rip":"{:x}","addr":"{:08x}","frame":{}}})", i ? "," : "", h.rip - base,
-                         h.guest, h.frame);
+      // RDI may not hold the context mid-function: read it without faulting and let the caller judge.
+      PPCContext ctx;
+      iovec local{&ctx, sizeof(ctx)}, remote{reinterpret_cast<void*>(h.rdi), sizeof(ctx)};
+      const bool ok = process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == ssize_t(sizeof(ctx));
+      out += fmt::format(R"({}{{"rip":"{:x}","addr":"{:08x}","frame":{},"lr":"{:08x}","sp":"{:08x}"}})",
+                         i ? "," : "", h.rip - base, h.guest, h.frame, ok ? uint32_t(ctx.lr) : 0,
+                         ok ? ctx.r1.u32 : 0);
     }
     watch::hit_count = 0;
     return out + "]}";
