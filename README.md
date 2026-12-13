@@ -31,11 +31,14 @@ Pick how you want to use the portal with `portal_mode`. You can set it in the in
 
 | Mode | What it does |
 | --- | --- |
-| `"software"` (default) | A virtual portal with your own figures, up to 16 at once. Press **F6** to pick figures. |
-| `"usb"` | Uses a real Portal of Power over USB. Just plug it in, no driver changes needed. Tested with a Wii U Traptanium portal. |
+| `"hybrid"` (default) | The virtual portal, plus a real Portal of Power as soon as you plug one in. Without a real portal it works like `"software"`. |
+| `"software"` | A virtual portal with your own figures, up to 16 at once. Press **F6** to pick figures. |
+| `"usb"` | Uses only a real Portal of Power over USB. Just plug it in, no driver changes needed. Tested with a Wii U Traptanium portal. |
 | `"none"` | No portal at all. |
 
-**Want to use your real figures on the virtual portal?** Plug in a real portal, press **F6**, and click **Dump to file**. That saves a copy of the figure to your figures folder, and you can use it without the toy afterwards. Dumping only reads the figure, so it won't change anything on it.
+**Want to use your real figures without the toy?** In `"hybrid"` mode, each figure you put on a real portal is copied to the `real` folder in your figures folder, and the game's progress is saved both to the toy and to that copy. Use the copy later from **F6**. In `"usb"` mode, press **F6** and click **Dump to file** instead; dumping only reads the figure.
+
+Before the game first saves over a figure file in a session, and every 30 minutes after that, it keeps a backup (the newest 10 per figure). To restore one, press **F6**, choose the figure's slot, and open **Backups of** that figure.
 
 ---
 
@@ -94,7 +97,7 @@ The easiest way to change settings is to press **F4** in-game. Everything is sav
 | Parts of the screen, or all of it, are blank | Set `gpu_allow_invalid_fetch_constants = true`. |
 | Overlay text is too small | Raise `ui_scale` in the F4 menu. |
 | It's slow or stuttery | Use the **Release** build. Some stutter the first time an effect shows up is normal and gets better the second time. Cutscenes are the heaviest part. |
-| Ultrawide: the picture or HUD looks stretched | Set `resolution` to your monitor's resolution, since that's what the ultrawide fixes use. Cutscene movies still stretch for now. |
+| Ultrawide: cutscene movies look stretched | Known limit for now. The game itself fits any window shape. |
 | Linux: the screen has a red tint | Known bug, and it isn't fixed yet. It shows up from the title screen onward. |
 | Linux laptop: it runs slowly | The automatic GPU pick can land on the integrated GPU. Set `vulkan_device` to your discrete GPU's index. |
 
