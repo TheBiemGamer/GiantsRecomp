@@ -37,7 +37,7 @@ def brightness(path):
     return sum(px[::7]) / len(px[::7])
 
 
-def launch(exe_dir, rate, opts, work):
+def launch(exe_dir, rate, opts, work, out):
     lib = exe_dir / "lib" if (exe_dir / "lib").exists() else ROOT / "thirdparty/rexglue-sdk/out/linux-amd64"
     sock, fig = work / f"ctl-{os.getpid()}.sock", work / f"fig-{os.getpid()}.dump"
     fig.write_bytes(Path(FIGURE).read_bytes()); sock.unlink(missing_ok=True)
@@ -47,6 +47,7 @@ def launch(exe_dir, rate, opts, work):
             "--resolution", opts.get("res", "1280x720"), "--resolution_scale", opts.get("scale", "1"),
             "--frame_rate_limit", str(rate), "--game_step_floor_fix", opts.get("fix", "true"),
             "--audio_mute", "--skip_intro", "--game_clock_log", "true", "--harness_socket", str(sock),
+            "--user_data_root", str(ROOT / "out/userdata" / Path(out).stem),
             "--portal_figure", str(fig), "--log_file", str(log)]
     proc = subprocess.Popen(["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", *args], cwd=ROOT,
                             stdout=open(work / f"run-{os.getpid()}.log", "w"), stderr=subprocess.STDOUT,
@@ -58,7 +59,7 @@ def run(exe_dir, rate, out, opts):
     exe_dir = Path(exe_dir).resolve()
     work = ROOT / "out/probe"; work.mkdir(parents=True, exist_ok=True)
     res = {"rate": rate, "opts": opts}
-    proc, g, log = launch(exe_dir, rate, opts, work)
+    proc, g, log = launch(exe_dir, rate, opts, work, out)
     try:
         while True:
             try:
@@ -168,11 +169,11 @@ def metrics(r):
     for s in r.get("pause", []):
         b0, b1 = s[0][1], s[-1][1]
         if abs(b1 - b0) > 2:
-            t10 = next(x[0] for x in s if abs(x[1] - b0) >= 0.1 * abs(b1 - b0))
-            t90 = next(x[0] for x in s if abs(x[1] - b0) >= 0.9 * abs(b1 - b0))
-            fd.append(t90 - t10)
+            t_open = next(x[0] for x in s if abs(x[1] - b0) >= 0.5 * abs(b1 - b0))
+            t_done = next(x[0] for x in s if abs(x[1] - b1) <= 0.15 * abs(b1 - b0))
+            fd.append((t_open, t_done - t_open))
     if fd:
-        o["pause_fade_s"] = sum(fd) / len(fd)
+        o["pause_open_s"], o["pause_fade_s"] = (sum(c[i] for c in fd) / len(fd) for i in range(2))
     cs = r.get("cutscene", [])
     act = next((x for x in cs if x[2] in (0, 1)), None)
     gone = next((x for x in cs if x[2] == 3), None)
