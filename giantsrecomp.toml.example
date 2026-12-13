@@ -30,6 +30,7 @@ mnk_mode = true                           # enable keyboard/mouse controller emu
 
 ["Game"]
 skip_intro = true                         # skip the Activision and Toys for Bob logo movies
+# fast_boot = true                        # close the copyright screen once the title is loaded
 # skip_opening_movie = false              # skip the opening movie of a new game
 # movie_skip_button = "off"               # button that ends a movie: off, start, a, start_or_a
 # perf_overlay = false                    # show the frame rate, frame time and 1% low in the top-left corner
