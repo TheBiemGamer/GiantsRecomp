@@ -603,6 +603,10 @@ impl App {
                     Ok((kept, false)) => {
                         self.uninstalled = true;
                         let note = if kept.is_empty() { String::new() } else { format!(" Your profiles stay in {}.", kept[0].display()) };
+                        let note = match crate::install::portal_rule_note() {
+                            Some(rule) => format!("{note} {rule}"),
+                            None => note,
+                        };
                         self.message = Some((true, format!("GiantsRecomp was removed.{note} You can close this window.")));
                     }
                     Err(e) => self.message = Some((false, format!("Some files could not be removed:\n{e}"))),
