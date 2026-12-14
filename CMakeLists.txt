@@ -15,6 +15,12 @@ if(NOT REXSDK_DIR AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/rexglue-sdk
         "Path to the rexglue-sdk source tree" FORCE)
 endif()
 
+# The native Vulkan renderer is the default GPU plugin where Vulkan is the SDK's backend. Windows
+# builds use D3D12 by default and keep the Xenos plugin.
+if(NOT WIN32)
+    set(REXGLUE_BUILD_NATIVE_GPU ON CACHE BOOL "Build the native Vulkan renderer plugin")
+endif()
+
 include(generated/rexglue.cmake)
 
 # Portal of Power support (thirdparty/skylanders-portal, shared with other Skylanders recomps).
@@ -42,7 +48,11 @@ else()
     add_executable(giantsrecompiled ${GIANTSRECOMP_SOURCES})
 endif()
 
-rexglue_setup_target(giantsrecompiled GPU_PLUGINS xenos)
+if(REXGLUE_BUILD_NATIVE_GPU)
+    rexglue_setup_target(giantsrecompiled GPU_PLUGINS xenos native)
+else()
+    rexglue_setup_target(giantsrecompiled GPU_PLUGINS xenos)
+endif()
 
 if(REXSDK_DIR)
     # An installed SDK ships imgui's headers next to its own; an in-tree build must point at them.

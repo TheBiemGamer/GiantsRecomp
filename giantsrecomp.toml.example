@@ -45,13 +45,16 @@ ultrawide_hud = true
 # Glow around bright areas, from 0.0 (off) to 3.0; 1.0 is the game's own.
 # bloom_strength = 1.0
 
-# The colour look of the 3D scene: "off", "vivid", "warm", "cool" or "custom".
+# The colour look of the 3D scene: "off", "vivid", "warm", "cool" or "custom"; needs gpu_plugin = "xenos".
 # color_grade = "off"
 
 # The .cube file that color_grade = "custom" uses.
 # color_grade_file = ""
 
 ["GPU"]
+# The renderer: "native" (the default on Linux) or "xenos" (the older renderer, needed for color_grade).
+# gpu_plugin = "native"
+
 # Texture sharpness at a shallow angle: 5 = 16x, 4 = 8x, 3 = 4x, 2 = 2x, 0 = off, -1 = the game's choice.
 anisotropic_override = 5
 

@@ -5,6 +5,7 @@
 #endif
 
 #include <cstdlib>
+#include <filesystem>
 #include <utility>
 
 #include <rex/cvar.h>
@@ -47,8 +48,18 @@ std::unique_ptr<rex::ui::WindowedApp> GiantsrecompApp::Create(rex::ui::WindowedA
 }
 
 void GiantsrecompApp::OnPreSetup(rex::RuntimeConfig& config) {
-  // The Xenos GPU plugin renders the Xbox 360 command stream; without it nothing is drawn.
-  if (config.gpu_plugin.empty()) config.gpu_plugin = "xenos";
+  // The native Vulkan plugin when the build staged it next to the game, else Xenos. A missing
+  // plugin is fatal at startup, so the file check keeps Xenos-only builds working.
+  if (config.gpu_plugin.empty()) {
+#if defined(_WIN32)
+    constexpr const char* kNativePlugin = "rexgpu-native.dll";
+#else
+    constexpr const char* kNativePlugin = "librexgpu-native.so";
+#endif
+    config.gpu_plugin =
+        std::filesystem::exists(rex::filesystem::GetExecutableFolder() / kNativePlugin) ? "native"
+                                                                                       : "xenos";
+  }
   // Tool mode opens no SDL gamepad or keyboard driver, only the idle placeholder pad; the harness
   // adds its own driver later.
   if (!REXCVAR_GET(physical_input))
