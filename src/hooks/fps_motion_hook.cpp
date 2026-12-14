@@ -180,7 +180,8 @@ REX_HOOK_RAW(sub_821CA770) {
       step[i] = rex::memory::load_and_swap<float>(base + to + 4 * i) - from[i];
       length += double(step[i]) * step[i];
     }
-    const double k = g_move_distance > 0.0 ? std::sqrt(length) / g_move_distance : 0.0;
+    // Op 342's near branch (distance under 5 ft) steps a fraction of the distance; the far branch a fixed speed.
+    const double k = g_move_distance > 0.0 && g_move_distance < 5.0 ? std::sqrt(length) / g_move_distance : 0.0;
     const double factor = k > 0.0 && k < 1.0 ? (1.0 - std::pow(1.0 - k, g_move_ticks)) / k : g_move_ticks;
     for (int i = 0; i < 3; ++i)
       rex::memory::store_and_swap<float>(base + to + 4 * i, float(from[i] + step[i] * factor));
