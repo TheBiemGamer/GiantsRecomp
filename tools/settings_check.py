@@ -13,7 +13,8 @@ import re
 import sys
 
 ROOT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parents[1])
-DEFINE = re.compile(r'REXCVAR_DEFINE_\w+\(\s*(\w+)\s*,\s*("(?:[^"\\]|\\.)*"|[^,]+?)\s*,', re.S)
+PROGRAM = re.compile(r'SetFlagAsProgramDefault\(\s*"(\w+)"\s*,\s*"([^"]*)"')
+DEFINE = re.compile(r'REXCVAR_DEFINE_(\w+)\(\s*(\w+)\s*,\s*("(?:[^"\\]|\\.)*"|[^,]+?)\s*,', re.S)
 # Defaults the code sets elsewhere than in REXCVAR_DEFINE.
 APPLIED = {"game_data_root": '"rom"',  # giantsrecomp_app.cpp uses "rom" when the cvar is empty
            "present_cas_additional_sharpness": "0"}  # Presenter's kCasAdditionalSharpnessDefault
@@ -30,12 +31,18 @@ def norm(v):
 
 
 def code_defaults():
-    out = {}
+    out, program = {}, {}
     for d in (ROOT / "src", ROOT / "thirdparty/rexglue-sdk/src", ROOT / "thirdparty/skylanders-portal/src"):
         for f in list(d.rglob("*.cpp")) + list(d.rglob("*.h")):
-            for name, value in DEFINE.findall(f.read_text(errors="replace")):
-                out.setdefault(name, norm(value))
-    return out
+            text = f.read_text(errors="replace")
+            for kind, name, value in DEFINE.findall(text):
+                out.setdefault(name, (kind, norm(value)))
+            program.update(PROGRAM.findall(text))
+    # The app replaces some SDK defaults at startup (SetFlagAsProgramDefault).
+    for name, value in program.items():
+        if name in out:
+            out[name] = (out[name][0], f'"{value}"' if out[name][0] == "STRING" else norm(value))
+    return {k: v for k, (_, v) in out.items()}
 
 
 def example_values():

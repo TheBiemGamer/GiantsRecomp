@@ -96,7 +96,8 @@ The easiest way to change settings is in the game's own menus, under **Settings 
 | Problem | What to try |
 | --- | --- |
 | The game won't start and says it's the wrong version | Only Skylanders Giants **v1.0 (USA/EU)** works. |
-| Parts of the screen, or all of it, are blank | Set `gpu_allow_invalid_fetch_constants = true`. |
+| You need the log for a bug report | The game prints the log file's path when it starts. By default it is `logs/giantsrecomp_NNN.log` in the game's folder, next to the executable. When the log grows past 5 MB it rolls over into `.1.log`, `.2.log` and so on; the start of the run stays in `-start.log`. |
+| Parts of the screen, or all of it, are blank | Check that `gpu_allow_invalid_fetch_constants` is not set to `false` in your settings file. |
 | F3 or F7 overlay text is too small | Raise `ui_scale` in `giantsrecomp.toml`. |
 | It's slow or stuttery | Use the **Release** build. Some stutter the first time an effect shows up is normal and gets better the second time. Cutscenes are the heaviest part. |
 | Ultrawide: cutscene movies look stretched | Known limit for now. The game itself fits any window shape. |

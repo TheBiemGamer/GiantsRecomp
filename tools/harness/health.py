@@ -18,6 +18,7 @@ import time
 import common
 
 AV = "Unhandled guest access violation"
+REPEATED = re.compile(r"\(repeated (\d+) more times\)")  # the SDK collapses a flood of one line
 MENU_ROOT = re.compile(r"game_ui: menu control data \w+ -> (\w+)")
 
 
@@ -80,7 +81,8 @@ class Health:
         for line in self.tail.lines():
             self.last.append(line)
             if AV in line:
-                self.avs += 1
+                m = REPEATED.search(line)
+                self.avs += int(m[1]) if m else 1
                 self.av_line = self.av_line or line
             else:
                 m = MENU_ROOT.search(line)
@@ -94,7 +96,7 @@ class Health:
         if self.game and not self.game.alive():
             raise Unhealthy(f"game exited (code {self.game.proc.returncode})")
         if self.avs > self.av_limit:
-            raise Unhealthy(f"{self.avs} access violations: {self.av_line[-120:]}")
+            raise Unhealthy(f"{self.avs} access violations: {self.av_line.split('access violation: ', 1)[-1][:220]}")
         try:
             st = self.ctl.cmd("status", timeout=10)
         except (OSError, RuntimeError, ValueError) as e:
@@ -166,7 +168,7 @@ if __name__ == "__main__":
             def cmd(self, line, timeout=0):
                 return {"frame": self.frame, "paused": False}
         h = Health(FakeCtl(), p, av_limit=1, stall_s=0.1)
-        open(p, "a").write(f"{AV} 1\nmenu: game_ui: menu control data B817B584 -> B8657A00\n")
+        open(p, "a").write(f"{AV}: one\nmenu: game_ui: menu control data B817B584 -> B8657A00\n")
         h.poll()
         assert h.avs == 1 and h.menu_root == 0xB8657A00
         time.sleep(0.2)
@@ -175,10 +177,10 @@ if __name__ == "__main__":
             raise AssertionError("stall not seen")
         except Unhealthy as e:
             assert "no new frame" in str(e)
-        open(p, "a").write(f"{AV} 2\n")
+        open(p, "a").write(f"(repeated 40 more times) {AV}: read of guest 0x1, in sub_82000000\n")
         try:
             h.poll()
             raise AssertionError("AV flood not seen")
         except Unhealthy as e:
-            assert "2 access violations" in str(e)
+            assert "41 access violations: one" in str(e), e
     print("ok")
