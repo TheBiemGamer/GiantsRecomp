@@ -295,17 +295,25 @@ def step_swap(s):
     before = s.centre()
     s.carousel_pick("Magic", "Spyro")
     s.to_play()
+    swapped = time.time()
     s.h.sleep(6)
     d = s.walk(45)
+    # A slow start after the swap is what players saw: time until a 1 s hold walks 3 units.
+    moved = d >= 3
+    while not moved and time.time() - swapped < 30:
+        moved = s.walk(30) >= 3
+    since = f"walks again {time.time() - swapped:.0f} s after the swap" if moved else "does not walk 30 s after the swap"
     # The grid's portal card is rebuilt when the library opens, so read it there.
     s.pause_item("Skylanders", GRID_PAGE)
     after = s.centre()
     s.to_play()
     if after == "Spyro":
         s.figure = after
-    if after != "Spyro" or d < 1:
-        raise AssertionError(f"portal card {before!r} -> {after!r}, walked {d:.2f}")
-    return f"portal card {before!r} -> {after!r}, walked {d:.1f}"
+    detail = (f"at {s.fps} FPS: portal card {before!r} -> {after!r}; walked {d:.2f} in a 1.5 s hold 6 s after "
+              f"the swap (about 10 at 30 FPS), {since}")
+    if after != "Spyro" or d < 3:
+        raise AssertionError(detail)
+    return detail
 
 
 def step_walk_speed(s):

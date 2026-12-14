@@ -6,8 +6,9 @@ access-violation floods, hangs and crashes.
     crash_hunt.py --replay <out>/summary.json:<session> [--steps N]
 
 Each session boots the title screen or a level (levels.py's list; a copy-on-write rom/ per level), with
-its own --user_data_root holding copies of the figure files, the software portal and a second pad. It
-then plays random but valid input: stick moves, A/B/X/Y, Start, Back, the D-pad in menus, Start and A on
+its own --user_data_root holding copies of the figure files, the software portal and a second pad.
+Player 1 picks a figure at the portal prompt (and in a battle level player 2 opens its library), then
+the session plays random but valid input: stick moves, A/B/X/Y, Start, Back, the D-pad in menus, Start and A on
 the second pad (player 2 joins and works the library; 30 % of inputs in battle levels, 5 % elsewhere). Each session draws from its own seed (run seed and
 session number), and every step draws the same random numbers whatever the game shows, so a replay
 presses the same inputs in the same order; the game's own timing still varies, so a replay can miss a
@@ -58,6 +59,36 @@ def action(rng, in_menu, p2=0.05):
     return f"input {PLAY_BUTTONS[int((y + 1) / 2 * len(PLAY_BUTTONS)) % len(PLAY_BUTTONS)]} 6"
 
 
+def warm_up(s, rng, battle, rec):
+    """Random presses rarely reach the figure library's two filled elements, so a session starts like a
+    player: player 1 picks a figure at the portal prompt and, in a battle level, player 2 opens its library."""
+    element, figure = rng.choice([("Fire", "Eruptor"), ("Magic", "Spyro")])
+    end = time.time() + 90
+    while s.m.state()["page"] != smoke.GRID_PAGE and time.time() < end:
+        s.h.sleep(2)
+    if s.m.state()["page"] != smoke.GRID_PAGE:
+        rec["warm_up"] = "no library at the prompt"
+        return
+    try:
+        s.carousel_pick(element, figure)
+        s.m.press("b", wait=90)
+        rec["warm_up"] = f"player 1 picked {figure}"
+        if battle:
+            s.h.sleep(5)
+            s.ctl.cmd("input2 start 6")
+            s.h.wait(120)
+            for _ in range(8):
+                if s.m.state()["focus_text"] == "Choose a Skylander":
+                    break
+                s.ctl.cmd("input2 right 6")
+                s.h.wait(25)
+            s.ctl.cmd("input2 a 6")
+            s.h.wait(120)
+            rec["warm_up"] += f"; player 2 at {s.m.state()['page']!r}"
+    except AssertionError as e:  # the hunt goes on from wherever the game is
+        rec["warm_up"] = f"stopped: {e}"
+
+
 def session(a, n, seed, name, steps=None):
     """Runs one game with random input until its time or step count ends. Returns its record."""
     rng = random.Random(seed)
@@ -72,6 +103,8 @@ def session(a, n, seed, name, steps=None):
         s = smoke.Session(a, f"s{n:03d}", rom, extra=["--harness_pad2"])
         log = open(os.path.join(s.dir, "steps.jsonl"), "w")
         s.h.sleep(20)  # boot; the random input starts in the load
+        if name != "Title":
+            warm_up(s, rng, levels.kind(name) == "battle", rec)
         while (steps is None and time.time() - t0 < length and time.time() < a.deadline) or (steps and rec["steps"] < steps):
             st = s.m.state()
             line = action(rng, st["page"] not in smoke.IN_PLAY, 0.3 if levels.kind(name) == "battle" else 0.05)
@@ -107,9 +140,9 @@ def write_summary(a, recs):
     lines = [f"# Crash hunt {a.out.name}", "",
              f"Seed {a.seed}; {len(recs)} sessions, {sum(r['steps'] for r in recs)} inputs, "
              f"{sum(r['seconds'] for r in recs) / 60:.0f} minutes of play; {len(fails)} failures.", "",
-             "| # | level | steps | s | AVs | result | pages |", "|---|---|---|---|---|---|---|"]
-    lines += [f"| {r['session']} | {r['level']} | {r['steps']} | {r['seconds']} | {r.get('avs', 0)} | {r['result'][:120]} | "
-              f"{', '.join(p or '(play)' for p in r['pages'])[:200]} |" for r in recs]
+             "| # | level | start | inputs | s | AVs | result | pages |", "|---|---|---|---|---|---|---|---|"]
+    lines += [f"| {r['session']} | {r['level']} | {r.get('warm_up', '')} | {r['steps']} | {r['seconds']} | {r.get('avs', 0)} | "
+              f"{r['result'][:120]} | {', '.join(p or '(play)' for p in r['pages'])[:200]} |" for r in recs]
     for r in fails:
         lines += ["", f"## Session {r['session']}: {r['level']}", "", f"- {r['result']}",
                   f"- replay: `crash_hunt.py --replay {a.out / 'summary.json'}:{r['session']}`",

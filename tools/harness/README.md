@@ -25,7 +25,7 @@ python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.jso
 | Command | Covers | Run it |
 |---|---|---|
 | `smoke.py [--bin <binary>] [--only 3,4]` | Title, new save into Level 213, library pick, Skylander Info pages incl. Hats, one Start after the pick opens the pause menu, swap at 120 FPS, walk speed after it at 120 and 30 FPS (FAIL when 120 is over 10 % slower per game second, or per wall second when the machine held 120 FPS), Create (Earth), every Settings and PC Settings page opened with one A and closed with one B, back to play. About 7 minutes, one functional slot per game. | Before every merge of a gameplay or UI change, next to `check.py`. |
-| `crash_hunt.py --minutes 30 [--seed N] [--levels 'Level_*,PvP_*']` | Seeded random pad input (stick, buttons, Start, Back, D-pad in menus; pad 2 joins and works the library, 30 % of inputs in battle levels) on the title screen and story, battle, heroic challenge and arena levels (`--levels`), in sessions of 3 to 6 minutes. | Nightly, or when the machine is idle. |
+| `crash_hunt.py --minutes 30 [--seed N] [--levels 'Level_*,PvP_*']` | Seeded random pad input (stick, buttons, Start, Back, D-pad in menus; pad 2 joins and works the library, 30 % of inputs in battle levels) on the title screen and story, battle, heroic challenge and arena levels (`--levels`), in sessions of 3 to 6 minutes. In a level, player 1 first picks a figure at the portal prompt; in a battle level player 2 then opens its library. | Nightly, or when the machine is idle. |
 
 ```sh
 python3 tools/harness/smoke.py                       # PASS/FAIL table; exits 1 on a FAIL
