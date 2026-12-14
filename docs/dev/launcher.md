@@ -73,7 +73,7 @@ MOCKUP_SHOTS=../out/mock cargo run --release --example mockup
 | --- | --- |
 | `MOCKUP_SCREEN=<name>` | Saves one screen, such as `05-build`. |
 | `MOCKUP_ART=<jpg>` | Shows this picture in the Home hero card (`nxebg.jpg`, see below). |
-| `MOCKUP_LOGO=<jpg>` | Shows this logo at the top left (`nxeslot.jpg`, see below). |
+| `MOCKUP_LOGO=<png>` | Shows this icon in the gold square at the top left (the title thumbnail, see below). |
 | `MOCKUP_ICON=<png>` | Sets the window icon. The default is `packaging/giantsrecomp-launcher.png`. |
 | `MOCKUP_BACKDROP=horizon\|rays` | Draws another background. The default is `ridges`. |
 
@@ -83,15 +83,14 @@ The fonts in `launcher/assets/fonts` are Lilita One and Nunito (SIL Open Font Li
 
 ### Game art
 
-The launcher shows game art only from the player's own files, read at run time. No game art is in git. All three images come from `nxeart` in the imported game folder. That file is an STFS package (magic `PIRS`).
+The launcher shows game art only from the player's own files, read at run time. No game art is in git. Both images come from `nxeart` in the imported game folder. That file is an STFS package (magic `PIRS`).
 
 | Where | Source in `nxeart` | Size | Use |
 | --- | --- | --- | --- |
-| Header logo | file `nxeslot.jpg` | 420×320 JPEG | Crop x 10, y 52, 400×206; shown at 97×50. |
 | Home hero card | file `nxebg.jpg` | 1920×1080 JPEG | Scaled to cover the card. |
-| Window icon | title thumbnail in the STFS header, offset `0x571A` (length at `0x1716`) | 64×64 PNG | Set as the window icon after the disc step. |
+| Header icon and window icon | title thumbnail in the STFS header, offset `0x571A` (length at `0x1716`) | 64×64 PNG | Fills the gold square at the top left, clipped to its rounded corners; also the window icon. |
 
-The STFS header also has a thumbnail at `0x171A`; in this game it is the same image. Before the disc step, or when `nxeart` is missing or can't be read, the header shows the gold G mark, the window uses `packaging/giantsrecomp-launcher.png`, and Home shows a plain sky card with "Ready to play.".
+The STFS header also has a thumbnail at `0x171A`; in this game it is the same image. Before the disc step, or when `nxeart` is missing or can't be read, the gold square shows a G, the window uses `packaging/giantsrecomp-launcher.png`, and Home shows a plain sky card with "Ready to play.".
 
 ## Portal access on Linux (planned)
 

@@ -1,0 +1,192 @@
+//! Menu music: the title themes from the player's own `level/Title.arc`, converted once to WAV with
+//! the pinned vgmstream, then played with rodio. The launcher ships no game audio.
+
+use crate::paths::Paths;
+use crate::progress::Progress;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel};
+
+/// Sound name in Title.arc and the WAV it becomes in data/music.
+pub const TRACKS: [(&str, &str); 2] = [("mu_title_main_loop", "title.wav"), ("mu_title_pvp_loop", "versus.wav")];
+
+pub fn title_wav(paths: &Paths) -> PathBuf {
+    paths.music().join(TRACKS[0].1)
+}
+
+pub fn converted(paths: &Paths) -> bool {
+    TRACKS.iter().all(|t| paths.music().join(t.1).is_file())
+}
+
+/// One uncompressed entry of an IGA v8 archive (`IGA\x1a`), found by its sound name.
+pub fn iga_sound<'a>(d: &'a [u8], sound: &str) -> Option<&'a [u8]> {
+    let u32_at = |at: usize| Some(u32::from_le_bytes(d.get(at..at + 4)?.try_into().ok()?) as usize);
+    if d.get(..4)? != b"IGA\x1a" || u32_at(4)? != 8 {
+        return None;
+    }
+    let n = u32_at(12)?;
+    let names = u32_at(0x1C)?;
+    let needle = format!("/{sound}.wav/");
+    for i in 0..n.min(4096) {
+        let name_at = names.checked_add(u32_at(names + 4 * i)?)?;
+        let name = d.get(name_at..)?.split(|b| *b == 0).next()?;
+        if !name.windows(needle.len()).any(|w| w == needle.as_bytes()) {
+            continue;
+        }
+        let e = 0x34 + 4 * n + 12 * i;
+        let (off, size, mode) = (u32_at(e)?, u32_at(e + 4)?, u32_at(e + 8)?);
+        // 0xFFFFFFFF marks an entry stored without compression.
+        if mode != 0xFFFF_FFFF {
+            return None;
+        }
+        let data = d.get(off..off.checked_add(size)?)?;
+        return data.starts_with(b"FSB5").then_some(data);
+    }
+    None
+}
+
+/// Downloads vgmstream (once) and converts both themes into data/music.
+pub fn convert(paths: &Paths, progress: &Progress) -> Result<(), String> {
+    if converted(paths) {
+        return Ok(());
+    }
+    let arc = std::fs::read(paths.game().join("level").join("Title.arc")).map_err(|e| format!("level/Title.arc: {e}"))?;
+    let cli = crate::toolchain::install_vgmstream(paths, progress)?;
+    std::fs::create_dir_all(paths.music()).map_err(|e| e.to_string())?;
+    let work = paths.cache().join("music");
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    for (sound, wav) in TRACKS {
+        let fsb = iga_sound(&arc, sound).ok_or_else(|| format!("{sound} is not in level/Title.arc"))?;
+        let src = work.join(format!("{sound}.fsb"));
+        std::fs::write(&src, fsb).map_err(|e| e.to_string())?;
+        // vgmstream picks the output format from the extension, so the temporary name ends in .wav too.
+        let tmp = work.join(format!("{sound}.part.wav"));
+        let out = std::process::Command::new(&cli).arg("-o").arg(&tmp).arg(&src).output().map_err(|e| format!("Could not run vgmstream: {e}"))?;
+        let _ = std::fs::remove_file(&src);
+        if !out.status.success() {
+            return Err(format!("vgmstream could not convert {sound}: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        std::fs::rename(&tmp, paths.music().join(wav)).map_err(|e| e.to_string())?;
+        progress.log(format!("Menu music: {wav} ready"));
+    }
+    Ok(())
+}
+
+enum Cmd {
+    Play(PathBuf),
+    Volume(f32),
+    Stop,
+}
+
+/// Plays on its own thread, so opening the sound device never holds up the window.
+pub struct Music(Sender<Cmd>);
+
+impl Music {
+    pub fn start() -> Music {
+        let (tx, rx) = channel::<Cmd>();
+        std::thread::spawn(move || {
+            let mut device: Option<rodio::MixerDeviceSink> = None;
+            let mut player: Option<rodio::Player> = None;
+            let mut volume = 0.5;
+            for cmd in rx {
+                match cmd {
+                    Cmd::Play(path) => {
+                        if device.is_none() {
+                            device = rodio::DeviceSinkBuilder::open_default_sink().ok().map(|mut d| {
+                                d.log_on_drop(false);
+                                d
+                            });
+                        }
+                        // No sound device: stay silent.
+                        let Some(dev) = &device else { continue };
+                        let Some(source) = open(&path) else { continue };
+                        let p = rodio::Player::connect_new(dev.mixer());
+                        p.set_volume(volume);
+                        p.append(source);
+                        player = Some(p);
+                    }
+                    Cmd::Volume(v) => {
+                        volume = v;
+                        if let Some(p) = &player {
+                            p.set_volume(v);
+                        }
+                    }
+                    Cmd::Stop => player = None,
+                }
+            }
+        });
+        Music(tx)
+    }
+
+    pub fn play(&self, path: PathBuf) {
+        let _ = self.0.send(Cmd::Play(path));
+    }
+    pub fn volume(&self, v: f32) {
+        let _ = self.0.send(Cmd::Volume(v));
+    }
+    pub fn stop(&self) {
+        let _ = self.0.send(Cmd::Stop);
+    }
+}
+
+fn open(path: &Path) -> Option<rodio::decoder::LoopedDecoder<std::io::BufReader<std::fs::File>>> {
+    let f = std::fs::File::open(path).ok()?;
+    rodio::Decoder::new_looped(std::io::BufReader::new(f)).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An IGA v8 archive with the given (name, data, mode) entries.
+    fn iga(entries: &[(&str, &[u8], u32)]) -> Vec<u8> {
+        let n = entries.len();
+        let mut d = vec![0u8; 0x34 + 16 * n];
+        d[..4].copy_from_slice(b"IGA\x1a");
+        d[4..8].copy_from_slice(&8u32.to_le_bytes());
+        d[12..16].copy_from_slice(&(n as u32).to_le_bytes());
+        let mut table = vec![];
+        for (i, (_, data, mode)) in entries.iter().enumerate() {
+            let e = 0x34 + 4 * n + 12 * i;
+            let off = d.len() as u32;
+            d.extend_from_slice(data);
+            d[e..e + 4].copy_from_slice(&off.to_le_bytes());
+            d[e + 4..e + 8].copy_from_slice(&(data.len() as u32).to_le_bytes());
+            d[e + 8..e + 12].copy_from_slice(&mode.to_le_bytes());
+        }
+        let names = d.len();
+        let mut strings = vec![];
+        for (name, _, _) in entries {
+            table.extend_from_slice(&((4 * n + strings.len()) as u32).to_le_bytes());
+            strings.extend_from_slice(name.as_bytes());
+            strings.push(0);
+        }
+        d.extend_from_slice(&table);
+        d.extend_from_slice(&strings);
+        d[0x1C..0x20].copy_from_slice(&(names as u32).to_le_bytes());
+        d
+    }
+
+    #[test]
+    fn finds_sound_by_name() {
+        let d = iga(&[
+            ("c:/x/sounds/mu_title_pvp_loop.wav/0x6d02b0d8.wav.hz.wav.enc", b"FSB5pvp", 0xFFFF_FFFF),
+            ("c:/x/sounds/mu_title_main_loop.wav/0x5d6ebbbd.wav.hz.wav.enc", b"FSB5main", 0xFFFF_FFFF),
+            ("c:/x/sounds/mu_title_main_loop_old.wav/0x1.wav.hz.wav.enc", b"FSB5old", 0xFFFF_FFFF),
+        ]);
+        assert_eq!(iga_sound(&d, "mu_title_main_loop"), Some(&b"FSB5main"[..]));
+        assert_eq!(iga_sound(&d, "mu_title_pvp_loop"), Some(&b"FSB5pvp"[..]));
+        assert_eq!(iga_sound(&d, "mu_title_front_bumper"), None);
+    }
+
+    #[test]
+    fn rejects_compressed_and_broken_entries() {
+        let d = iga(&[("a/mu_title_main_loop.wav/x", b"FSB5main", 0x2000_0000)]);
+        assert_eq!(iga_sound(&d, "mu_title_main_loop"), None, "compressed");
+        let d = iga(&[("a/mu_title_main_loop.wav/x", b"IGZ\x01", 0xFFFF_FFFF)]);
+        assert_eq!(iga_sound(&d, "mu_title_main_loop"), None, "not an FSB5 bank");
+        let mut d = iga(&[("a/mu_title_main_loop.wav/x", b"FSB5main", 0xFFFF_FFFF)]);
+        d[0x34 + 4 + 4..0x34 + 4 + 8].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(iga_sound(&d, "mu_title_main_loop"), None, "size past the end");
+        assert_eq!(iga_sound(b"IGA\x1a", "mu_title_main_loop"), None);
+    }
+}

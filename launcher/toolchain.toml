@@ -32,3 +32,10 @@ sha256 = "bfe6eadb245dc8213e0d3feea316b520cb2aae92f5667ffd76059ba6b05c430c"
 name = "ninja"
 url = "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip"
 sha256 = "07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65"
+
+# vgmstream converts the title themes from the player's Title.arc to WAV once, after the disc step.
+# It unpacks into <root>/cache/vgmstream-<version>/.
+[vgmstream]
+version = "r2168"
+linux = { url = "https://github.com/vgmstream/vgmstream/releases/download/r2168/vgmstream-linux.zip", sha256 = "2dfdfddda68e0e36e62f20dc050a4e45f4bc3318c7efeadf8a063df646d57c84" }
+windows = { url = "https://github.com/vgmstream/vgmstream/releases/download/r2168/vgmstream-win64.zip", sha256 = "692d45070852a35c1fa42726aa3c9de528e44eec925d37d99b1074256b99a229" }

@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod art;
 mod builder;
 mod config;
 mod disc;
@@ -7,8 +8,11 @@ mod game;
 mod hw;
 mod install;
 mod jobs;
+mod look;
+mod music;
 mod net;
 mod paths;
+mod portal;
 mod progress;
 mod release;
 mod settings;
@@ -48,6 +52,7 @@ Without options it opens the launcher window.
 
   --headless import <iso-or-folder>   check the disc and copy or extract the game files
   --headless check                    hardware and disk-space checks
+  --headless music                    convert the title themes from the game files to WAV
   --headless build                    download what is missing and build the channel's newest version
   --headless update                   back up saves, build the newest version, update the launcher file
   --headless play                     start the installed version
@@ -87,6 +92,7 @@ fn headless(args: &[String]) -> Result<(), String> {
             }
             if ok { Ok(()) } else { Err("a check failed".into()) }
         }
+        Some("music") => music::convert(&paths, &progress),
         Some("build") => jobs::build_latest(&paths, &mut cfg, &progress).map(|v| println!("built {v}")),
         Some("update") => match jobs::check_update(&cfg)? {
             Some(v) => jobs::update(&paths, &mut cfg, &progress).map(|_| println!("updated to {v}")),

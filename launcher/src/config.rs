@@ -42,7 +42,7 @@ impl std::fmt::Display for ThemeChoice {
 }
 
 /// launcher.toml in the root folder.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub channel: Channel,
@@ -55,6 +55,29 @@ pub struct Config {
     /// Where the disc came from, shown on the Disc step.
     pub disc_source: Option<String>,
     pub game_imported: bool,
+    /// Title theme from the player's disc while the launcher is open.
+    pub music: bool,
+    /// 0.0 to 1.0.
+    pub music_volume: f32,
+    /// Unix time of the last Play.
+    pub last_played: Option<u64>,
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config {
+            channel: Channel::default(),
+            theme: ThemeChoice::default(),
+            profile: String::new(),
+            installed_version: None,
+            previous_version: None,
+            disc_source: None,
+            game_imported: false,
+            music: true,
+            music_volume: 0.4,
+            last_played: None,
+        }
+    }
 }
 
 impl Config {

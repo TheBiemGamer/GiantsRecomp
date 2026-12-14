@@ -99,6 +99,7 @@ pub fn uninstall(paths: &Paths, delete_profiles: bool) -> Result<Vec<PathBuf>, S
     };
     remove(paths.versions());
     remove(paths.game());
+    remove(paths.music());
     remove(paths.cache());
     remove(paths.logs());
     remove(paths.save_backups());

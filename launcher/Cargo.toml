@@ -26,6 +26,7 @@ toml = "0.8"
 toml_edit = "0.22"
 dirs = "6"
 xdvdfs = { version = "0.8", default-features = false, features = ["std", "read", "sync"] }
+rodio = { version = "0.23", default-features = false, features = ["playback", "wav"] }
 
 [build-dependencies]
 regex-lite = "0.1"
