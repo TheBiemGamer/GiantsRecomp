@@ -12,14 +12,16 @@ open() { i=0; until state | grep -q "'page': '$1'"; do i=$((i+1)); [ $i -gt 6 ] 
 open_text() { i=0; until state | grep -q "'page_text': '$1'"; do i=$((i+1)); [ $i -gt 6 ] && { echo "no page $1"; return 1; }; press a 2; done; }
 # focus <text> <key>: presses <key> until the focused item's text or key contains <text>.
 focus() { i=0; until state | grep -q "$1"; do i=$((i+1)); [ $i -gt 10 ] && { echo "no focus $1"; return 1; }; press "$2" 1; done; }
-# title_settings: from boot to the title screen's Settings page.
-title_settings() {
+# title: from boot to the title screen's Choose Play page.
+title() {
   $S "sleep 20" >/dev/null; i=0; until state | grep -q "Explain_Autosave"; do i=$((i+1)); [ $i -gt 20 ] && { echo "no title screen"; $S end; exit 1; }; press a 3; done
-  press a 4; press dright; focus "UI_Paused_Options" ddown; open Options_PlayMenu_Title
+  press a 4
 }
-# pause_settings: from the title screen's Choose Play page into story slot 1, then the pause menu's Settings page.
+# title_settings: from boot to the title screen's Settings page.
+title_settings() { title; press dright; focus "UI_Paused_Options" ddown; open Options_PlayMenu_Title; }
+# pause_settings: from boot into story slot 1, then the pause menu's Settings page.
 pause_settings() {
-  focus "Kingdom Adventure" dleft; press a 4; press a 30
+  title; focus "Kingdom Adventure" dleft; press a 4; press a 30
   i=0; until state | grep -q "Game Paused"; do i=$((i+1)); [ $i -gt 30 ] && break; press start 5; done
   focus "UI_Paused_Options" dright || focus "UI_Paused_Options" dleft
   open Options_PlayMenu_Title

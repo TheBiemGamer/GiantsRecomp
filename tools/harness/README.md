@@ -98,7 +98,9 @@ Pass game options as `--name=value`. The `--name value` form is not parsed for c
 - `ui1_game.py`: the `Game` class the scripts above use: lock, launch, socket client.
 - `ui1_igz.py`: lists objects, script ops and their variable paths in an extracted `.bld` (uses `grtool at`).
 - `ui1_mem.py`: reads guest memory dumps saved by the harness: values, strings, references, objects by name.
-- `ui3_check.sh`: on a fresh `ui1_session` run (story save in slot 1), opens Settings > PC Settings on the title screen and in the pause menu, changes one item of each kind, turns the glow off and to full in play, uses the game's own General items and plays a minute; shots in `out/ui3/`. Start the session with `UI_NO_SKIP_INTRO_FLAG=1`.
+- `ui3_check.sh`: on a fresh `ui1_session` run, opens Settings > PC Settings on the title screen, changes one item of each kind, turns Show performance on and opens the game's own General page; shots in `out/ui3/`. Start the session with `UI_NO_SKIP_INTRO_FLAG=1`.
+- `ui3_pause.sh`: on a fresh `ui1_session` run (story save in slot 1), opens PC Settings in the pause menu, turns the glow off and to full in play, uses the game's own General items and plays a minute.
+- `ui3_restart.sh`: on a fresh `ui1_session` run, shows the title screen's PC Settings pages, to check that a restart shows the saved values.
 - `ui3_lib.sh`: shell steps the `ui3_*` checks share (state, press, shot, open a page, focus an item, reach the title or pause Settings page).
 - `ui3_dump.py`: `exec` script: appends the open page's item defs, grid rows and item infos to `out/ui3/dump.txt`.
 - `ui2_intro.sh`: boots the title screen with the current `giantsrecomp.toml` and prints `skip_intro` and the logo movies cut, and saves the frame at 8 s.
