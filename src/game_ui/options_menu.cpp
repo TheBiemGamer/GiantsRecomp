@@ -117,7 +117,6 @@ const Setting kSettings[] = {
     {Group::kGraphics, u"Wide HUD", "ultrawide_hud", kOnOff, false},
     {Group::kGraphics, u"Colour", "color_grade", kColour, false},
     {Group::kGraphics, u"Ambient occlusion", "ambient_occlusion", kOnOff, false},
-    {Group::kGraphics, u"Soft shadows", "soft_shadows", kOnOff, false},
 };
 
 // pad_bind_<name> for each controller button, in kPadButton order.
