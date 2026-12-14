@@ -10,9 +10,9 @@ focus "'PC Settings'" ddown; shot fe_settings_pc_focus; open_text "PC Settings";
 group Display; page "title display"; shot fe_display
 focus "FPS limit" ddown; for k in 1 2 3 4 5 6 7; do press dright 1; done; page "fps right x7"; shot fe_fps_unlimited
 focus "3D res" ddown; shot fe_display_scene
-focus "Show performance" ddown; press dright
-press b 2; group Controls; page "title controls"; shot fe_controls
+focus "More" ddown; open_text "Display 2"; focus "Show performance" ddown; press dright
+press b 2; press b 2; group Controls; page "title controls"; shot fe_controls
 focus "A skips" ddown; press dleft; focus "any cutscene" ddown; press dright; shot fe_controls_changed
-press b 2; group Game; page "title game"; focus "Faster startup" ddown; press dleft; focus "Fix speed" ddown; shot fe_game_changed
-press b 2; group Graphics; shot fe_graphics
+press b 2; group Game; page "title game"; focus "Faster startup" ddown; press dleft; focus "More" ddown; open_text "Game 2"; focus "Fix speed" ddown; shot fe_game_changed
+press b 2; press b 2; group Graphics; shot fe_graphics
 $S end >/dev/null

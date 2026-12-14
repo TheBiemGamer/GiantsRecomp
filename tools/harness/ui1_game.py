@@ -36,7 +36,7 @@ class Game:
         env = dict(os.environ, SDL_VIDEODRIVER="x11",
                    LD_LIBRARY_PATH=os.path.join(ROOT, "thirdparty/rexglue-sdk/out/linux-amd64"))
         cmd = ["gamescope", "--backend", "headless", "-W", "1280", "-H", "720", "--",
-               os.path.join(ROOT, "out/build/rel/giantsrecompiled"), "--audio_mute",
+               os.path.join(ROOT, "out/build/rel/giantsrecompiled"), "--audio_mute", "--physical_input=false",
                "--game_data_root", rom, *([] if os.environ.get("UI_NO_SKIP_INTRO_FLAG") else ["--skip_intro=false"]),
                "--harness_socket", SOCK,
                "--user_data_root", os.path.join(ROOT, "out", "userdata", os.environ.get("UI_RUN_NAME", "ui_session")),
