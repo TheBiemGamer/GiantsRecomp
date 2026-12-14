@@ -65,6 +65,11 @@ if os.environ["PICKER_FLOW"] == "battle":
     time.sleep(70)
     state("battle level")
     shot("battle_start")
+    if os.environ.get("PICKER_P1_ACCEPT"):  # the battle figure screen: player 1 keeps the --portal_figure Skylander
+        g.cmd("input a 6")
+        time.sleep(8)
+        state("P1 accepted")
+        shot("battle_p1_accepted")
     for pad in os.environ.get("PICKER_PADS", "input,input2").split(","):
         g.cmd(f"{pad} start 6")
         time.sleep(3)
