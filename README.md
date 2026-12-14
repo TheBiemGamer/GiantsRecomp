@@ -46,6 +46,14 @@ A **real Portal of Power** works too: plug it in and put your figures on it. Eac
 | `"usb"` | Real portal only, no copies |
 | `"none"` | No portal |
 
+> [!NOTE]
+> **Linux:** a real portal needs a udev rule, or the game can't open it (the log then says `LIBUSB_ERROR_ACCESS`). Install the rule once, then plug the portal in again:
+>
+> ```sh
+> sudo cp packaging/linux/70-skylanders-portal.rules /etc/udev/rules.d/
+> sudo udevadm control --reload && sudo udevadm trigger
+> ```
+
 Your progress is safe: the game keeps backups of every figure and save slot, and a crash during a save puts the previous save back.
 
 <details>

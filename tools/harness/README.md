@@ -20,7 +20,7 @@ python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.jso
 
 ## Input isolation
 
-Every script here starts the game with `--physical_input=false`: it opens no controller, keyboard or mouse device, so a pad plugged into the machine cannot drive a test run while someone plays. Only `--harness_script`, `--harness_socket` and `--harness_pad2` press buttons. A new launcher must pass the option too; `common.Game` already does.
+Every script here starts the game with `--physical_input=false`: it opens no controller, keyboard or mouse device, so a pad plugged into the machine cannot drive a test run while someone plays. Only `--harness_script`, `--harness_socket` and `--harness_pad2` press buttons. With it, `portal_mode` defaults to `software`, so a harness game leaves a real Portal of Power on the machine alone (a `giantsrecomp.toml` next to the binary still sets it, so delete that file after each build); pass `--portal_mode usb` or `hybrid` to test one. A new launcher must pass the option too; `common.Game` already does.
 
 - `no_pads_check.sh [seconds]`: in one game slot, runs the game with physical input on and off and lists every `/dev/input`, `/dev/hidraw` and `/dev/uinput` device it opens (an `LD_PRELOAD` shim, built with gcc). The `false` run must list none. Writes `out/no_pads/`.
 
