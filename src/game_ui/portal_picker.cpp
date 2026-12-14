@@ -5,8 +5,8 @@
 // grid's centre card opens our page, a clone of "Game Paused" (a row that scrolls) with the portal
 // figures and the figure files. A second item, "Create a Skylander", runs the same load; there the
 // game's own carousels list every character, and A writes a new blank figure file. A portal figure's
-// page also deletes its file (moved to Backups/Deleted; the library lists it to restore) and restores
-// one of its backups.
+// page also deletes its file (moved to Backups/Deleted; the library lists it to restore), restores
+// one of its backups, and renames it in the game's own nickname keyboard (Skylander Info > Manage).
 
 #include "game_ui/portal_picker.h"
 
@@ -43,8 +43,8 @@ constexpr const char* kPromptText = "203_PortalError_TagTypeNotOnPortal";
 
 // What a button does: put its file on the portal, open a slot's page, take a slot's figure off, make
 // a new figure file, move a slot's file to the deleted folder, put a backup back, bring a deleted file
-// back, or nothing (a real toy).
-enum class Act { kPlace, kOpenSlot, kRemove, kCreate, kDelete, kRestore, kUndelete, kNone };
+// back, open the game's nickname keyboard, or nothing (a real toy).
+enum class Act { kPlace, kOpenSlot, kRemove, kCreate, kDelete, kRestore, kUndelete, kRename, kNone };
 
 struct Choice {
   uint32_t item_def;
@@ -71,6 +71,12 @@ std::filesystem::path g_placed;  // the figure we placed last
 bool g_unpause = false;  // a figure was picked or removed; unpause once "Game Paused" is back on top
 bool g_unpause_set = false;
 std::string g_sig;               // the portal and figure files our pages were built from
+// Rename: the player whose Skylander Info screen we open once the pause menu is gone, then the step.
+int g_rename_player = -1;
+enum class RenameStep { kOpenInfo, kAddKeyboard, kKeyboardShown } g_rename_step = RenameStep::kOpenInfo;
+uint32_t g_change_name = 0;      // "Manage - Change Name", run from the update set below for one tick
+uint32_t g_update_controls = 0;  // "System Update Controls", whose "update macros" run every tick
+auto g_rename_t0 = std::chrono::steady_clock::time_point();
 
 // The game's Collection (misc/UI_Collection_Champions.bld) while our pause item has it open: the game
 // loads the archive and frees it when its element grid closes ("Sky2Collection Main - Shutdown").
@@ -725,6 +731,13 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
     remove.image = remove_image;
     SetOnly(Member(remove.item_def, "button action macros"), src.close_menu);
     g_choices.push_back(remove);
+    // The game's Skylander Info screen belongs to a player, so only a figure in play can be renamed.
+    if (PlayerOf(s.slot) >= 0) {
+      Choice rename{0, Act::kRename, s.slot, {}, 0xFFFF, 0};
+      if (!(rename.item_def = AddButton(g, src, page, scroll, u"Rename"))) return false;
+      SetOnly(Member(rename.item_def, "button action macros"), src.close_menu);
+      g_choices.push_back(rename);
+    }
     const auto source = skylanders::GetSoftwarePortal()->Source(s.slot);
     const std::u16string name = Text(g_slot_titles[s.slot]);
     if (source) {
@@ -1197,7 +1210,9 @@ void EndCollection() {
 }
 
 void Unpause(uint32_t root) {
-  if (Name(Path(root, {"current menu", "menu def", "title"})) != "Game Paused") {
+  // Rename resumes play from the library page too (a second "Menu - Close Menu" in one action breaks the stack).
+  const bool library = g_rename_player >= 0 && Path(root, {"current menu", "menu def"}) == Page();
+  if (!library && Name(Path(root, {"current menu", "menu def", "title"})) != "Game Paused") {
     if (g_unpause_set) g_unpause = g_unpause_set = false;  // the pause menu has closed
     return;
   }
@@ -1218,7 +1233,80 @@ void Changed() {
   g_art_tries = 3;
 }
 
+// Opens the game's own nickname keyboard for a player, as the game does from Back > Manage > Nickname.
+// Each call does the next step: ask for Skylander Info ("Portal - Bring Up Champion Details for Player"
+// in PortalManager.ai, done by hand: the same two variables and queued macro); once its page is up, run
+// "Manage - Change Name" from the same update set; take it out when it has made the keyboard.
+void Rename(GuestCalls& g, uint32_t root, const std::string& macro) {
+  const auto since = std::chrono::steady_clock::now() - g_rename_t0;
+  // "Portal - Champion Details Check Ok" drops the request while any menu is up or animating.
+  const bool settled = !SetCount(Member(root, "current page animations"));
+  const uint32_t update = Member(g_update_controls, "update macros");
+  if (g_rename_step != RenameStep::kKeyboardShown && since > std::chrono::seconds(15)) {
+    REXLOG_WARN("portal picker: rename: Skylander Info did not open");
+    g_rename_player = -1;
+    return;
+  }
+  if (g_rename_step == RenameStep::kOpenInfo) {
+    if (!settled || SetCount(Member(root, "current menus")) || SetCount(Member(root, "menu stack"))) return;
+    const uint32_t spec_vt = U32(g_close_menu);
+    uint32_t state = 0, player_ref = 0, queue = 0;
+    g_update_controls = 0;
+    ScanHeap([&](uint32_t a, uint32_t vt) {
+      if (vt == kVtScriptValue || vt == kVtScriptReference || vt == kVtScriptStructure || vt == spec_vt) {
+        const std::string n = Name(a);
+        if (vt == kVtScriptValue && n == "champion details state") state = a;
+        if (vt == kVtScriptReference && n == "champion details for player") player_ref = a;
+        if (vt == kVtScriptStructure && n == "System Update Controls") g_update_controls = a;
+        if (vt == spec_vt && n == "Portal - Queue Bring up Champion Details") queue = a;
+      }
+      return state && player_ref && g_update_controls && queue;
+    });
+    const uint32_t players = Target(Member(PortalData(), "player joined data"));
+    const uint32_t joined = uint32_t(g_rename_player) < SetCount(players) ? SetAt(players, g_rename_player) : 0;
+    const uint32_t set = Member(g_update_controls, "update macros");
+    REXLOG_INFO("portal picker: rename P{}: state {:08X} player {:08X} update {:08X} queue {:08X} joined {:08X}",
+                g_rename_player + 1, state, player_ref, set, queue, joined);
+    if (!state || !player_ref || !set || !queue || !joined) {
+      g_rename_player = -1;
+      return;
+    }
+    W32(state + 0x20, 1);
+    g.SetRef(player_ref, joined);
+    g.Append(set, queue);
+    g_rename_step = RenameStep::kAddKeyboard;
+    g_rename_t0 = std::chrono::steady_clock::now();
+    return;
+  }
+  if (g_rename_step == RenameStep::kAddKeyboard) {
+    const uint32_t info = ByTitle(Member(root, "menu page definitions"), "Title_Statsmenu");
+    if (!info || !settled || info != Path(root, {"current menu", "menu def"})) return;
+    // Its archive (misc/UI_StatsScreen) is loaded once the page is up.
+    if (!Still(g_change_name, U32(g_close_menu), "Manage - Change Name")) g_change_name = FindNamed(U32(g_close_menu), "Manage - Change Name");
+    if (!g_change_name) return;
+    g.Append(update, g_change_name);
+    g_rename_step = RenameStep::kKeyboardShown;
+    g_rename_t0 = std::chrono::steady_clock::now();
+    return;
+  }
+  // Out again once it runs, or the next tick would run it again (a guest's figure gets a Yes/No prompt instead).
+  const bool ran = macro == "Manage - Change Name" || macro == "UI - Keyboard - Create Keyboard" ||
+                   macro == "Menu - Confirmation Prompt Define";
+  if (!ran && since < std::chrono::seconds(5)) return;
+  const int index = IndexOf(update, g_change_name);
+  if (index >= 0) g.RemoveAt(update, uint32_t(index));
+  REXLOG_INFO("portal picker: rename: '{}' ran", ran ? macro : "nothing");
+  g_rename_player = -1;
+}
+
 void Accept(const Choice& c) {
+  if (c.act == Act::kRename) {
+    g_rename_player = PlayerOf(c.slot);
+    g_rename_step = RenameStep::kOpenInfo;
+    g_rename_t0 = std::chrono::steady_clock::now();
+    g_unpause = true;
+    return;
+  }
   if (c.act == Act::kRemove) {
     if (skylanders::RemoveFigureFromSlot(c.slot)) {
       REXLOG_INFO("portal picker: removed the figure in slot {}", c.slot);
@@ -1308,6 +1396,10 @@ void PortalPickerOnMacro(PPCContext& ctx, uint8_t* base, uint32_t root, uint32_t
   }
   if (g_unpause) Unpause(root);
   const std::string name = Name(macro);
+  if (g_rename_player >= 0 && !g_unpause) {
+    GuestCalls g(ctx, base);
+    Rename(g, root, name);
+  }
   if (name == "Sky2Collection Main - Shutdown") {
     if (!g_lent.empty()) {
       GuestCalls g(ctx, base);
