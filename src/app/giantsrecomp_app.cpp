@@ -61,6 +61,10 @@ void GiantsrecompApp::OnPreSetup(rex::RuntimeConfig& config) {
 
 std::optional<rex::PathConfig> GiantsrecompApp::OnFinalizePaths(
     const rex::PathConfig& defaults, std::function<void(rex::PathConfig)> resume) {
+  // The game binds textures whose fetch constant type is 0 on most draws; the SDK skips them
+  // unless this is on. Set here because the flag lives in the GPU plugin, loaded after OnPreSetup.
+  // A program default, so a settings file or --flag still wins.
+  rex::cvar::SetFlagAsProgramDefault("gpu_allow_invalid_fetch_constants", "true");
   // Runs after the window opens and before the GPU starts: a 3D scene above 2048 EDRAM tiles needs
   // the 4096-tile EDRAM, which costs about 4 ms per frame at resolution_scale 2 when not needed.
   if (!rex::cvar::HasNonDefaultValue("edram_tile_count")) {

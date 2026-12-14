@@ -7,6 +7,7 @@
 // game's own carousels list every character, and A writes a new blank figure file. A portal figure's
 // page also deletes its file (moved to Backups/Deleted; the library lists it to restore), restores
 // one of its backups, and renames it in the game's own nickname keyboard (Skylander Info > Manage).
+// With no real portal, the portal prompt opens the element grid by itself (portal_open_figures).
 
 #include "game_ui/portal_picker.h"
 
@@ -19,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/memory/utils.h>
 #include <rex/system/kernel_state.h>
@@ -35,8 +37,14 @@
 #include "portal/utf8_path.h"
 #include "portal_rex/portal_rex.h"
 
+REXCVAR_DEFINE_BOOL(portal_open_figures, true, "Portal",
+                    "Open figures when no portal: when the game asks for a Skylander and no real portal is "
+                    "connected, the figure library opens by itself");
+
 namespace giantsrecomp::game_ui {
 namespace {
+
+constexpr uint32_t kVtMacroSpec = 0x820DFE40;  // a macro with its parameters ("Menu - Close Menu")
 
 constexpr uint32_t kFnListRemove = 0x822593D0;  // (list, index)
 constexpr uint32_t kVtScriptValue = 0x820DF500;
@@ -72,6 +80,12 @@ uint32_t g_image = 0;            // the Collections button's image, shown when n
 std::filesystem::path g_placed;  // the figure we placed last
 bool g_unpause = false;  // a figure was picked or removed; unpause once "Game Paused" is back on top
 bool g_unpause_set = false;
+// After a pick or START, our pages and the Collection's close one by one with the game's own Back (B
+// pressed at the menu's cancel check), down to "Game Paused", whose unpause then runs.
+bool g_close_all = false;
+uint32_t g_close_from = 0;  // the page that was on top when the last Back was sent
+auto g_close_t0 = std::chrono::steady_clock::time_point(), g_back_t = g_close_t0;
+uint32_t g_poked = 0, g_poked_cur = 0, g_poked_prev = 0;  // the controller our Back is written to, until restored
 std::string g_sig;               // the portal and figure files our pages were built from
 // Rename: the player whose Skylander Info screen we open once the pause menu is gone, then the step.
 int g_rename_player = -1;
@@ -79,6 +93,15 @@ enum class RenameStep { kOpenInfo, kAddKeyboard, kKeyboardShown } g_rename_step 
 uint32_t g_change_name = 0;      // "Manage - Change Name", run from the update set below for one tick
 uint32_t g_update_controls = 0;  // "System Update Controls", whose "update macros" run every tick
 auto g_rename_t0 = std::chrono::steady_clock::time_point();
+// The element grid opened by the portal prompt itself (portal_open_figures).
+enum class AutoOpen { kIdle, kQueued, kDone } g_auto = AutoOpen::kIdle;
+// While the prompt's grid is open, START opens no pause menu: one stacked on it took the next Collection load, and
+// the first grid stayed on screen without its art after the pick. 0 when we did not set it.
+uint32_t g_pause_off = 0;
+std::string g_auto_state;  // the portal state it opened in; the next state that asks for a figure opens it again
+auto g_auto_t0 = std::chrono::steady_clock::time_point();
+uint32_t g_auto_macro = 0;  // the queued "Pause Menu - Toy Collection Screen"
+
 
 // The game's Collection (misc/UI_Collection_Champions.bld) while our pause item has it open: the game
 // loads the archive and frees it when its element grid closes ("Sky2Collection Main - Shutdown").
@@ -142,17 +165,15 @@ uint32_t EntryWithMember(uint32_t set, const char* member) {
 }
 
 void SetEntry(uint32_t set, int index, uint32_t obj) { W32(U32(U32(set + 0x18) + 0x14) + 4 * index, obj); }
-void ClearSet(uint32_t set) { W32(U32(set + 0x18) + 8, 0); }
-
-void SetOnly(uint32_t set, uint32_t obj) {
-  SetEntry(set, 0, obj);
-  W32(U32(set + 0x18) + 8, 1);
+// Entries are released, not dropped: a set's destroy walks its whole array, and an entry left past the
+// count of a game set may point into the Collection archive after it is freed (the Hats hang, HATS1).
+void ClearSet(GuestCalls& g, uint32_t set) {
+  for (uint32_t i = SetCount(set); i > 0; --i) g.RemoveAt(set, i - 1);
 }
 
-// SetOnly writes into the set's array, which an empty set may not have (Giants toys have no action).
-void SetAction(GuestCalls& g, uint32_t set, uint32_t macro) {
-  if (!SetCount(set)) return g.Append(set, macro);
-  SetOnly(set, macro);
+void SetOnly(GuestCalls& g, uint32_t set, uint32_t obj) {
+  ClearSet(g, set);
+  g.Append(set, obj);
 }
 
 void InsertAt(GuestCalls& g, uint32_t set, uint32_t obj, int index) {
@@ -458,33 +479,42 @@ uint32_t PortalData() {
   return ref && Still(ref, kVtScriptReference, "portal control data") ? Target(ref) : 0;
 }
 
-// A joined player waits at the portal prompt ("Player 2: Please put a Skylander on the Portal of
-// Power."); the game gives the next figure on the portal to that player.
-bool Waiting() {
-  const uint32_t pause = Member(PortalData(), "portal pause state");
-  return pause ? U32(pause + 0x20) != 0 : OccupiedSlots().empty();
-}
-
 // A member that holds a structure, either inline or through a reference.
 uint32_t Sub(uint32_t s, const char* name) {
   const uint32_t m = Member(s, name);
   return U32(m) == kVtScriptStructure ? m : Target(m);
 }
 
+// The UID of the figure joined player `i` plays (0: none), or -1 when player `i` is not playing.
+int64_t JoinedUid(uint32_t i) {
+  // "player joined data" is an array; its elements are a set behind the array's +0x1C, like a reference's target.
+  const uint32_t players = Target(Member(PortalData(), "player joined data"));
+  if (!players || i >= SetCount(players)) return -1;
+  const uint32_t joined = SetAt(players, i);
+  const uint32_t playing = Member(joined, "playing");
+  if (!playing || !U32(playing + 0x20)) return -1;
+  const uint32_t rfid = Member(Sub(Sub(joined, "loaded data"), "tag"), "rfid");
+  return rfid ? U32(rfid + 0x20) : 0;
+}
+
+// A joined player waits at the portal prompt ("Player 2: Please put a Skylander on the Portal of
+// Power."); the game gives the next figure on the portal to that player.
+bool Waiting() {
+  const uint32_t pause = Member(PortalData(), "portal pause state");
+  if (!pause) return OccupiedSlots().empty();
+  // The pause flag also stays set for a few seconds while a swapped-in figure appears; only a player
+  // without a figure waits.
+  return U32(pause + 0x20) && (JoinedUid(0) == 0 || JoinedUid(1) == 0);
+}
+
 // The player (0 or 1) whose figure stands in `slot`, from the game's joined data: its tag's rfid is
 // the figure's UID. -1 when no joined player has it.
 int PlayerOf(int slot) {
   const auto data = skylanders::GetSoftwarePortal()->Figure(slot);
-  // "player joined data" is an array; its elements are a set behind the array's +0x1C, like a reference's target.
-  const uint32_t players = Target(Member(PortalData(), "player joined data"));
-  if (!data || !players) return -1;
+  if (!data) return -1;
   const uint32_t uid = skylanders::portal::RealPortalBridge::UidOf(*data);
-  for (uint32_t i = 0; i < 2 && i < SetCount(players); ++i) {
-    const uint32_t joined = SetAt(players, i);
-    const uint32_t rfid = Member(Sub(Sub(joined, "loaded data"), "tag"), "rfid");
-    const uint32_t playing = Member(joined, "playing");
-    if (playing && U32(playing + 0x20) && rfid && U32(rfid + 0x20) == uid) return int(i);
-  }
+  for (uint32_t i = 0; i < 2; ++i)
+    if (uid && JoinedUid(i) == uid) return int(i);
   return -1;
 }
 
@@ -595,7 +625,7 @@ uint32_t AddButton(GuestCalls& g, const Source& src, uint32_t page, uint32_t scr
   if (!col) return 0;
   SetStringText(title, Utf16Keep(text));
   g.SetRef(Member(item, "title"), title);
-  SetOnly(Member(col, "items"), item);
+  SetOnly(g, Member(col, "items"), item);
   g.Append(Member(scroll, "cols"), col);
   g.Append(Member(page, "menu options"), item);
   return item;
@@ -618,12 +648,12 @@ uint32_t NewPage(GuestCalls& g, const Source& src, uint32_t title, uint32_t* scr
   g.SetRef(Member(page, "title"), title);
   // The pause menu's own show, hide and back-out would hide the pause menu or unpause on Back.
   RemoveNamed(g, Member(page, "show macros"), "Pause Menu - Show");
-  ClearSet(Member(page, "hide macros"));
-  ClearSet(Member(page, "back-out macros"));
+  ClearSet(g, Member(page, "hide macros"));
+  ClearSet(g, Member(page, "back-out macros"));
   SetEntry(Member(page, "extra def data"), src.scroll_index, scroll);
   W32(Member(scroll, "init at col index") + 0x20, 0);
-  ClearSet(Member(page, "menu options"));
-  ClearSet(Member(scroll, "cols"));
+  ClearSet(g, Member(page, "menu options"));
+  ClearSet(g, Member(scroll, "cols"));
   *scroll_out = scroll;
   return page;
 }
@@ -636,10 +666,22 @@ bool AddFileButtons(GuestCalls& g, const Source& src, uint32_t page, uint32_t sc
   for (const FileEntry& f : files) {
     Choice c{0, Act::kPlace, slot, f.path, f.id, f.variant};
     if (!(c.item_def = AddButton(g, src, page, scroll, FigureName(art, c, f.display_name)))) return false;
-    SetOnly(Member(c.item_def, "button action macros"), src.close_menu);
+    SetOnly(g, Member(c.item_def, "button action macros"), src.close_menu);
     g_choices.push_back(c);
   }
   return true;
+}
+
+std::vector<FileEntry> ScanFiles() {
+  std::vector<FileEntry> files;
+  for (const auto& figure : skylanders::portal::ScanFigureCatalog(FiguresDir())) {
+    if (Hybrid() && UnderReal(figure.path)) continue;
+    const auto data = skylanders::portal::LoadFigureFile(figure.path);
+    const uint16_t id = data ? skylanders::portal::ReadFigureId(*data) : uint16_t(0xFFFF);
+    const uint16_t variant = data ? skylanders::portal::ReadFigureVariant(*data) : uint16_t(0);
+    files.push_back({figure.path, figure.display_name, id, variant, GameElement(id, variant)});
+  }
+  return files;
 }
 
 // Logs why the pages were not built, once per reason: AddPauseItem retries every frame.
@@ -663,15 +705,7 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
   if (src.open_index < 0) return NoPages("the Collections item opens no page");
   if (!g_title && !(g_title = NewTitle(g, TitleOf(item_src), u"Skylanders"))) return NoPages("could not clone the title");
 
-  std::vector<FileEntry> files;
-  for (const auto& figure : skylanders::portal::ScanFigureCatalog(FiguresDir())) {
-    if (Hybrid() && UnderReal(figure.path)) continue;
-    const auto data = skylanders::portal::LoadFigureFile(figure.path);
-    const uint16_t id = data ? skylanders::portal::ReadFigureId(*data) : uint16_t(0xFFFF);
-    const uint16_t variant = data ? skylanders::portal::ReadFigureVariant(*data) : uint16_t(0);
-    files.push_back({figure.path, figure.display_name, id, variant, GameElement(id, variant)});
-  }
-  g_files = files;
+  g_files = ScanFiles();
   g_close_menu = src.close_menu;
   g_choices.clear();
   g_pages.clear();
@@ -706,7 +740,7 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
     if (real) label += u" (Real)";
     if (!(c.item_def = AddButton(g, src, library, scroll, label))) return NoPages("could not clone a portal button");
     if (real) {
-      ClearSet(Member(c.item_def, "button action macros"));  // a real toy is lifted off the real portal
+      ClearSet(g, Member(c.item_def, "button action macros"));  // a real toy is lifted off the real portal
     } else {
       uint32_t& title = g_slot_titles[slot];
       if (!title && !(title = NewTitle(g, TitleOf(item_src), u""))) return NoPages("could not clone a slot title");
@@ -717,7 +751,7 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
     g_choices.push_back(c);
   }
   g_portal_buttons = g_choices.size();
-  if (!AddFileButtons(g, src, library, scroll, art, files, -1)) return NoPages("could not clone a file button");
+  if (!AddFileButtons(g, src, library, scroll, art, g_files, -1)) return NoPages("could not clone a file button");
   for (const auto& path : Trashed()) {
     const auto data = skylanders::portal::LoadFigureFile(path);
     if (!data) continue;
@@ -725,7 +759,7 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
     if (!(c.item_def = AddButton(g, src, library, scroll, u"Restore " + FigureName(art, c, skylanders::Utf8Path(path.stem()))))) {
       return NoPages("could not clone a restore button");
     }
-    SetOnly(Member(c.item_def, "button action macros"), src.close_menu);
+    SetOnly(g, Member(c.item_def, "button action macros"), src.close_menu);
     g_choices.push_back(c);
   }
   // An empty library (no files, nothing on the portal) still gets the pause items: Create makes the first file.
@@ -741,13 +775,13 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
     if (!(remove.item_def = AddButton(g, src, page, scroll, u"Remove"))) return NoPages("could not clone a slot page");
     if (remove_image) g.SetRef(Member(remove.item_def, "image"), remove_image);
     remove.image = remove_image;
-    SetOnly(Member(remove.item_def, "button action macros"), src.close_menu);
+    SetOnly(g, Member(remove.item_def, "button action macros"), src.close_menu);
     g_choices.push_back(remove);
     // The game's Skylander Info screen belongs to a player, so only a figure in play can be renamed.
     if (PlayerOf(s.slot) >= 0) {
       Choice rename{0, Act::kRename, s.slot, {}, 0xFFFF, 0};
       if (!(rename.item_def = AddButton(g, src, page, scroll, u"Rename"))) return NoPages("could not clone a slot page");
-      SetOnly(Member(rename.item_def, "button action macros"), src.close_menu);
+      SetOnly(g, Member(rename.item_def, "button action macros"), src.close_menu);
       g_choices.push_back(rename);
     }
     const auto source = skylanders::GetSoftwarePortal()->Source(s.slot);
@@ -768,8 +802,8 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
       Choice yes{0, Act::kDelete, s.slot, *source, 0xFFFF, 0}, no{0, Act::kNone, s.slot, {}, 0xFFFF, 0};
       if (!(yes.item_def = AddButton(g, src, ask, scroll2, u"Yes"))) return NoPages("could not clone a slot page");
       if (!(no.item_def = AddButton(g, src, ask, scroll2, u"No"))) return NoPages("could not clone a slot page");
-      SetOnly(Member(yes.item_def, "button action macros"), src.close_menu);
-      SetOnly(Member(no.item_def, "button action macros"), src.close_menu);
+      SetOnly(g, Member(yes.item_def, "button action macros"), src.close_menu);
+      SetOnly(g, Member(no.item_def, "button action macros"), src.close_menu);
       g_choices.push_back(yes);
       g_choices.push_back(no);
       g.SetRef(Member(ask, "default menu option"), no.item_def);  // as the game's own Yes/No prompts
@@ -791,14 +825,14 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
           if (when.size() == 19) when[13] = when[16] = ':';
           Choice c{0, Act::kRestore, s.slot, backup, 0xFFFF, 0};
           if (!(c.item_def = AddButton(g, src, list, scroll2, Utf16(when)))) return NoPages("could not clone a slot page");
-          SetOnly(Member(c.item_def, "button action macros"), src.close_menu);
+          SetOnly(g, Member(c.item_def, "button action macros"), src.close_menu);
           if (backup == backups.front()) g.SetRef(Member(list, "default menu option"), c.item_def);
           g_choices.push_back(c);
         }
         more.push_back(list);
       }
     }
-    if (!AddFileButtons(g, src, page, scroll, art, files, s.slot)) return NoPages("could not clone a slot page");
+    if (!AddFileButtons(g, src, page, scroll, art, g_files, s.slot)) return NoPages("could not clone a slot page");
     g.SetRef(Member(page, "default menu option"), remove.item_def);
     g_pages.push_back(page);
   }
@@ -806,7 +840,7 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
   for (uint32_t page : g_pages) g.Append(defs, page);
   SetPortraits(g, art);
   REXLOG_INFO("portal picker: library {:08X} with {} on the portal and {} files, {} slot pages", library,
-              g_portal_buttons, files.size(), slot_pages.size());
+              g_portal_buttons, g_files.size(), slot_pages.size());
   return true;
 }
 
@@ -901,20 +935,20 @@ void AddPauseItem(GuestCalls& g, uint32_t defs, uint32_t root) {
   g.SetRef(Member(item, "title"), choose ? g_item_choose : g_item_library);
   g.SetRef(Member(open, "open menu"), g_title);
   SetEntry(Member(item, "extra def data"), open_index, open);
-  SetOnly(Member(col, "items"), item);
+  SetOnly(g, Member(col, "items"), item);
   g_open_macro = SetAt(Member(source, "button action macros"), 0);
   g_open_src = SetAt(extra, open_index);
   // A global macro; the Collections page is not defined on every pause open.
   if (const uint32_t toy = ToyScreen(defs)) g_toy_screen = toy;
-  if (g_toy_screen) SetOnly(Member(item, "button action macros"), g_toy_screen);
+  if (g_toy_screen) SetOnly(g, Member(item, "button action macros"), g_toy_screen);
   g_pause_item = item;
   // The create item runs the same load; the accept hook tells the two apart.
   g_create_item = g_toy_screen && g_item_create ? g.Clone(source) : 0;
   const uint32_t create_col = g_create_item ? g.Clone(col_src) : 0;
   if (create_col) {
     g.SetRef(Member(g_create_item, "title"), g_item_create);
-    SetOnly(Member(g_create_item, "button action macros"), g_toy_screen);
-    SetOnly(Member(create_col, "items"), g_create_item);
+    SetOnly(g, Member(g_create_item, "button action macros"), g_toy_screen);
+    SetOnly(g, Member(create_col, "items"), g_create_item);
   }
   // At the prompt the item is what the player came for: first, focused and in view (focus does not scroll).
   const int at = choose ? 0 : int(SetCount(options));
@@ -955,7 +989,7 @@ void HintAtPrompt() {
       return;
     }
     plain = Text(text);
-    hint = plain + u" Press START to choose a Skylander.";
+    hint = plain + u" Press START, then pick Choose a Skylander.";
   }
   if (text == 1) return;
   const uint32_t versus = g_art.versus && Still(g_art.versus, g_art.versus_vt, "Versus_Mode") ? U32(g_art.versus + 0x20) : 0;
@@ -1041,14 +1075,14 @@ void CreateCarousel(GuestCalls& g, uint32_t page) {
     const auto* sky = id >= 0 ? BaseFigure(uint16_t(id)) : nullptr;
     const uint32_t slot = EntryWithMember(Member(item, "extra def data"), "toy is collected");
     if (const uint32_t movie = Member(slot, "movie ref")) g.SetRef(movie, 0);
-    ClearSet(Member(item, "adds prompts"));
+    ClearSet(g, Member(item, "adds prompts"));
     if (!sky) {
-      ClearSet(Member(item, "button action macros"));
+      ClearSet(g, Member(item, "button action macros"));
       g_coll_choices.push_back({item, Act::kNone, -1, {}, 0xFFFF, 0});
       continue;
     }
     if (const uint32_t owned = Member(slot, "toy is collected")) W32(owned + 0x20, 1);
-    SetAction(g, Member(item, "button action macros"), g_close_menu);
+    SetOnly(g, Member(item, "button action macros"), g_close_menu);
     g_coll_choices.push_back({item, Act::kCreate, -1, {}, sky->id, sky->variant});
     ++made;
   }
@@ -1127,7 +1161,7 @@ void RewriteGrid(GuestCalls& g, uint32_t grid) {
       if (card && desc) g.SetRef(Member(desc, "image sprite"), card);
       SetMinionCount(item, counts[n]);
       if (!counts[n]) {
-        ClearSet(Member(item, "button action macros"));
+        ClearSet(g, Member(item, "button action macros"));
         continue;
       }
       if (g_create) continue;  // the game's element names
@@ -1140,7 +1174,7 @@ void RewriteGrid(GuestCalls& g, uint32_t grid) {
       int total = 0;
       for (int n : counts) total += n;
       SetMinionCount(item, total);
-      ClearSet(Member(item, "button action macros"));
+      ClearSet(g, Member(item, "button action macros"));
       if (!g_create_title) g_create_title = NewTitle(g, TitleOf(item), u"Create a Skylander");
       if (g_create_title) g.SetRef(Member(item, "title"), g_create_title);
     } else if (key == "Sky2CollectionMenu_ItemTotal") {
@@ -1148,14 +1182,17 @@ void RewriteGrid(GuestCalls& g, uint32_t grid) {
       PortalCard(g, item);
       // Opening the portal page with nothing on the portal floods access violations (seen at the prompt).
       if (OccupiedSlots().empty()) {
-        ClearSet(Member(item, "button action macros"));
+        ClearSet(g, Member(item, "button action macros"));
         continue;
       }
       const uint32_t open = g_open_src && g_open_macro && Page() ? g.Clone(g_open_src) : 0;
-      if (!open) continue;
+      if (!open) {
+        ClearSet(g, Member(item, "button action macros"));  // opened from the prompt before any pause: no page yet
+        continue;
+      }
       g.SetRef(Member(open, "open menu"), g_title);
       g.Append(Member(item, "extra def data"), open);
-      SetOnly(Member(item, "button action macros"), g_open_macro);
+      SetOnly(g, Member(item, "button action macros"), g_open_macro);
     }
   }
   for (uint32_t i = 0; i < SetCount(options); ++i) {
@@ -1183,6 +1220,34 @@ uint32_t SubtypeString(uint16_t id, uint16_t variant) {
   else if (const size_t space = name.find(' '); space != name.npos) key = std::string(name.substr(0, space));
   const auto it = key.empty() ? g_art.strings.end() : g_art.strings.find("ToyType_" + key);
   return it != g_art.strings.end() && Still(it->second, kVtStringInfo, it->first) ? it->second : 0;
+}
+
+// The game's carousel entries we replace. Released during the page's show they crash the game (a call to
+// address 0); kept, they outlive the Collection archive they point into (the Hats hang). So they move
+// past the set's count and are released once the page is up, while the archive is still loaded.
+struct Hidden { uint32_t set, total, shown; };
+std::vector<Hidden> g_hidden;
+
+// Moves the first `n` entries behind the others and hides them past the count.
+void HideFirst(uint32_t set, uint32_t n) {
+  const uint32_t total = SetCount(set);
+  if (!n || n > total) return;
+  std::vector<uint32_t> v;
+  for (uint32_t i = 0; i < total; ++i) v.push_back(SetAt(set, i));
+  std::rotate(v.begin(), v.begin() + n, v.end());
+  for (uint32_t i = 0; i < total; ++i) SetEntry(set, int(i), v[i]);
+  W32(U32(set + 0x18) + 8, total - n);
+  g_hidden.push_back({set, total, total - n});
+}
+
+void ReleaseHidden(GuestCalls& g) {
+  for (const Hidden& h : g_hidden) {
+    if (SetCount(h.set) != h.shown) continue;  // changed by the game since; leave it
+    W32(U32(h.set + 0x18) + 8, h.total);
+    for (uint32_t i = h.total; i > h.shown; --i) g.RemoveAt(h.set, i - 1);
+    REXLOG_INFO("portal picker: released {} replaced carousel entries of {:08X}", h.total - h.shown, h.set);
+  }
+  g_hidden.clear();
 }
 
 // The carousel of one element: one portrait per figure file of that element, cloned from the game's
@@ -1221,21 +1286,23 @@ void RewriteCarousel(GuestCalls& g, uint32_t page) {
     for (const char* flag : {"has soul gem", "is 2011 toy"}) {
       if (const uint32_t v = Member(slot, flag)) W32(v + 0x20, 0);
     }
-    ClearSet(Member(item, "adds prompts"));
-    SetAction(g, Member(item, "button action macros"), g_close_menu);
+    ClearSet(g, Member(item, "adds prompts"));
+    SetOnly(g, Member(item, "button action macros"), g_close_menu);
     g_coll_choices.push_back({item, Act::kPlace, -1, f.path, f.id, f.variant});
     items.push_back(item);
   }
   if (items.empty()) return;
-  ClearSet(options);
-  ClearSet(Member(scroll, "cols"));
+  const uint32_t cols = Member(scroll, "cols");
+  const uint32_t old_items = SetCount(options), old_cols = SetCount(cols);
   for (uint32_t item : items) {
     const uint32_t col = g.Clone(col_src);
     if (!col) continue;
-    SetOnly(Member(col, "items"), item);
-    g.Append(Member(scroll, "cols"), col);
+    SetOnly(g, Member(col, "items"), item);
+    g.Append(cols, col);
     g.Append(options, item);
   }
+  HideFirst(options, old_items);
+  HideFirst(cols, old_cols);
   g.SetRef(Member(page, "default menu option"), items.front());
   REXLOG_INFO("portal picker: carousel {:08X} element {} rewritten with {} figures", page, g_open_element, items.size());
 }
@@ -1252,6 +1319,8 @@ void UpdateCollection(GuestCalls& g, uint32_t defs) {
 // The game frees the archive after this; nothing of ours points into it.
 void EndCollection() {
   if (g_library) REXLOG_INFO("portal picker: Collection closed");
+  if (g_pause_off && Still(g_pause_off, kVtScriptValue, "pause disabled")) W32(g_pause_off + 0x20, 0);
+  g_pause_off = 0;
   g_library = false;
   g_create = false;
   g_lent.clear();
@@ -1259,6 +1328,66 @@ void EndCollection() {
   g_grid_elem.clear();
   g_coll_choices.clear();
   g_open_element = -1;
+}
+
+// The menu controller ("physical controller N"): buttons held now at +0x14C, last frame at +0x148.
+constexpr uint32_t kPadNow = 0x14C, kPadLast = 0x148, kPadB = 0x20080, kPadStart = 0x1000;
+
+// A page the close walks back through: ours (the library and its pages) and the Collection's grid and carousels.
+bool Closable(uint32_t def) {
+  const std::string title = Name(TitleOf(def));
+  return def && (std::find(g_pages.begin(), g_pages.end(), def) != g_pages.end() ||
+                 title == "Sky2CollectionMenu_Title" || title == "Sky2CollectionMenu_TitleAll");
+}
+
+void StartCloseAll(uint32_t from) {
+  g_close_all = true;
+  g_close_from = from;
+  g_close_t0 = g_back_t = std::chrono::steady_clock::now();
+}
+
+void CloseAll(uint32_t root, const std::string& macro) {
+  if (g_poked) {
+    W32(g_poked + kPadNow, g_poked_cur);
+    W32(g_poked + kPadLast, g_poked_prev);
+    g_poked = 0;
+  }
+  const uint32_t top = Path(root, {"current menu", "menu def"});
+  const uint32_t pad = Path(root, {"input scratch", "controller"});
+  if (!g_close_all) {
+    // START on these pages does nothing in the game; here it returns to play like START on the pause menu.
+    if (Closable(top) && pad && (U32(pad + kPadNow) & ~U32(pad + kPadLast) & kPadStart)) {
+      StartCloseAll(0);
+      g_unpause = true;
+      REXLOG_INFO("portal picker: START on a library page, closing the menus");
+    }
+    return;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  // Back on "Game Paused" resumes play, as the player's own Back does.
+  const bool closable = Closable(top) || Name(TitleOf(top)) == "Game Paused";
+  // Between two pages no page is current for a few frames.
+  if (!top && Name(TitleOf(g_close_from)) != "Game Paused" && now - g_back_t < std::chrono::seconds(2)) return;
+  if (!closable || now - g_close_t0 > std::chrono::seconds(10)) {
+    if (closable) REXLOG_WARN("portal picker: the menus did not close");
+    REXLOG_INFO("portal picker: close-all ends on '{}'", Name(TitleOf(top)));
+    g_close_all = false;
+    return;
+  }
+  // One Back per page: wait until the page under the last one is up and done animating.
+  const bool settled = !SetCount(Member(root, "current page animations")) &&
+                       !SetCount(Member(root, "current blocking menu item animations"));
+  if (macro != "Input Method - Activate Button - Cancel Button" || !pad || !settled ||
+      (top == g_close_from && now - g_back_t < std::chrono::seconds(1))) {
+    return;
+  }
+  g_poked = pad;
+  g_poked_cur = U32(pad + kPadNow);
+  g_poked_prev = U32(pad + kPadLast);
+  W32(pad + kPadNow, g_poked_cur | kPadB);
+  W32(pad + kPadLast, g_poked_prev & ~kPadB);
+  g_close_from = top;
+  g_back_t = now;
 }
 
 void Unpause(uint32_t root) {
@@ -1351,6 +1480,116 @@ void Rename(GuestCalls& g, uint32_t root, const std::string& macro) {
   g_rename_player = -1;
 }
 
+// ---- The element grid opened by the portal prompt itself (portal_open_figures).
+
+bool PromptPage(uint32_t root) {
+  const std::string title = Name(Path(root, {"current menu", "menu def", "title"}));
+  return title == "PortalPrompt_AtoJoin" || title == "< Join Game";
+}
+
+// The portal state machine's state ("Portal Control - Portal - 0 - Idle P1 Only"), empty when there is none.
+std::string PortalState() {
+  const uint32_t manager = Target(Member(PortalData(), "portal manager"));
+  uint32_t state = Target(Member(manager, "current state"));
+  if (!state) state = Target(Member(manager, "current state name"));
+  std::string name = Name(state);
+  if (name.empty() && state) {
+    for (char16_t c : Text(state)) name += c < 0x80 ? char(c) : '?';
+  }
+  return name;
+}
+
+// The game waits for a figure for a player. Not "Portal - 0 - Idle", where a battle level offers a figure already on
+// the portal ("Press A to use this Skylander, or choose another").
+bool WantsFigure(const std::string& state) {
+  if (state.empty()) return OccupiedSlots().empty();
+  // Not "Idle P2 Only": a battle's player 2 carousel loops on guest access violations (read of 0x8).
+  return state.ends_with("Idle P1 Only");
+}
+
+// The prompt runs the game's own Collections > Skylanders load, as our pause item does: "Pause Menu - Toy
+// Collection Screen" from "System Update Controls" "update macros" (Rename's way), taken out once it ran. Once per
+// prompt: backing out of the grid shows the prompt, and the next prompt opens it again. Also in battle levels,
+// whose figure screen opens no pause menu.
+void AutoOpenAtPrompt(GuestCalls& g, uint32_t root, const std::string& macro) {
+  const auto now = std::chrono::steady_clock::now();
+  const uint32_t update = Member(g_update_controls, "update macros");
+  if (g_auto == AutoOpen::kQueued) {
+    const bool ran = macro == "Pause Menu - Toy Collection Screen";
+    if (!ran && now - g_auto_t0 < std::chrono::seconds(3)) return;
+    if (const int index = IndexOf(update, g_auto_macro); index >= 0) g.RemoveAt(update, uint32_t(index));
+    if (ran) {
+      g_library = true;
+      g_create = false;
+      g_load_t0 = g_auto_t0;
+      g_pause_off = FindNamed(kVtScriptValue, "pause disabled");
+      if (g_pause_off && !U32(g_pause_off + 0x20)) W32(g_pause_off + 0x20, 1);
+      else g_pause_off = 0;
+      REXLOG_INFO("portal picker: the prompt opened the Collection (pause disabled {:08X})", g_pause_off);
+    } else {
+      REXLOG_WARN("portal picker: the prompt's Collection load did not run");
+    }
+    g_auto = AutoOpen::kDone;
+    return;
+  }
+  if (!REXCVAR_GET(portal_open_figures)) {
+    g_auto = AutoOpen::kIdle;
+    return;
+  }
+  // The picker's one heap scan can run before a battle level sets "portal control data"; without it every prompt
+  // looks like an empty portal. Looked for again while a prompt shows, at most every 2 s.
+  if (!PortalData() && PromptPage(root)) {
+    static auto next = std::chrono::steady_clock::time_point();
+    if (now >= next) {
+      next = now + std::chrono::seconds(2);
+      uint32_t found = 0;
+      ScanHeap([&](uint32_t a, uint32_t vt) {
+        return vt == kVtScriptReference && Name(a) == "portal control data" && Target(a) && (found = a);
+      });
+      g_art.portal = found;
+      REXLOG_INFO("portal picker: portal control data {:08X}", found);
+    }
+  }
+  // A battle level's P2 prompt follows P1's pick without the prompt ending in between.
+  const std::string state = PortalState();
+  if (!Waiting() || (g_auto == AutoOpen::kDone && !g_library && state != g_auto_state)) {
+    g_auto = AutoOpen::kIdle;
+    g_auto_state.clear();
+    g_auto_t0 = {};
+    return;
+  }
+  const bool real = Hybrid() && skylanders::RealPortalConnected();
+  if (g_auto != AutoOpen::kIdle || real || g_library || g_rename_player >= 0) return;
+  const bool settled = PromptPage(root) && !SetCount(Member(root, "current page animations")) &&
+                       SetCount(Member(root, "current menus")) <= 1 && WantsFigure(state);
+  if (!settled) {
+    g_auto_t0 = {};
+    return;
+  }
+  if (g_auto_t0 == std::chrono::steady_clock::time_point()) g_auto_t0 = now;
+  if (now - g_auto_t0 < std::chrono::milliseconds(700)) return;
+  if (!Still(g_update_controls, kVtScriptStructure, "System Update Controls")) {
+    g_update_controls = FindNamed(kVtScriptStructure, "System Update Controls");
+  }
+  if (!Still(g_auto_macro, kVtMacroSpec, "Pause Menu - Toy Collection Screen")) {
+    g_auto_macro = FindNamed(kVtMacroSpec, "Pause Menu - Toy Collection Screen");
+  }
+  if (!Still(g_close_menu, kVtMacroSpec, "Menu - Close Menu")) g_close_menu = FindNamed(kVtMacroSpec, "Menu - Close Menu");
+  const uint32_t set = Member(g_update_controls, "update macros");
+  if (!set || !g_auto_macro || !g_close_menu) {
+    REXLOG_WARN("portal picker: prompt: update {:08X} load {:08X} close {:08X} not found", set, g_auto_macro, g_close_menu);
+    g_auto = AutoOpen::kDone;
+    return;
+  }
+  // The carousels list these; without a pause menu opened yet BuildPages has not read them.
+  g_files = ScanFiles();
+  g.Append(set, g_auto_macro);
+  g_auto = AutoOpen::kQueued;
+  g_auto_state = state;
+  g_auto_t0 = now;
+  REXLOG_INFO("portal picker: the prompt opens the Collection ({} figure files, '{}')", g_files.size(), state);
+}
+
 // Puts a figure file in `slot` (-1: the slot a pick fills).
 void Place(const std::filesystem::path& file, int slot) {
   if (slot < 0) slot = TargetSlot();
@@ -1364,12 +1603,19 @@ void Place(const std::filesystem::path& file, int slot) {
     REXLOG_WARN("portal picker: {} is already on the portal in slot {}", file.string(), at);
     return;
   }
+  // Taking the same figure off and on in one tick sends its player back to the portal prompt.
+  if (at == slot) {
+    REXLOG_INFO("portal picker: {} is already in slot {}", file.string(), slot);
+    StartCloseAll(0);
+    return;
+  }
   skylanders::RemoveFigureFromSlot(slot);
   std::string error;
   if (skylanders::PlaceFigureFromFile(slot, file, &error)) {
     REXLOG_INFO("portal picker: placed {} in slot {}", file.string(), slot);
     g_placed = file;
     Changed();
+    StartCloseAll(0);
   } else {
     REXLOG_WARN("portal picker: could not place {}: {}", file.string(), error);
   }
@@ -1433,12 +1679,13 @@ void Accept(const Choice& c) {
 }  // namespace
 
 void PortalPickerOnMacro(PPCContext& ctx, uint8_t* base, uint32_t root, uint32_t macro, bool accept) {
-  if (accept && Page()) {
+  if (accept) {
     const uint32_t item = Path(root, {"item info scratch", "item def"});
     for (const auto* list : {&g_choices, &g_coll_choices}) {
       for (const Choice& c : *list) {
         if (c.item_def == item) {
           Accept(c);
+          if (g_close_all) g_close_from = Path(root, {"current menu", "menu def"});
           break;
         }
       }
@@ -1451,11 +1698,24 @@ void PortalPickerOnMacro(PPCContext& ctx, uint8_t* base, uint32_t root, uint32_t
     }
     if (auto it = g_grid_elem.find(item); it != g_grid_elem.end() && it->second >= 0) g_open_element = it->second;
   }
-  if (g_unpause) Unpause(root);
   const std::string name = Name(macro);
+  CloseAll(root, name);
+  if (g_unpause) Unpause(root);
   if (g_rename_player >= 0 && !g_unpause) {
     GuestCalls g(ctx, base);
     Rename(g, root, name);
+  }
+  if (g_auto == AutoOpen::kQueued || name == "Menu - Control Menus") {
+    if (Wanted()) {
+      GuestCalls g(ctx, base);
+      AutoOpenAtPrompt(g, root, name);
+    }
+  }
+  // Once the carousel is up and still, or at the latest when the Collection shuts down.
+  if (!g_hidden.empty() && (name == "Sky2Collection Main - Shutdown" ||
+                            (name == "Menu - Control Menus" && !SetCount(Member(root, "current page animations"))))) {
+    GuestCalls g(ctx, base);
+    ReleaseHidden(g);
   }
   if (name == "Sky2Collection Main - Shutdown") {
     if (!g_lent.empty()) {

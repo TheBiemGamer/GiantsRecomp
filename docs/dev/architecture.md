@@ -111,7 +111,7 @@ to the executable and overridable with `--flag` or `REX_*` environment variables
 lists every player setting. `portal_test_figure` is for development only: it puts an all-zero test
 figure on the portal, which the game reports as a problem toy.
 
-`gpu_allow_invalid_fetch_constants` is on by default: ReXGlue's Xenos GPU plugin skips a texture or
-draw call whenever a fetch constant's type is "invalid" unless this flag is set, and this game
-triggers that path heavily during normal gameplay, which otherwise shows as parts of the scene, or
-the whole screen, rendering blank.
+`gpu_allow_invalid_fetch_constants` is on by default: `GiantsrecompApp::OnFinalizePaths` sets it as a
+program default (the SDK's own default is off), so a settings file or `--flag` still overrides it.
+ReXGlue's Xenos GPU plugin skips a texture whenever its fetch constant's type is "invalid" unless
+this flag is set, and this game binds such textures on most draws (title screen, battle levels).
