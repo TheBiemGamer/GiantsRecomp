@@ -1132,8 +1132,8 @@ std::u16string SlotName(int slot) {
   return FigureName(Art(), c, skylanders::portal::FigureDisplayName(*data));
 }
 
-// The grid's centre card shows who is on the portal: player 1's figure (portrait and name), player 2's
-// name under it, or "Portal empty".
+// The grid's centre card names who is on the portal: player 1's figure, player 2's name under it, or
+// "Portal empty".
 void PortalCard(GuestCalls& g, uint32_t item) {
   int first = -1, second = -1;
   const std::vector<int> slots = OccupiedSlots();
@@ -1145,20 +1145,12 @@ void PortalCard(GuestCalls& g, uint32_t item) {
   std::u16string text = u"Portal empty";
   if (first >= 0) text = SlotName(first);
   if (second >= 0) text = first >= 0 ? text + u"\nP2: " + SlotName(second) : u"P2: " + SlotName(second);
-  if (first < 0) first = second;
   if (!g_portal_title) g_portal_title = NewTitle(g, TitleOf(item), u"");
   if (g_portal_title) {
     SetStringText(g_portal_title, Utf16Keep(text));
     g.SetRef(Member(item, "title"), g_portal_title);
   }
-  SetMinionCount(item, int(slots.size()));  // the card always draws its big number
-  if (first < 0) return;
-  const auto data = skylanders::GetSoftwarePortal()->Figure(first);
-  const uint32_t portrait = data ? CollPortrait({{}, {}, skylanders::portal::ReadFigureId(*data),
-                                                 skylanders::portal::ReadFigureVariant(*data), -1}) : 0;
-  if (const uint32_t sprite = EntryWithMember(Member(item, "extra def data"), "image sprite"); sprite && portrait) {
-    g.SetRef(Member(sprite, "image sprite"), portrait);
-  }
+  SetMinionCount(item, int(slots.size()));  // the card always draws its big number, so no portrait under it
 }
 
 // The element grid: cards of elements with figure files light up and show the count, the others
