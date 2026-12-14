@@ -60,6 +60,19 @@ Upload every file in `out/release` (kit, AppImage, `release.json`, `SHA256SUMS`)
 
 `giantsrecomp-launcher --headless <command>` runs the same steps without a window; `--help` lists them.
 
+## Design mockups
+
+`launcher/examples/mockup.rs` draws each planned screen with sample data, in the colours and fonts of `launcher/src/look.rs`. It saves every screen in light and dark as a PPM file and exits:
+
+```sh
+cd launcher
+MOCKUP_SHOTS=../out/mock cargo run --release --example mockup
+```
+
+`MOCKUP_SCREEN=<name>` saves one screen, such as `05-build`. `MOCKUP_ART=<jpg>` puts a picture in the Home hero card. The window needs a display; on a machine without one, run it inside `kwin_wayland --virtual --width 1600 --height 1000 --exit-with-session <program>`.
+
+The fonts in `launcher/assets/fonts` are Lilita One and Nunito (SIL Open Font License) and a subset of Lucide icons (ISC). Their licence files are next to them.
+
 ## Windows
 
 The launcher code has Windows paths (folders, Start menu entry, `HKCU` uninstall entry, replacing the running `.exe`), but none of it has run. A Windows release still needs:

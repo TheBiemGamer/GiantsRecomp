@@ -1,0 +1,243 @@
+//! Colours, fonts and widget styles of the launcher.
+#![allow(dead_code)]
+
+use iced::widget::{button, container, text};
+use iced::{Background, Border, Color, Font, Shadow, Vector, font, gradient};
+
+pub const DISPLAY: Font = Font::with_name("Lilita One");
+pub const BODY: Font = Font::with_name("Nunito");
+pub const BOLD: Font = Font { weight: font::Weight::Bold, ..BODY };
+pub const XBOLD: Font = Font { weight: font::Weight::ExtraBold, ..BODY };
+pub const ICONS: Font = Font::with_name("lucide");
+
+pub const FONTS: [&[u8]; 5] = [
+    include_bytes!("../assets/fonts/LilitaOne-Regular.ttf"),
+    include_bytes!("../assets/fonts/Nunito-Regular.ttf"),
+    include_bytes!("../assets/fonts/Nunito-Bold.ttf"),
+    include_bytes!("../assets/fonts/Nunito-ExtraBold.ttf"),
+    include_bytes!("../assets/fonts/LucideSubset.ttf"),
+];
+
+/// Lucide code points; LucideSubset.ttf holds only these.
+pub mod ic {
+    pub const CHECK: char = '\u{e070}';
+    pub const X: char = '\u{e1b2}';
+    pub const PLAY: char = '\u{e140}';
+    pub const SETTINGS: char = '\u{e158}';
+    pub const MUSIC: char = '\u{e126}';
+    pub const VOLUME: char = '\u{e1ab}';
+    pub const MUTE: char = '\u{e1ac}';
+    pub const DISC: char = '\u{e499}';
+    pub const CPU: char = '\u{e0ad}';
+    pub const DRIVE: char = '\u{e0f0}';
+    pub const DOWNLOAD: char = '\u{e0b6}';
+    pub const HAMMER: char = '\u{e0ef}';
+    pub const FOLDER_OPEN: char = '\u{e247}';
+    pub const FILE: char = '\u{e0c4}';
+    pub const REFRESH: char = '\u{e149}';
+    pub const CHEVRON: char = '\u{e073}';
+    pub const ALERT: char = '\u{e07b}';
+    pub const WARN: char = '\u{e193}';
+    pub const USERS: char = '\u{e1a4}';
+    pub const USER: char = '\u{e19f}';
+    pub const SPARKLES: char = '\u{e417}';
+    pub const ARROW: char = '\u{e04d}';
+    pub const BACK: char = '\u{e04c}';
+    pub const MONITOR: char = '\u{e121}';
+    pub const MEMORY: char = '\u{e44a}';
+    pub const PACKAGE: char = '\u{e12d}';
+    pub const CIRCLE: char = '\u{e07a}';
+    pub const INFO: char = '\u{e0fe}';
+    pub const HOME: char = '\u{e0f8}';
+    pub const LINK: char = '\u{e0bd}';
+    pub const TERMINAL: char = '\u{e185}';
+    pub const CLOCK: char = '\u{e08b}';
+    pub const SHIELD: char = '\u{e1ff}';
+    pub const WRENCH: char = '\u{e1b1}';
+    pub const GAMEPAD: char = '\u{e0e2}';
+    pub const GAUGE: char = '\u{e1bf}';
+    pub const TRASH: char = '\u{e18e}';
+    pub const SUN: char = '\u{e17c}';
+    pub const MOON: char = '\u{e122}';
+    pub const FOLDER: char = '\u{e0dc}';
+    pub const COPY: char = '\u{e0a2}';
+    pub const CLOUD_DOWN: char = '\u{e08d}';
+}
+
+/// One theme's colours. Every text colour meets 4.5:1 on the surface it is drawn on.
+#[derive(Clone, Copy, Debug)]
+pub struct Pal {
+    pub dark: bool,
+    pub sky_top: Color,
+    pub sky_bottom: Color,
+    /// Text drawn straight on the sky.
+    pub on_sky: Color,
+    pub on_sky_muted: Color,
+    pub panel: Color,
+    pub panel_edge: Color,
+    pub panel_shadow: Color,
+    pub inset: Color,
+    pub text: Color,
+    pub muted: Color,
+    pub gold: Color,
+    pub gold_hover: Color,
+    pub gold_edge: Color,
+    pub on_gold: Color,
+    pub link: Color,
+    pub ok: Color,
+    pub on_ok: Color,
+    pub warn: Color,
+    pub bad: Color,
+    pub track: Color,
+    pub second: Color,
+    pub second_hover: Color,
+}
+
+const fn hex(v: u32) -> Color {
+    Color::from_rgb8((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+pub const LIGHT: Pal = Pal {
+    dark: false,
+    sky_top: hex(0x7EC8F7),
+    sky_bottom: hex(0xE4F4FF),
+    on_sky: hex(0x0E2742),
+    on_sky_muted: hex(0x2F4B68),
+    panel: hex(0xFFF8E8),
+    panel_edge: hex(0xE2C78C),
+    panel_shadow: hex(0xC9A866),
+    inset: hex(0xF4E9CF),
+    text: hex(0x2B1B0B),
+    muted: hex(0x67533A),
+    gold: hex(0xFFC23D),
+    gold_hover: hex(0xFFD066),
+    gold_edge: hex(0xC07E12),
+    on_gold: hex(0x3A2200),
+    link: hex(0x1460A8),
+    ok: hex(0x2E7D32),
+    on_ok: hex(0xFFFFFF),
+    warn: hex(0x8A5400),
+    bad: hex(0xB3261E),
+    track: hex(0xE8DAB8),
+    second: hex(0xFFFFFF),
+    second_hover: hex(0xFFF1CF),
+};
+
+pub const DARK: Pal = Pal {
+    dark: true,
+    sky_top: hex(0x0A1530),
+    sky_bottom: hex(0x352C5C),
+    on_sky: hex(0xF4EBDD),
+    on_sky_muted: hex(0xB8C4DA),
+    panel: hex(0x1D2236),
+    panel_edge: hex(0x3C4262),
+    panel_shadow: hex(0x070B16),
+    inset: hex(0x131A2B),
+    text: hex(0xF4EBDD),
+    muted: hex(0xAEB8CC),
+    gold: hex(0xFFC23D),
+    gold_hover: hex(0xFFD066),
+    gold_edge: hex(0xA86A0A),
+    on_gold: hex(0x3A2200),
+    link: hex(0x7CCBFF),
+    ok: hex(0x7BD88F),
+    on_ok: hex(0x0B2A12),
+    warn: hex(0xFFC23D),
+    bad: hex(0xFF8A7A),
+    track: hex(0x2A3550),
+    second: hex(0x2A3550),
+    second_hover: hex(0x34426A),
+};
+
+pub fn sky(p: Pal) -> container::Style {
+    let g = gradient::Linear::new(std::f32::consts::PI).add_stop(0.0, p.sky_top).add_stop(1.0, p.sky_bottom);
+    container::Style { background: Some(Background::Gradient(g.into())), text_color: Some(p.on_sky), ..Default::default() }
+}
+
+/// A chunky panel: thick rim and a hard drop edge, like a game menu card.
+pub fn panel(p: Pal) -> container::Style {
+    container::Style {
+        background: Some(p.panel.into()),
+        text_color: Some(p.text),
+        border: Border { radius: 22.0.into(), width: 2.0, color: p.panel_edge },
+        shadow: Shadow { color: p.panel_shadow, offset: Vector::new(0.0, 6.0), blur_radius: 0.0 },
+        ..Default::default()
+    }
+}
+
+/// A panel with a coloured rim, for the selected or failed item.
+pub fn panel_rim(p: Pal, rim: Color) -> container::Style {
+    container::Style { border: Border { radius: 22.0.into(), width: 3.0, color: rim }, ..panel(p) }
+}
+
+/// The gold title band at the top of a panel.
+pub fn band(p: Pal) -> container::Style {
+    container::Style {
+        background: Some(p.gold.into()),
+        text_color: Some(p.on_gold),
+        border: Border { radius: iced::border::Radius::default().top(20.0), width: 0.0, color: Color::TRANSPARENT },
+        ..Default::default()
+    }
+}
+
+pub fn inset(p: Pal) -> container::Style {
+    container::Style {
+        background: Some(p.inset.into()),
+        text_color: Some(p.text),
+        border: Border { radius: 14.0.into(), width: 0.0, color: Color::TRANSPARENT },
+        ..Default::default()
+    }
+}
+
+pub fn fill(c: Color, radius: f32) -> container::Style {
+    container::Style { background: Some(c.into()), border: Border { radius: radius.into(), ..Border::default() }, ..Default::default() }
+}
+
+pub fn ring(c: Color, radius: f32) -> container::Style {
+    container::Style { border: Border { radius: radius.into(), width: 2.0, color: c }, ..Default::default() }
+}
+
+pub fn gold(p: Pal) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    move |_, s| {
+        let bg = match s {
+            button::Status::Hovered => p.gold_hover,
+            button::Status::Disabled => p.track,
+            _ => p.gold,
+        };
+        let lift = if matches!(s, button::Status::Pressed) { 2.0 } else { 5.0 };
+        button::Style {
+            background: Some(bg.into()),
+            text_color: if matches!(s, button::Status::Disabled) { p.muted } else { p.on_gold },
+            border: Border { radius: 16.0.into(), width: 2.0, color: if matches!(s, button::Status::Disabled) { p.panel_edge } else { p.gold_edge } },
+            shadow: if matches!(s, button::Status::Disabled) {
+                Shadow::default()
+            } else {
+                Shadow { color: p.gold_edge, offset: Vector::new(0.0, lift), blur_radius: 0.0 }
+            },
+            snap: true,
+        }
+    }
+}
+
+pub fn second(p: Pal) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    move |_, s| button::Style {
+        background: Some(if matches!(s, button::Status::Hovered) { p.second_hover } else { p.second }.into()),
+        text_color: if matches!(s, button::Status::Disabled) { p.muted } else { p.text },
+        border: Border { radius: 14.0.into(), width: 2.0, color: p.panel_edge },
+        shadow: Shadow { color: p.panel_edge, offset: Vector::new(0.0, 3.0), blur_radius: 0.0 },
+        snap: true,
+    }
+}
+
+pub fn quiet(p: Pal, color: Color) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    move |_, s| button::Style {
+        background: matches!(s, button::Status::Hovered).then(|| p.track.into()),
+        text_color: color,
+        border: Border { radius: 12.0.into(), ..Border::default() },
+        ..Default::default()
+    }
+}
+
+pub fn icon<'a>(c: char, size: impl Into<iced::Pixels>, color: Color) -> text::Text<'a> {
+    text(c.to_string()).font(ICONS).size(size).color(color).line_height(1.0)
+}
