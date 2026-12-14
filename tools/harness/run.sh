@@ -20,4 +20,4 @@ lock="tools/harness/gamelock.sh"
 exec $lock \
   systemd-run --user --scope -q -p MemoryMax=8G \
   env SDL_VIDEODRIVER=x11 LD_LIBRARY_PATH="$libs" \
-  gamescope --backend headless -W 1280 -H 720 -- "$bin" --audio_mute --physical_input=false --user_data_root "$userdata" "$@"
+  gamescope --backend headless -W 1280 -H 720 -- "$bin" --audio_mute --physical_input=false --portal_mode=software --user_data_root "$userdata" "$@"

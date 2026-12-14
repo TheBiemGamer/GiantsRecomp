@@ -1,0 +1,44 @@
+diff --git a/src/system/xfile.cpp b/src/system/xfile.cpp
+index 4179e8b..a43d400 100644
+--- a/src/system/xfile.cpp
++++ b/src/system/xfile.cpp
+@@ -20,6 +20,10 @@
+ #include <rex/thread/mutex.h>
+ 
+ #include <span>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <unistd.h>
+ 
+ namespace rex::system {
+ 
+@@ -105,8 +109,26 @@ X_STATUS XFile::QueryDirectory(X_FILE_DIRECTORY_INFORMATION* out_info, size_t le
+ X_STATUS XFile::Read(uint32_t buffer_guest_address, uint32_t buffer_length, uint64_t byte_offset,
+                      uint32_t* out_bytes_read, uint32_t apc_context, bool notify_completion) {
+   std::lock_guard<std::mutex> lock(file_lock_);
+-  return ReadInternal(buffer_guest_address, buffer_length, byte_offset, out_bytes_read, apc_context,
+-                      notify_completion);
++  static FILE* load5_log = [] {
++    const char* p = std::getenv("LOAD5_READLOG");
++    return p ? std::fopen(p, "w") : nullptr;
++  }();
++  if (!load5_log) {
++    return ReadInternal(buffer_guest_address, buffer_length, byte_offset, out_bytes_read,
++                        apc_context, notify_completion);
++  }
++  uint64_t pos = byte_offset == uint64_t(-1) ? position_ : byte_offset;
++  auto t0 = std::chrono::steady_clock::now();
++  X_STATUS r = ReadInternal(buffer_guest_address, buffer_length, byte_offset, out_bytes_read,
++                            apc_context, notify_completion);
++  auto t1 = std::chrono::steady_clock::now();
++  static std::mutex log_mutex;
++  std::lock_guard<std::mutex> log_lock(log_mutex);
++  std::fprintf(load5_log, "%lld %ld %s %llu %u %lld\n",
++               (long long)std::chrono::duration_cast<std::chrono::microseconds>(t0.time_since_epoch()).count(),
++               (long)gettid(), path().c_str(), (unsigned long long)pos, buffer_length,
++               (long long)std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count());
++  return r;
+ }
+ 
+ X_STATUS XFile::ReadInternal(uint32_t buffer_guest_address, uint32_t buffer_length,

@@ -135,7 +135,7 @@ def main():
             t += every
     presses.sort()
 
-    game = [BIN, "--audio_mute", "--physical_input=false", f"--game_data_root={data}", f"--user_data_root={user}",
+    game = [BIN, "--audio_mute", "--physical_input=false", "--portal_mode=software", f"--game_data_root={data}", f"--user_data_root={user}",
             f"--cache_root={cache}", f"--portal_figure={figure}", f"--harness_socket={sock}",
             f"--log_file={os.path.join(out, 'log.txt')}"] + a.extra.split()
     cmd = ["gamescope", "--backend", "headless", "-W", "1280", "-H", "720", "--"] + game
