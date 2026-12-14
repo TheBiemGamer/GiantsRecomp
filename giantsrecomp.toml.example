@@ -28,7 +28,18 @@ anisotropic_override = 5                  # texture filtering: 5 = 16x, 3 = 4x, 
 present_use_actual_aspect = true          # show the frame at the window's real aspect ratio
 
 ["Input"]
-mnk_mode = true                           # enable keyboard/mouse controller emulation
+# Lets the keyboard and mouse act as a controller.
+mnk_mode = true
+
+# How far a stick must move before the game sees it, from 0 to 0.5 of full travel.
+# stick_deadzone = 0.10
+
+# Controller rumble strength in percent; 0 turns rumble off.
+# rumble_strength = 100
+
+["Input/Controller buttons"]
+# The button the game sees for each controller button, for example pad_bind_x = "a" swaps in A.
+# pad_bind_x = "x"
 
 ["Game"]
 skip_intro = true                         # skip the Activision and Toys for Bob logo movies
