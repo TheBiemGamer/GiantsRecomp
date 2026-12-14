@@ -1579,7 +1579,7 @@ impl App {
             section(p, "Credits"),
             line("Made by TheBiemGamer. MIT License. A fan project, not official."),
             line("Built on the ReXGlue SDK by Tom Clay, which grew out of Xenia and XenonRecomp."),
-            line("Portal and figure fixes come from tsapZ's GiantsRecomp. DimensionsRecomp inspired the project."),
+            line("A few portal and figure fixes were ported back from tsapZ's fork. DimensionsRecomp inspired the project."),
             line("The launcher uses vgmstream for the menu music, the Lilita One and Nunito fonts, and Lucide icons."),
         ]
         .spacing(12)
