@@ -10,6 +10,9 @@ Writes <out>/results.json and contact sheets <out>/contact-NN.png (4 frames per 
 import argparse, fcntl, fnmatch, json, os, re, shutil, signal, socket, statistics, struct, subprocess, sys, threading, time
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 SETS_ROOT = 0x82671848  # script actor sets: players, NPCs, inactive, removed (see fps_probe)
 APP_PTR = 0x826F4258  # tfbXenonApplication; +0x4C is the pause layer stack sub_821DE2A8 pushes and pops
@@ -67,19 +70,17 @@ class Slot:
     """A functional game slot taken as gamelock.sh takes one, kept for several levels in a row."""
     lock = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "giants-recomp.lock"
 
-    # The slot count is whatever gamelock.sh loops over ("for i in 0 1"), so both always agree.
-    count = len(re.search(r"for i in ([\d ]+); do", (ROOT / "tools/harness/gamelock.sh").read_text())[1].split())
-
     def __init__(self):
         self.files, self.since = [], 0.0
 
     def take(self):
+        self.asked = time.monotonic()
         with open(f"{self.lock}.gate", "a") as gate:
             fcntl.flock(gate, fcntl.LOCK_EX)
         main = open(self.lock, "a")
         fcntl.flock(main, fcntl.LOCK_SH)
         while True:
-            for i in range(self.count):
+            for i in range(common.slot_count()):
                 f = open(f"{self.lock}.slot{i}", "a")
                 try:
                     fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -92,6 +93,8 @@ class Slot:
     def release(self):
         for f in self.files:
             f.close()
+        if self.files:
+            common.log_lock("functional", self.since - self.asked, time.monotonic() - self.since)
         self.files = []
 
 
@@ -200,7 +203,7 @@ def run_level(level, a, out):
            "env", "SDL_VIDEODRIVER=x11", f"LD_LIBRARY_PATH={b.parent}:{ROOT}/thirdparty/rexglue-sdk/out/linux-amd64",
            "gamescope", "--backend", "headless", "-W", a.size.split("x")[0], "-H", a.size.split("x")[1], "--", str(b),
            "--game_data_root", str(farm), "--user_data_root", str(userdata),
-           "--audio_mute",
+           "--audio_mute", "--physical_input=false",
            "--harness_socket", str(sock), "--log_file", str(log), *portal, *a.game_args]
     r = {"level": level, "kind": kind(level), "reached_gameplay": False, "gameplay_s": None, "crash": False,
          "hang": False, "exit_code": None, "frames": 0, "fps": None, "fps_gameplay": None, "max_stall_s": 0.0,
@@ -350,7 +353,7 @@ def contact_sheets(results, out):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("levels", nargs="*", help="level names or globs (default: all rom/level/*.bld)")
-    ap.add_argument("--jobs", type=int, default=2, help="levels run at once, at most the game slots gamelock.sh allows")
+    ap.add_argument("--jobs", type=int, default=2, help="levels run at once, at most the machine's game slots (common.slot_count())")
     ap.add_argument("--bin", default=str(ROOT / "out/build/rel/giantsrecompiled"))
     ap.add_argument("--figure", default=os.environ.get("GIANTS_FIGURE"),
                     help="figure dump to place (copied per level); default: the all-zero test figure")
@@ -382,7 +385,8 @@ def main():
         if name in results:
             return
         slot = local.__dict__.setdefault("slot", Slot())
-        if slot.files and time.monotonic() - slot.since > a.hold:
+        # A waiting timing run blocks every new run until this slot is free, so leave between levels.
+        if slot.files and (time.monotonic() - slot.since > a.hold or common.timing_waiting()):
             slot.release()
         if not slot.files:
             slot.take()
