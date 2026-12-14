@@ -47,6 +47,8 @@ constexpr Choice kBloom[] = {{u"Off", "0"}, {u"0.5", "0.5"}, {u"1.0", "1"}, {u"1
                              {u"2.0", "2"}, {u"2.5", "2.5"}, {u"3.0", "3"}};
 constexpr Choice kButtonIcons[] = {{u"Auto", "auto"}, {u"Xbox", "xbox"}, {u"PlayStation", "playstation"},
                                    {u"Nintendo", "nintendo"}};
+constexpr Choice kColour[] = {{u"Off", "off"},   {u"Vivid", "vivid"},  {u"Warm", "warm"},
+                              {u"Cool", "cool"}, {u"Custom", "custom"}};
 constexpr Choice kSkipButton[] = {{u"Off", "off"}, {u"Start", "start"}, {u"A", "a"}, {u"Both", "start_or_a"}};
 
 // One row on one of our pages. A page holds at most 5 rows: more would run into the title or the prompt bar.
@@ -67,6 +69,7 @@ const Setting kSettings[] = {
     {PageId::kGraphics, u"Glow strength", "bloom_strength", kBloom, false},
     {PageId::kGraphics, u"Wide view", "ultrawide_fov", kOnOff, false},
     {PageId::kGraphics, u"Wide HUD", "ultrawide_hud", kOnOff, false},
+    {PageId::kGraphics, u"Colour", "color_grade", kColour, false},
     {PageId::kControls, u"Keyboard as controller", "mnk_mode", kOnOff, false},
     {PageId::kControls, u"Movie skip button", "movie_skip_button", kSkipButton, false},
     {PageId::kControls, u"A skips story movies", "movie_skip_with_a", kOnOff, false},

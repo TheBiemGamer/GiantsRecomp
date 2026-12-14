@@ -57,6 +57,8 @@ endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/sources.cmake")
     include(generated/default/sources.cmake)
     set(REXGLUE_ENTRYPOINT_GENERATED_SOURCES ${GENERATED_SOURCES})
+    # Empty with a sources.cmake from an SDK before the list: the outputs stay as they were.
+    set(REXGLUE_ENTRYPOINT_GENERATED_HEADERS ${GENERATED_HEADERS})
     set(REXGLUE_ENTRYPOINT_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/generated/default")
 
     # Carried on the sources so they hold for whichever target compiles them.
@@ -74,7 +76,10 @@ endfunction()
 
 # Configure a rexglue target with SDK libraries and platform settings.
 # Call after add_executable() in your CMakeLists.txt.
-# Usage: rexglue_setup_target(<target> [GPU_PLUGINS xenos])
+# Usage: rexglue_setup_target(<target> [GPU_PLUGINS xenos|native])
+# GPU_PLUGINS native stages the experimental Vulkan renderer next to the host;
+# it needs REXGLUE_BUILD_NATIVE_GPU and gpu_plugin=native at runtime. It is opt-in -
+# the default xenos plugin stays unchanged.
 macro(rexglue_setup_target target_name)
     if(REXGLUE_ENTRYPOINT_GENERATED_SOURCES)
         add_library(${target_name}_recomp OBJECT
@@ -113,10 +118,13 @@ endmacro()
 # Listing the sources as outputs orders any target that compiles them after
 # codegen, including one a project assembles itself rather than taking the
 # library rexglue_setup_target() builds. The stamp comes first: the DEPFILE
-# names it.
+# names it. The headers are outputs too: one the build doesn't know it makes is
+# looked at once as the build starts, so a rewritten precompiled header base was
+# never compiled anew and the recompiled files failed against the old one.
 add_custom_command(
     OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.build.stamp"
            ${REXGLUE_ENTRYPOINT_GENERATED_SOURCES}
+           ${REXGLUE_ENTRYPOINT_GENERATED_HEADERS}
     COMMAND $<TARGET_FILE:rex::rexglue> codegen ${CMAKE_CURRENT_SOURCE_DIR}/giantsrecomp_manifest.toml
     DEPFILE "${CMAKE_CURRENT_SOURCE_DIR}/generated/default/codegen.d"
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
