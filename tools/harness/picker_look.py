@@ -52,17 +52,23 @@ def seek(test, pad="input", keys=("right", "down", "left", "up"), n=4):
 GRID = ["Life", "Earth", "Water", "Magic", "On the portal", "Tech", "Fire", "Air", "Undead"]
 
 
+def on_centre():
+    """The centre card names the figures on the portal, so it is the card whose text is no element's."""
+    f = focus()
+    return bool(f) and not any(f.startswith(c) for c in GRID if c != "On the portal")
+
+
 def card(name, pad="input"):
     """Moves focus on the 3x3 element grid (the game's order) to the card whose text starts with name."""
     for _ in range(6):
-        cur = next((i for i, c in enumerate(GRID) if focus().startswith(c)), -1)
+        cur = next((i for i, c in enumerate(GRID) if focus().startswith(c)), 4 if on_centre() else -1)
         want = GRID.index(name)
         if cur == want or cur < 0:
             break
         k = "down" if want // 3 > cur // 3 else "up" if want // 3 < cur // 3 else "right" if want > cur else "left"
         g.cmd(f"{pad} {k} 6")
         time.sleep(0.8)
-    return focus().startswith(name)
+    return focus().startswith(name) or (name == "On the portal" and on_centre())
 
 
 def text_starts(p):

@@ -5,12 +5,16 @@
 #endif
 
 #include <cstdlib>
+#include <utility>
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
+#include <rex/input/input_system.h>
 #include <rex/logging.h>
 #include <rex/memory/utils.h>
 #include <rex/system/kernel_state.h>
+#include <rex/ui/keybinds.h>
+#include <rex/ui/window.h>
 
 #include "app/color_grade.h"
 #include "app/localization.h"
@@ -31,6 +35,11 @@ REXCVAR_DEFINE_DOUBLE(ui_scale, 1.0, "UI",
                      "screens where the default looks small.")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+REXCVAR_DEFINE_BOOL(physical_input, true, "Input",
+                    "Reads controllers, the keyboard and the mouse. Off: the game sees one idle "
+                    "controller, and only the test harness can press buttons")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 std::unique_ptr<rex::ui::WindowedApp> GiantsrecompApp::Create(rex::ui::WindowedAppContext& ctx) {
   return std::unique_ptr<GiantsrecompApp>(new GiantsrecompApp(ctx, "giantsrecomp",
       PPCImageConfig));
@@ -39,9 +48,30 @@ std::unique_ptr<rex::ui::WindowedApp> GiantsrecompApp::Create(rex::ui::WindowedA
 void GiantsrecompApp::OnPreSetup(rex::RuntimeConfig& config) {
   // The Xenos GPU plugin renders the Xbox 360 command stream; without it nothing is drawn.
   if (config.gpu_plugin.empty()) config.gpu_plugin = "xenos";
+  // Tool mode opens no SDL gamepad or keyboard driver, only the idle placeholder pad; the harness
+  // adds its own driver later.
+  if (!REXCVAR_GET(physical_input))
+    config.input_factory = [](bool) -> std::unique_ptr<rex::system::IInputSystem> {
+      return rex::input::CreateDefaultInputSystem(true);
+    };
   // Some of the game's text (e.g. the autosave warning dialog) is already resolved by the time
   // OnPostSetup runs -- apply this as early as possible, before the XEX even loads.
   giantsrecomp::ApplyLanguageSetting();
+}
+
+std::optional<rex::PathConfig> GiantsrecompApp::OnFinalizePaths(
+    const rex::PathConfig& defaults, std::function<void(rex::PathConfig)> resume) {
+  // Runs after the window opens and before the GPU starts: a 3D scene above 2048 EDRAM tiles needs
+  // the 4096-tile EDRAM, which costs about 4 ms per frame at resolution_scale 2 when not needed.
+  if (!rex::cvar::HasNonDefaultValue("edram_tile_count")) {
+    auto* w = window();
+    const uint32_t tiles = giantsrecomp::SceneEdramTilesNeeded(
+        w ? w->GetActualPhysicalWidth() : 0, w ? w->GetActualPhysicalHeight() : 0);
+    if (tiles > 2048) rex::cvar::SetFlagAsProgramDefault("edram_tile_count", "4096");
+    REXLOG_INFO("Scene size: needs {} EDRAM tiles; using {}", tiles,
+                rex::cvar::GetFlagByName("edram_tile_count"));
+  }
+  return rex::ReXApp::OnFinalizePaths(defaults, std::move(resume));
 }
 
 void GiantsrecompApp::OnPostSetup() {
@@ -61,7 +91,7 @@ void GiantsrecompApp::OnConfigureFonts(ImFontAtlas* atlas) {
   // The SDK's built-in font (ProggyTiny, forced OversampleH/V=1 + PixelSnapH) is a tiny debug
   // font with no antialiasing. Add a real, readable, antialiased font (ImFontConfig's default
   // oversampling applies since we don't override it) and make it the default everywhere,
-  // including the SDK's own F3/console/F4/F7 overlays.
+  // including the SDK's own F3/console/F7 overlays.
   const float font_size = 18.0f * float(REXCVAR_GET(ui_scale));
   ImFont* font = nullptr;
 #ifdef _WIN32
@@ -103,6 +133,8 @@ void GiantsrecompApp::OnConfigureStyle(ImGuiStyle& imgui_style, rex::ui::Style& 
 }
 
 void GiantsrecompApp::OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) {
+  // Settings live in the game's own menus (Settings > PC Settings), so the SDK's F4 overlay is off.
+  rex::ui::UnregisterBind("bind_settings");
   // Figures are managed in the pause menu; only the warning that a figure file could not be saved stays.
   // Never freed, like the portals: destroying it during static destruction would touch a drawer that is gone.
   new skylanders::SaveErrorBanner(drawer);

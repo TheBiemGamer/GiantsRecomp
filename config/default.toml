@@ -122,6 +122,58 @@ address = 0x8219C9E8
 name = "BloomStrengthHook"
 registers = ["f8"]
 
+# Scene size (src/hooks/scene_size_hook.cpp, scene_resolution; ported from tsapZ's GiantsRecomp).
+# sub_821939E0 makes the scene's render target at the screen's size, at most 1000x600: 0x82193A38
+# is where both paths of the width's cap meet (r29 = width), 0x82193A60 the same for the height
+# (r5). sub_8218ED90 / sub_8218EDD8 return the same capped width / height to the code after the
+# scene; 0x8218EDC8 and 0x8218EE10 are where their paths meet, r3 the value returned.
+[[midasm_hook]]
+address = 0x82193A38
+name = "SceneWidthHook"
+registers = ["r29"]
+
+[[midasm_hook]]
+address = 0x82193A60
+name = "SceneHeightHook"
+registers = ["r5"]
+
+[[midasm_hook]]
+address = 0x8218EDC8
+name = "SceneWidthResultHook"
+registers = ["r3"]
+
+[[midasm_hook]]
+address = 0x8218EE10
+name = "SceneHeightResultHook"
+registers = ["r3"]
+
+# sub_8219E0A8 sizes a second scene-sized target the same way before bl sub_8219EC20 (not in
+# tsapZ's hooks; without them Heroic Challenges draw a white band at larger sizes): 0x8219E104 is
+# where the height's paths meet (r30), 0x8219E12C the width's (r11).
+[[midasm_hook]]
+address = 0x8219E104
+name = "SceneHeightHook"
+registers = ["r30"]
+
+[[midasm_hook]]
+address = 0x8219E12C
+name = "SceneWidthHook"
+registers = ["r11"]
+
+# The EDRAM plan for a scene larger than the 360's (tsapZ #30). 0x822F9C30 is cmpwi cr6,r5,0x800
+# in sub_822F9B20, the tiling decision (r5 = the pass's tiles; above 2048 it is cut into
+# predicated-tiling strips, which the SDK can't resolve). 0x822FA8A8 follows subfic r9,r11,0x800
+# in sub_822FA6E8: depth goes to 2048 minus its tiles (r11), stored by the next stw r9,0x80(r23).
+[[midasm_hook]]
+address = 0x822F9C30
+name = "EdramTilingHook"
+registers = ["r5"]
+
+[[midasm_hook]]
+address = 0x822FA8A8
+name = "EdramDepthBaseHook"
+registers = ["r9", "r11"]
+
 # 0x821C8990 is mr r4,r30 in sub_821C8930, where a macro parameter (r31) gets its value (r3) bound.
 # src/hooks/nightmare_hook.cpp (nightmare_from_start).
 [[midasm_hook]]

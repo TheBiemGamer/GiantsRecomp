@@ -7,7 +7,7 @@ walk/attack input, and checks the result against references from a reference bin
   check.py --bin other/giantsrecompiled --extra "--resolution_scale=2"
 
 Prints one PASS/FAIL table, writes out/check/<label>/check.json and exits 1 on any failure.
-Two functional runs (common.lock), each in its own game slot.
+Two game runs in one functional game slot (common.lock).
 """
 import argparse
 import json
@@ -24,9 +24,11 @@ import common
 HERE = os.path.dirname(os.path.abspath(__file__))
 REF = os.path.join(common.ROOT, "out/harness-ref")
 # Fixed so the shots are small and every binary renders the same size, whatever its toml says.
-# Both runs use the host clock at the console's 30 Hz: lockstep runs the front end at 5 fps and the
-# level at 10-15 fps on a shared machine.
-SETTINGS = "--resolution=1280x720 --resolution_scale=1 --frame_rate_limit=30"
+SETTINGS = "--resolution=1280x720 --resolution_scale=1"
+# The level run plays at the console's 30 Hz on the host clock: in lockstep the figure-read dialogue
+# (host time) landed on the idle frames in 2 of 3 runs. The front end runs in lockstep, uncapped,
+# unless --front-end-clock host: 9 s instead of 22 s to the title frame (HARN4).
+HOST_CLOCK = "--frame_rate_limit=30"
 TITLE_FRAME = 600            # Guest frames from boot: the title menu is up.
 # The title background moves; the logo does not (frames 300-2700 of one run: 1.4 to 6.2).
 LOGO = (0.15, 0.1, 0.85, 0.6)
@@ -36,7 +38,7 @@ WALK = [2400, 2700]          # Walking and attacking.
 
 def run_capture(out, args, timeout):
     """capture.py in a subprocess, stopped if the game runs longer than timeout seconds (the wait
-    for a game slot does not count). Returns (exit code, shot rows, hung)."""
+    for a game slot does not count). Returns (exit code, shot rows, hung, timing)."""
     stdout = out + ".stdout"
     with open(stdout, "w") as f:
         proc = subprocess.Popen([sys.executable, os.path.join(HERE, "capture.py"), "--out", out, *args],
@@ -50,14 +52,18 @@ def run_capture(out, args, timeout):
             hung = True
             proc.terminate()  # capture.py stops the game on SIGTERM.
             proc.wait()
-    rows = []
+    rows, timing = {}, {}
     for line in open(stdout):
         if line.startswith("{"):
-            rows.append(json.loads(line))
-    return proc.returncode, {r["timeline_frame"]: r for r in rows}, hung
+            r = json.loads(line)
+            if "timing" in r:
+                timing = r["timing"]
+            else:
+                rows[r["timeline_frame"]] = r
+    return proc.returncode, rows, hung, timing
 
 
-def capture_all(binary, out, extra, timeouts):
+def capture_all(binary, out, extra, timeouts, fe_clock):
     script = []
     for pad, n in capture.parse_script(open(capture.DEFAULT_SCRIPT).read().strip(), 30):
         script.append(f"{pad}:{n}f")
@@ -66,12 +72,22 @@ def capture_all(binary, out, extra, timeouts):
     os.makedirs(out, exist_ok=True)
     walk = os.path.join(out, "walk.txt")
     open(walk, "w").write(",".join(script))
-    opts = f"--extra={SETTINGS} {extra}".strip()
-    fe = run_capture(os.path.join(out, "fe"), ["--bin", binary, "--front-end", "--free", "--frames", str(TITLE_FRAME),
-                                               "--no-state", "--figure=", "--script=", opts], timeouts[0])
-    level = run_capture(os.path.join(out, "level"), ["--bin", binary, "--free", "--frames", ",".join(map(str, IDLE + WALK)),
-                                                     "--script", walk, opts], timeouts[1])
-    return fe, level
+    host = f"--extra={SETTINGS} {HOST_CLOCK} {extra}".strip()
+    fe_opts = ["--free", host] if fe_clock == "host" else [f"--extra={SETTINGS} {extra}".strip()]
+    # One slot for both runs, so the check queues once.
+    asked = time.time()
+    with common.lock():
+        waited = round(time.time() - asked, 1)
+        os.environ["GAME_SLOT_HELD"] = "1"
+        try:
+            fe = run_capture(os.path.join(out, "fe"), ["--bin", binary, "--front-end", "--frames", str(TITLE_FRAME),
+                                                       "--no-state", "--figure=", "--script=", *fe_opts], timeouts[0])
+            level = run_capture(os.path.join(out, "level"), ["--bin", binary, "--free", "--frames",
+                                                             ",".join(map(str, IDLE + WALK)), "--script", walk, host],
+                                timeouts[1])
+        finally:
+            del os.environ["GAME_SLOT_HELD"]
+    return fe, level, waited
 
 
 def crop(img, box):
@@ -96,6 +112,9 @@ def main():
     p.add_argument("--make-ref", metavar="BINARY", help="Write references from this binary to out/harness-ref/.")
     p.add_argument("--extra", default="", help="Extra game options for the checked binary, as --name=value.")
     p.add_argument("--label", default="latest", help="Run folder: out/check/<label>/.")
+    p.add_argument("--front-end-clock", choices=["lockstep", "host"], default="lockstep",
+                   help="lockstep (default): 1/30 s of guest time per frame, uncapped, about 2.5x "
+                        "faster. host: real time at 30 Hz, as a player sees it.")
     p.add_argument("--tolerance", type=float, default=2.5,
                    help="Largest mean pixel difference (0-255) to the reference shot. Two runs of one "
                         "binary differ by 0.4 to 2.0 on these frames (waterfall, plants, idle "
@@ -112,7 +131,10 @@ def main():
     if not a.make_ref and not os.path.exists(os.path.join(REF, "ref.json")):
         sys.exit(f"no references in {REF}; run check.py --make-ref <binary> first")
     t0 = time.time()
-    (fe_rc, fe, fe_hung), (lv_rc, lv, lv_hung) = capture_all(binary, out, "" if a.make_ref else a.extra, (120, 240))
+    if a.make_ref:
+        a.front_end_clock = "host"  # References serve both clocks; the host clock is the player's view.
+    (fe_rc, fe, fe_hung, fe_t), (lv_rc, lv, lv_hung, lv_t), waited = capture_all(
+        binary, out, "" if a.make_ref else a.extra, (120, 240), a.front_end_clock)
 
     rows = []
     def check(name, ok, detail):
@@ -144,13 +166,15 @@ def main():
                                 "--dirs", os.path.join(REF, d), os.path.join(out, d)], stdout=subprocess.DEVNULL)
 
     ok = all(r["pass"] for r in rows)
-    result = {"binary": os.path.realpath(binary), "extra": a.extra, "pass": ok, "seconds": round(time.time() - t0),
-              "checks": rows, "reference": REF}
+    result = {"binary": os.path.realpath(binary), "extra": a.extra, "front_end_clock": a.front_end_clock, "pass": ok,
+              "seconds": round(time.time() - t0), "timing": {"slot_wait_s": waited, "fe": fe_t, "level": lv_t}, "checks": rows,
+              "reference": REF}
     json.dump(result, open(os.path.join(out, "ref.json" if a.make_ref else "check.json"), "w"), indent=1)
     w = max(len(r["check"]) for r in rows)
     for r in rows:
         print(f"{'PASS' if r['pass'] else 'FAIL'}  {r['check']:{w}}  {r['detail']}")
-    print(f"{'PASS' if ok else 'FAIL'}: {os.path.realpath(binary)} in {result['seconds']} s; details in {out}"
+    print(f"{'PASS' if ok else 'FAIL'}: {os.path.realpath(binary)} in {result['seconds']} s ({waited:.0f} s "
+          f"waiting for a slot); details in {out}"
           + ("" if ok or a.make_ref else f"; sheets in {out}/cmp-*"))
     return 0 if ok else 1
 

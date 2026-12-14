@@ -287,7 +287,7 @@ begin
   // These must match the default lines in giantsrecomp.toml.example exactly.
   Contents := ReplaceAll(Contents, 'portal_mode = "hybrid"', 'portal_mode = "' + PortalModeTomlValue + '"');
   Contents := ReplaceAll(Contents, 'resolution = "1920x1080"', 'resolution = "' + ResolutionCombo.Items[ResolutionCombo.ItemIndex] + '"');
-  Contents := ReplaceAll(Contents, 'resolution_scale = 2', 'resolution_scale = ' + ResolutionScale);
+  Contents := ReplaceAll(Contents, 'resolution_scale = 1', 'resolution_scale = ' + ResolutionScale);
 
   SaveStringToFile(DestPath, Contents, False);
 end;
@@ -370,7 +370,7 @@ begin
   RomProgressBar.Visible := False;
 
   SettingsPage := CreateCustomPage(RomPage.ID, 'Settings',
-    'Choose your Portal of Power and display settings (everything else can be changed later with F4 in-game)');
+    'Choose your Portal of Power and display settings (everything else can be changed later in the game under Settings > PC Settings)');
 
   PortalModeLabel := TNewStaticText.Create(SettingsPage);
   PortalModeLabel.Parent := SettingsPage.Surface;
