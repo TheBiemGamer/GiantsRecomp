@@ -89,7 +89,6 @@ if os.environ.get("HATS_FIG", "library") == "library":
     st("grid")
     pick("Fire", "Collection_MinionIcon_009")
     st("picked")
-    press("b", 4)
     st("after B")
     if os.environ.get("HATS_STOP_AFTER_B"):
         g.close()

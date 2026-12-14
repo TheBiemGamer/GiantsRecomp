@@ -105,11 +105,13 @@ package-release: build-release
     echo "Copy that folder to the other machine, then add your own rom/ next to giantsrecompiled{{ exe_suffix }} there" && \
     echo "(rom/default.xex must exist) before running it."
 
-# Build the release binary, stage it alongside the installer's other inputs, and compile the
+# Build the release binary without the disc's logo as its icon, stage it alongside the installer's other inputs, and compile the
 # Windows installer with Inno Setup (ISCC.exe). Windows only -- see docs/dev/releasing.md. Checks both
 # common Inno Setup 6 install locations (Program Files, from its official installer running
 # elevated, and the per-user AppData location winget can use instead).
-package-installer: build-release
+package-installer:
+    cmake --preset win-amd64-release -DGIANTSRECOMP_EXE_ICON=OFF
+    cmake --build --preset win-amd64-release
     rm -rf installer/staging && \
     mkdir -p installer/staging && \
     cp out/build/win-amd64-release/giantsrecompiled.exe installer/staging/ && \
