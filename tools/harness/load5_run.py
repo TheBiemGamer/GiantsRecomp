@@ -254,7 +254,7 @@ def main():
     data = common.front_end_rom() if a.front_end else level_rom(a.level) if a.level else os.path.join(ROOT, "rom")
     log = os.path.join(out, "log.txt")
     args = [f"--game_data_root={data}", f"--user_data_root={user}", f"--cache_root={cache}",
-            f"--portal_figure={figure}", f"--harness_socket={sock}", f"--log_file={log}",
+            f"--portal_figure={figure}", "--portal_mode=software", f"--harness_socket={sock}", f"--log_file={log}",
             f"--harness_exit={int(a.seconds) + 30}"] + a.extra.split()
     os.environ["MESA_SHADER_CACHE_DIR"] = os.path.join(cache, "mesa")
 
