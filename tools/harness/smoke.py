@@ -4,8 +4,10 @@
     smoke.py [--bin <binary>] [--figures <dir>] [--out <dir>] [--only step,...] [-- game options]
 
 Steps: boot to the title; new save into Level 213 (the portal prompt opens the figure library); pick a
-figure in the library; Skylander Info pages incl. Hats; swap to a second figure; walk speed after the swap
-at 30 FPS and at 120 FPS (FAIL when 120 is over 10 % slower per game second); Create a Skylander (Earth);
+figure in the library; Skylander Info pages incl. Hats; on a fresh game, one Start opens the pause menu
+after the pick; swap to a second figure at 120 FPS; walk speed after the
+swap at 120 and 30 FPS (FAIL when 120 is over 10 % slower per game second, or per wall second when the
+machine held 120); Create a Skylander (Earth);
 pause > Settings and each of its pages, opened with one A and closed with one B; back to play.
 
 Every step runs under health.Health: an access-violation flood, a frame stall or a crash fails the step;
@@ -80,7 +82,7 @@ class Session:
 
     def __init__(self, a, name, rom=None, extra=()):
         """rom: a game data folder (default rom/, which boots Level 213)."""
-        self.a, self.name = a, name
+        self.a, self.name, self.figure, self.fps = a, name, "", 30
         self.dir = common.fresh_dir(os.path.join(a.out, name))
         self.user = common.user_data(f"smoke-{os.path.basename(a.out)}-{name}")
         shutil.copytree(a.figures, os.path.join(self.user, "figures"))
@@ -115,6 +117,9 @@ class Session:
     # Library.
     def grid_to(self, element):
         """Moves focus on the library's 3x3 element grid to the card whose text starts with element."""
+        end = time.time() + 20
+        while not self.m.state()["focus_text"] and time.time() < end:  # the grid takes focus after it shows
+            self.h.sleep(0.5)
         texts = [i["text"] for i in self.m.items()]
         for _ in range(6):
             cur = next((i for i, t in enumerate(texts) if t == self.m.state()["focus_text"]), -1)
@@ -137,17 +142,18 @@ class Session:
         return next((i["text"] for i in self.m.items() if i["key"] == "Sky2CollectionMenu_ItemTotal"), None)
 
     def to_play(self):
-        """Closes menus with B (and Start on the pause menu) until none is open."""
-        for _ in range(5):
-            page = self.m.state()["page"]
-            if page in IN_PLAY:
+        """Closes menus with B (Start on the pause menu, A on a Yes/No question) until none is open."""
+        for _ in range(6):
+            st = self.m.state()
+            if st["page"] in IN_PLAY:
                 return
-            self.m.press("start" if page == PAUSE_PAGE else "b", wait=60)
+            self.m.press("start" if st["page"] == PAUSE_PAGE else "a" if st["focus"].startswith("Prompt_") else "b", wait=60)
         raise AssertionError(f"menus did not close: {self.m.state()}")
 
     def pause_item(self, text, page):
+        # Presses Start until the pause menu opens; step_pause_after_pick checks that one press does.
         if self.m.state()["page"] != PAUSE_PAGE:
-            self.m.expect("start", PAUSE_PAGE, wait=90)
+            self.m.pause_menu(tries=4)
         self.m.seek(text, ("right", "left"), 8)
         return self.m.expect("a", page, wait=90)
 
@@ -157,8 +163,13 @@ class Session:
         players = common._list_items(self.ctl, lst)
         return players[0] if players else 0
 
+    def set_fps(self, rate):
+        self.ctl.cmd(f"set frame_rate_limit {rate}")
+        self.fps = rate or 30
+
     def walk(self, frames):
-        """Holds the stick forward and returns how far the player moved."""
+        """Holds the stick forward for frames at 30 FPS (as long at any rate); returns how far the player moved."""
+        frames = frames * self.fps // 30
         p0 = common.player_position(self.ctl)
         self.ctl.cmd(f"input ly=1.0 {frames}")
         self.h.wait(frames + 5)
@@ -186,9 +197,10 @@ def speed(samples):
 
 
 def walk_speed(s, rate, reps=2):
-    """Walk speed in units per game second at a frame rate limit, from the spawn point, and the FPS."""
+    """Walk speed from the spawn point at a frame rate limit, in units per game second and per wall
+    second, and the FPS."""
     ctl = s.ctl
-    ctl.cmd(f"set frame_rate_limit {rate}")
+    s.set_fps(rate)
     s.h.sleep(2)
     f0, t0 = s.h.poll()["frame"], time.time()
     s.h.sleep(2)
@@ -202,14 +214,15 @@ def walk_speed(s, rate, reps=2):
         samples, end = [], time.time() + 1.4
         while time.time() < end:
             c = struct.unpack(">f", ctl.peek(clk + common.ACTOR_SCRIPT_TIMER, 4))[0]
-            samples.append((c, common.player_position(ctl)))
+            samples.append((c, time.time(), common.player_position(ctl)))
             time.sleep(0.01)
         ctl.cmd("input none")
         c0 = samples[0][0]
         # Skip the first 0.3 game seconds (speeding up) and stop before the hold ends.
-        out.append(speed([x for x in samples if c0 + 0.3 <= x[0] <= c0 + 1.1]))
+        w = [x for x in samples if c0 + 0.3 <= x[0] <= c0 + 1.1]
+        out.append((speed([(c, p) for c, _, p in w]), speed([(t, p) for _, t, p in w])))
         s.h.sleep(0.5)
-    return sum(out) / len(out), fps
+    return sum(g for g, _ in out) / len(out), sum(r for _, r in out) / len(out), fps
 
 
 # Steps. Each returns a detail string or raises (AssertionError, health.Unhealthy).
@@ -234,18 +247,26 @@ def step_new_save(s):
 
 
 def step_pick(s):
-    end = time.time() + 20
-    while s.m.state()["page"] != GRID_PAGE or not s.m.state()["focus_text"]:  # the grid takes focus a few s after it shows
-        if time.time() > end:
-            raise AssertionError(f"library not open: {s.m.state()}")
-        s.h.sleep(1)
+    if s.m.state()["page"] != GRID_PAGE:
+        raise AssertionError(f"library not open: {s.m.state()}")
     s.carousel_pick("Fire", "Eruptor")
     s.m.expect("b", "PortalPrompt_AtoJoin", wait=90)
     s.h.sleep(8)
     d = s.walk(45)
     if d < 1:
         raise AssertionError(f"player moved {d:.2f} after the pick")
+    s.figure = "Eruptor"
     return f"Eruptor picked, walked {d:.1f}"
+
+
+def step_pause_after_pick(s):
+    """The first Start after a library pick must open the pause menu."""
+    s.to_play()
+    s.m.expect("start", PAUSE_PAGE, wait=90)
+    s.m.press("start", wait=60)
+    if s.m.state()["page"] not in IN_PLAY:
+        raise AssertionError(f"Start on the pause menu left {s.m.state()['page']!r} open")
+    return "one Start opened the pause menu, one closed it"
 
 
 def step_info(s):
@@ -259,6 +280,7 @@ def step_info(s):
             raise AssertionError(f"A on {key} did not open a page")
         s.shot(f"info_{key.split('_')[-1].lower()}")
         s.m.expect("b", INFO_PAGE)
+        s.h.wait(30)
         opened.append(f"{key.split('_')[-1]}>{st['page']}")
     s.m.press("b", wait=60)
     s.to_play()
@@ -266,28 +288,40 @@ def step_info(s):
 
 
 def step_swap(s):
+    """Swaps at the high frame rate: the slow walk players saw followed a swap at a high FPS."""
     s.to_play()
+    s.set_fps(s.a.high_fps)
     s.pause_item("Skylanders", GRID_PAGE)
     before = s.centre()
     s.carousel_pick("Magic", "Spyro")
-    after = s.centre()
     s.to_play()
     s.h.sleep(6)
     d = s.walk(45)
+    # The grid's portal card is rebuilt when the library opens, so read it there.
+    s.pause_item("Skylanders", GRID_PAGE)
+    after = s.centre()
+    s.to_play()
+    if after == "Spyro":
+        s.figure = after
     if after != "Spyro" or d < 1:
         raise AssertionError(f"portal card {before!r} -> {after!r}, walked {d:.2f}")
     return f"portal card {before!r} -> {after!r}, walked {d:.1f}"
 
 
 def step_walk_speed(s):
+    """Per game second the walk must not slow down at the high rate; per wall second neither, when the
+    machine held that rate (a shared machine may not)."""
     s.to_play()
-    v30, f30 = walk_speed(s, 30)
-    vhi, fhi = walk_speed(s, s.a.high_fps)
-    s.ctl.cmd("set frame_rate_limit 0")
-    detail = f"30 FPS: {v30:.2f}/s at {f30:.0f} FPS; {s.a.high_fps} FPS: {vhi:.2f}/s at {fhi:.0f} FPS ({vhi / v30 - 1:+.0%})"
-    if v30 < 1 or vhi < 0.9 * v30:
+    hi = s.a.high_fps
+    vhi, whi, fhi = walk_speed(s, hi)
+    v30, w30, f30 = walk_speed(s, 30)
+    s.set_fps(0)
+    detail = (f"{s.figure}, per game s / per wall s: 30 FPS {v30:.2f} / {w30:.2f} at {f30:.0f} FPS; "
+              f"{hi} FPS {vhi:.2f} / {whi:.2f} at {fhi:.0f} FPS ({vhi / max(v30, 1e-9) - 1:+.0%} / {whi / max(w30, 1e-9) - 1:+.0%})")
+    held = fhi >= 0.9 * hi
+    if v30 < 1 or vhi < 0.9 * v30 or (held and whi < 0.9 * w30):
         raise AssertionError(detail)
-    return detail
+    return detail + ("" if held else f"; wall speed not judged: {fhi:.0f} of {hi} FPS")
 
 
 def step_create(s):
@@ -306,6 +340,7 @@ def step_create(s):
     d = s.walk(45)
     if not new or d < 1:
         raise AssertionError(f"created {name}: new files {new}, walked {d:.2f}")
+    s.figure = name
     return f"created {name} ({', '.join(new)}), walked {d:.1f}"
 
 
@@ -353,12 +388,14 @@ def step_play(s):
     return f"in play, walked {d:.1f}, {s.h.poll()['frame'] - f0} frames"
 
 
-# (name, function, needs a game booted to the title rather than one in play)
-STEPS = [("boot to title", step_boot, True), ("new save to Level 213", step_new_save, True),
-         ("library pick", step_pick, False), ("Skylander Info pages", step_info, False),
-         ("swap figure", step_swap, False), ("walk speed after swap", step_walk_speed, False),
-         ("create figure", step_create, False), ("settings pages", step_settings, False),
-         ("back to play", step_play, False)]
+# (name, function, game): "title" runs on the game booted to the title; "fresh" on a new game in
+# Level 213 that has just picked a figure; "play" on the current game, or a new one after a failure.
+# Skylander Info comes before any Start: a Start after the pick hid the Hats hang (runs r3, r4).
+STEPS = [("boot to title", step_boot, "title"), ("new save to Level 213", step_new_save, "title"),
+         ("library pick", step_pick, "play"), ("Skylander Info pages", step_info, "play"),
+         ("Start after the pick", step_pause_after_pick, "fresh"), ("swap figure", step_swap, "play"),
+         ("walk speed after swap", step_walk_speed, "play"), ("create figure", step_create, "play"),
+         ("settings pages", step_settings, "play"), ("back to play", step_play, "play")]
 
 
 def recover(a, n, cur):
@@ -421,14 +458,17 @@ def main():
 def run_steps(a, only, results, cur):
     """Runs the steps; cur[0] holds the open Session, so main can close it on any exit."""
     recoveries, s = 0, None
-    for n, (name, fn, title) in enumerate(STEPS, 1):
+    for n, (name, fn, game) in enumerate(STEPS, 1):
         if only and n not in only:
             continue
         r = {"step": n, "name": name, "result": "PASS", "detail": "", "seconds": 0, "avs": 0}
         t0 = time.time()
         try:
+            if game == "fresh" and s:
+                s.close()
+                s = cur[0] = None
             if s is None:
-                if title:
+                if game == "title":
                     s = cur[0] = Session(a, "main", common.front_end_rom())
                 else:
                     recoveries += 1
@@ -445,7 +485,7 @@ def run_steps(a, only, results, cur):
                 r["avs"] = s.h.avs
                 r["log"] = s.h.dump(s.dir, f"{n:02d}_fail")
                 # A hang needs a new game; so does a front-end step, which left the game somewhere unknown.
-                keep = not title and fn is not step_pick and not isinstance(e, health.Unhealthy)
+                keep = game != "title" and fn is not step_pick and not isinstance(e, health.Unhealthy)
                 try:
                     if keep:
                         s.to_play()

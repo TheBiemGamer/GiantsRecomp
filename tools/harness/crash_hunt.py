@@ -8,7 +8,7 @@ access-violation floods, hangs and crashes.
 Each session boots the title screen or a level (levels.py's list; a copy-on-write rom/ per level), with
 its own --user_data_root holding copies of the figure files, the software portal and a second pad. It
 then plays random but valid input: stick moves, A/B/X/Y, Start, Back, the D-pad in menus, Start and A on
-the second pad (joins player 2 and opens its library). Each session draws from its own seed (run seed and
+the second pad (player 2 joins and works the library; 30 % of inputs in battle levels, 5 % elsewhere). Each session draws from its own seed (run seed and
 session number), and every step draws the same random numbers whatever the game shows, so a replay
 presses the same inputs in the same order; the game's own timing still varies, so a replay can miss a
 rare failure. health.Health watches every step; a failure saves the last 200 log lines, a shot and the
@@ -43,17 +43,17 @@ def pick_target(rng, names):
     return name, ("front end" if name == "Title" else levels.kind(name))
 
 
-def action(rng, in_menu):
+def action(rng, in_menu, p2=0.05):
     """One input line for the harness socket. Draws four numbers always, so the sequence of draws does
-    not depend on what the game shows."""
+    not depend on what the game shows. p2 is the share of inputs on the second pad."""
     r, x, y, n = rng.random(), rng.uniform(-1, 1), rng.uniform(-1, 1), rng.randint(4, 90)
-    if r < 0.05:
-        return f"input2 {'start' if x > 0 else 'a'} 6"
+    if r < p2:  # player 2 joins with Start and works the library with the D-pad and A/B
+        return f"input2 {MENU_KEYS[int((y + 1) / 2 * len(MENU_KEYS)) % len(MENU_KEYS)]} 6"
     if in_menu:
         return f"input {MENU_KEYS[int((x + 1) / 2 * len(MENU_KEYS)) % len(MENU_KEYS)]} 6"
-    if r < 0.55:
+    if r < 0.55 + p2:
         return f"input lx={x:.2f}+ly={y:.2f} {n}"
-    if r < 0.65:
+    if r < 0.65 + p2:
         return f"input rx={x:.2f} {n}"
     return f"input {PLAY_BUTTONS[int((y + 1) / 2 * len(PLAY_BUTTONS)) % len(PLAY_BUTTONS)]} 6"
 
@@ -62,25 +62,30 @@ def session(a, n, seed, name, steps=None):
     """Runs one game with random input until its time or step count ends. Returns its record."""
     rng = random.Random(seed)
     length = rng.uniform(180, 360)
-    rom = common.front_end_rom() if name == "Title" else str(levels.rom_farm(name, Path(common.ROOT) / "out/compat"))
-    rec = {"session": n, "seed": seed, "level": name, "steps": 0, "result": "ok", "seconds": 0}
+    rec = {"session": n, "seed": seed, "level": name, "steps": 0, "result": "ok", "seconds": 0, "pages": []}
     t0, last = time.time(), collections.deque(maxlen=30)
     s = None
     try:
+        farm = Path(common.ROOT) / "out/compat"
+        farm.mkdir(parents=True, exist_ok=True)
+        rom = common.front_end_rom() if name == "Title" else str(levels.rom_farm(name, farm))
         s = smoke.Session(a, f"s{n:03d}", rom, extra=["--harness_pad2"])
         log = open(os.path.join(s.dir, "steps.jsonl"), "w")
         s.h.sleep(20)  # boot; the random input starts in the load
         while (steps is None and time.time() - t0 < length and time.time() < a.deadline) or (steps and rec["steps"] < steps):
             st = s.m.state()
-            line = action(rng, st["page"] not in smoke.IN_PLAY)
+            line = action(rng, st["page"] not in smoke.IN_PLAY, 0.3 if levels.kind(name) == "battle" else 0.05)
             frame = s.h.poll()["frame"]
             s.ctl.cmd(line)
             entry = {"i": rec["steps"], "t": round(time.time() - t0, 1), "frame": frame, "page": st["page"], "input": line}
             last.append(entry)
+            if st["page"] not in rec["pages"]:
+                rec["pages"].append(st["page"])
             log.write(json.dumps(entry) + "\n")
             rec["steps"] += 1
             s.h.sleep(rng.uniform(0.3, 2.5))
         s.h.poll()
+        s.shot("end")
     except Exception as e:  # noqa: BLE001 - any failure ends the session and is recorded
         rec["result"] = f"{type(e).__name__}: {e}"[:300]
         rec["last_inputs"] = list(last)
@@ -102,8 +107,9 @@ def write_summary(a, recs):
     lines = [f"# Crash hunt {a.out.name}", "",
              f"Seed {a.seed}; {len(recs)} sessions, {sum(r['steps'] for r in recs)} inputs, "
              f"{sum(r['seconds'] for r in recs) / 60:.0f} minutes of play; {len(fails)} failures.", "",
-             "| # | level | steps | s | AVs | result |", "|---|---|---|---|---|---|"]
-    lines += [f"| {r['session']} | {r['level']} | {r['steps']} | {r['seconds']} | {r.get('avs', 0)} | {r['result'][:120]} |" for r in recs]
+             "| # | level | steps | s | AVs | result | pages |", "|---|---|---|---|---|---|---|"]
+    lines += [f"| {r['session']} | {r['level']} | {r['steps']} | {r['seconds']} | {r.get('avs', 0)} | {r['result'][:120]} | "
+              f"{', '.join(p or '(play)' for p in r['pages'])[:200]} |" for r in recs]
     for r in fails:
         lines += ["", f"## Session {r['session']}: {r['level']}", "", f"- {r['result']}",
                   f"- replay: `crash_hunt.py --replay {a.out / 'summary.json'}:{r['session']}`",
