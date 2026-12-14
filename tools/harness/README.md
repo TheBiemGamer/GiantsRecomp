@@ -90,6 +90,36 @@ Pass game options as `--name=value`. The `--name value` form is not parsed for c
 
 `capture.py --trace <first:last>` logs the player position every frame, to find where two runs part.
 
+## Driving a running game (gamectl)
+
+`gamectl.py` starts a game in a slot and keeps it running, so each step is one short command (or MCP tool call) instead of a hand-written script. The run quits by itself after `--exit` seconds (default 600).
+
+```sh
+G="python3 tools/harness/gamectl.py --run my-run"
+$G start [--level] [--seed-save [dir]] [--figure dump] [--exit s] [-- game options]
+$G menu title                  # boot to the title screen's main menu
+$G menu general                # Settings > General (from the title main menu or the pause menu)
+$G menu items                  # key and text of each item on the open page
+$G shot out/my.png --width 640
+$G stop
+```
+
+| Command | Does |
+|---|---|
+| `start` | Takes a functional slot in a background process and boots the title screen (`--level`: the level in `rom/alchemy.xml`). Fresh `out/userdata/<run>`; `--seed-save` copies the story save from `~/.local/share/giantsrecomp` in. `out/figure.src.dump` goes on the portal unless `--figure ''`. Files in `out/gamectl/<run>/`, the game log in `game.log`. |
+| `stop` | Quits the game and frees the slot. |
+| `status`, `pause`, `resume`, `step n`, `input spec [frames]`, `peek`, `poke`, `watch`, `hits`, `unwatch`, `set cvar value` | The `--harness_socket` commands as they are. |
+| `run-to frame`, `shot [path]`, `read addr [type] [count]`, `write addr type values...`, `state` | Pause at a frame, PNG of the last frame, typed big-endian reads and writes, script clock and player position. |
+| `menu state` | Open page, focused item and its text. Empty while no menu is open. |
+| `menu items` | Items of the open page. Our native toggles share the key of the item they are cloned from; tell them apart by text. |
+| `menu title`, `story [slot]`, `pause`, `settings`, `general`, `pc` | Title main menu; into gameplay on a save slot (seed a save, or a new game starts); the pause menu; Settings; Settings > General; Settings > PC Settings (returns `present: false` while the game has no such page). |
+| `menu press a\|b\|left\|right\|up\|down\|start`, `menu focus text button` | One press, then 45 guest frames; press until the focused item's key or text contains the text. |
+
+- `gamectl.py mcp` serves the same commands as MCP tools on stdin/stdout; each tool takes an optional `run`. Add it to an agent with `claude mcp add gamectl -- python3 <clone>/tools/harness/gamectl.py mcp`.
+- `menu.py` holds the menu helpers as a `Menu(ctl, log)` class for scripts that use `common.Ctl` directly, and `seed_save(user_data_dir)`.
+- `gamectl_demo.py [cli|mcp|pause]`: start, title, Settings > General, items, shot, stop; `pause` goes through the story save and the pause menu. Prints PASS or FAIL.
+- Menu reads need a build with game_ui: the page address comes from its `game_ui: menu control data` log line.
+
 ## Menu scripts
 
 - `ui1_session.py <seconds> [game args]`: starts one game run and keeps it open; runs one command per line from `out/ui1/cmd.fifo` and writes the reply to `out/ui1/session.out`.
