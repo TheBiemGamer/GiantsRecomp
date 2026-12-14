@@ -39,7 +39,8 @@ def brightness(path):
 
 
 def launch(exe_dir, rate, opts, work, out):
-    lib = exe_dir / "lib" if (exe_dir / "lib").exists() else ROOT / "thirdparty/rexglue-sdk/out/linux-amd64"
+    # The build puts the SDK libraries next to the binary; the SDK folder can hold an older build.
+    lib = exe_dir / "lib" if (exe_dir / "lib").exists() else f"{exe_dir}:{ROOT / 'thirdparty/rexglue-sdk/out/linux-amd64'}"
     sock, fig = work / f"ctl-{os.getpid()}.sock", work / f"fig-{os.getpid()}.dump"
     fig.write_bytes(Path(FIGURE).read_bytes()); sock.unlink(missing_ok=True)
     log = work / f"game-{os.getpid()}.log"
