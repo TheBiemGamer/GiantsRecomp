@@ -69,6 +69,11 @@ void Apply() {
     rex::graphics::RemovePixelShaderOverride(kFrontbufferCopyPs);
     return;
   }
+  if (grade == "custom" && REXCVAR_GET(color_grade_file).empty()) {
+    REXLOG_WARN("Colour grading off: color_grade = custom needs a .cube file in color_grade_file");
+    rex::graphics::RemovePixelShaderOverride(kFrontbufferCopyPs);
+    return;
+  }
   std::filesystem::path path = grade == "custom"
                                    ? std::filesystem::path(REXCVAR_GET(color_grade_file))
                                    : std::filesystem::path(grade + ".cube");
