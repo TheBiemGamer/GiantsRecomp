@@ -118,7 +118,7 @@ impl Music {
                 match cmd {
                     Cmd::Play(path) => {
                         if device.is_none() {
-                            device = rodio::DeviceSinkBuilder::open_default_sink().ok().map(|mut d| {
+                            device = open_sink().map(|mut d| {
                                 d.log_on_drop(false);
                                 d
                             });
@@ -164,6 +164,14 @@ impl Music {
             let _ = rx.recv_timeout(std::time::Duration::from_secs(3));
         }
     }
+}
+
+/// About 170 ms of buffer: rodio's default 50 ms underruns while a build loads every core.
+fn open_sink() -> Option<rodio::MixerDeviceSink> {
+    rodio::DeviceSinkBuilder::from_default_device()
+        .and_then(|b| b.with_buffer_size(rodio::cpal::BufferSize::Fixed(8192)).open_stream())
+        .or_else(|_| rodio::DeviceSinkBuilder::open_default_sink())
+        .ok()
 }
 
 fn open(path: &Path) -> Option<rodio::decoder::LoopedDecoder<std::io::BufReader<std::fs::File>>> {
