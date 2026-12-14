@@ -6,7 +6,7 @@ Change settings in the game's own menus under **Settings > PC Settings** (on the
 
 ## PC Settings in the game's menus
 
-**Settings > PC Settings** has five groups. Left and right change a value; the change is saved to `giantsrecomp.toml` at once. Items marked "(restart)" are used after the next start. A group with more than five items goes on over more pages: pick **More** at the bottom of the page.
+**Settings > PC Settings** has five groups. Left and right change a value; the change is saved to `giantsrecomp.toml` at once. Most changes apply at once. Render scale, 3D res. and Language are marked "(restart)": the game sets them up at startup, so they apply after the next start. A group with more than five items goes on over more pages: pick **More** at the bottom of the page.
 
 | Page | Items (setting) |
 | --- | --- |
@@ -23,7 +23,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
-| `portal_mode` | `"hybrid"` | | `"hybrid"`: the virtual portal, plus a real portal over USB as soon as you plug one in; figures on the real portal appear on the virtual one as copies, marked "(Real)" in the pause menu's **Skylanders** page. `"software"`: a virtual portal only, pick figures in the pause menu under **Skylanders**, and make new ones under **Create a Skylander**. `"usb"`: a real portal over USB only. `"none"`: no portal. The installer asks for this one. |
+| `portal_mode` | `"hybrid"` | | `"hybrid"`: the virtual portal, plus a real portal over USB as soon as you plug one in; figures on the real portal appear on the virtual one as copies, marked "(Real)" in the pause menu's **Skylanders** page. `"software"`: a virtual portal only, pick figures in the pause menu under **Skylanders**, and make new ones under **Create a Skylander**. `"usb"`: a real portal over USB only. `"none"`: no portal. The installer asks for this one. A change in the menu switches the portal at once and takes the figures off it: put them back from the pause menu. |
 | `portal_figures_dir` | `""` | | The folder the pause menu's **Skylanders** page lists `.dump` files from, including subfolders. Empty means the `figures` folder in your user data folder. **Create a Skylander** saves new figures here, in a subfolder per game, and puts each new figure on the portal. |
 | `portal_open_figures` | `true` | | Open figures when no portal. When the game asks for a Skylander ("Please put a Skylander on the Portal of Power"), the figure library opens by itself, also for player 1 in battle levels. B closes the library and shows the game's prompt again; START opens the pause menu there. The game's own prompt stays for player 2 in a battle level, and with a real portal connected in `"hybrid"` mode. |
 | `portal_figure` | `""` | | A figure dump to put on the portal at startup. The game saves its changes back to this file. |
@@ -34,9 +34,9 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
-| `resolution` | `""` | `"1920x1080"` | The window size at startup, like `"1920x1080"`, `"1440p"` or `"4k"`. The installer asks for this one. |
-| `resolution_scale` | `1` | `2` | Renders at 1x to 8x the resolution, then scales down to your window. Sharper, but harder on your GPU. The installer asks for this one. |
-| `scene_resolution` | `"native"` | | 3D resolution. `"native"` draws the 3D scene at your window's size divided by `resolution_scale`, with square pixels, up to about 1520x856 (the most the emulated EDRAM holds). `resolution_scale` then draws that scene at 2x, 3x or 4x the pixels. `"console"` draws it at the Xbox 360's 1000x600 and stretches it. A size such as `"1280x720"` also works. Needs a restart. |
+| `resolution` | `""` | `"1920x1080"` | The window size, like `"1920x1080"`, `"1440p"` or `"4k"`. A change resizes a window that is not full screen at once; a full-screen window takes the size when it leaves full screen. The installer asks for this one. |
+| `resolution_scale` | `1` | `2` | Renders at 1x to 8x the resolution, then scales down to your window. Sharper, but harder on your GPU. The installer asks for this one. Takes effect after a restart: the GPU caches and shaders are built for one scale. |
+| `scene_resolution` | `"native"` | | 3D resolution. `"native"` draws the 3D scene at your window's size divided by `resolution_scale`, with square pixels, up to about 1520x856 (the most the emulated EDRAM holds). `resolution_scale` then draws that scene at 2x, 3x or 4x the pixels. `"console"` draws it at the Xbox 360's 1000x600 and stretches it. A size such as `"1280x720"` also works. Needs a restart: the game makes its 3D render targets once, at startup. `"native"` also keeps the window size the game started with. |
 | `frame_rate_limit` | `0` | `60` | The frame rate the game runs and draws at, from `1` to `1000`. `0` means 30 FPS, the speed of the console. `1000` never limits the frame rate; the menu shows it as Off. With `game_step_floor_fix` on, the game keeps its normal speed from 20 FPS up; below 20 FPS it runs in slow motion, as on the console. |
 | `ultrawide_fov` | `true` | | On a screen wider than 16:9, shows more of the scene at the sides instead of stretching the picture. Follows the window when you resize it. |
 | `ultrawide_hud` | `true` | | On a screen wider than 16:9, moves the HUD to the screen edges and keeps menus in proportion. |
@@ -49,7 +49,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | `color_grade` | `"off"` | | Colour grading: the colour look of the 3D scene. The HUD and menus keep their colours. `"vivid"`: more colour and contrast. `"warm"`: golden light. `"cool"`: blue daylight. `"custom"`: the file in `color_grade_file`. **Vulkan only.** |
 | `color_grade_file` | `""` | | The colour lookup file `"custom"` uses: a 3D `.cube` file (the format photo and video editors export), up to 64x64x64. A full path, or a file name in the `data/color_grading` folder next to the game. Grade for the picture as it looks on screen. |
 | `vsync` | `true` | | Waits for the screen's refresh before it shows a frame, so the picture does not tear. |
-| `fullscreen` | `true` | | Starts the game in full screen. Takes effect after a restart. |
+| `fullscreen` | `true` | | Plays the game in full screen. |
 | `vulkan_device` | `-1` | | **Linux only.** The GPU to use, by number. `-1` picks one for you. On a laptop, set your discrete GPU if the game runs slowly. |
 
 ## Controls and overlays
@@ -63,7 +63,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | `pad_bind_*` | the same button | | The button the game sees when you press a controller button: `pad_bind_a`, `_b`, `_x`, `_y`, `_lb`, `_rb`, `_back`, `_start`, `_ls`, `_rs`, `_up`, `_down`, `_left`, `_right`. Values are those names, or `"none"` to turn a button off. For example `pad_bind_x = "a"` makes X act as A. The keyboard has its own `keybind_*` settings. |
 | `physical_input` | `true` | | Reads controllers, the keyboard and the mouse. `false` opens no input device: the game sees one idle controller, and only the test harness (`--harness_script`, `--harness_socket`) presses buttons. Every harness script sets it to `false`, so a test run cannot read a controller someone else is playing with. Command line only. |
 | `rumble_strength` | `100` | | Controller rumble strength in percent. `0` turns rumble off. |
-| `audio_channels` | `"auto"` | | `"auto"` plays 5.1 surround sound on a surround device and stereo on others. `"stereo"` always mixes down to two channels, for example for headphones on a surround output. Takes effect after a restart. |
+| `audio_channels` | `"auto"` | | `"auto"` plays 5.1 surround sound on a surround device and stereo on others. `"stereo"` always mixes down to two channels, for example for headphones on a surround output. A change reopens the sound output at once. |
 | `ui_scale` | `1.0` | | The size of the F3 and F7 overlays. Try `1.5` or higher on a big or high-resolution screen. Takes effect after a restart. |
 
 ## Game
@@ -80,7 +80,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | `movie_skip_with_a` | `true` | | **A** skips a story movie, as **Start** does. The Skylander movies in the menus are not affected. |
 | `cutscene_skip_always` | `false` | | Lets **Y**, the game's cutscene skip button, also skip the cutscenes the game marks as unskippable or skippable on a replay only, such as boss-phase scenes. Their skip was not tested by the developers, so a level can break. |
 | `nightmare_from_start` | `false` | | Offers Nightmare difficulty for a new game without finishing Story Mode first. Your save is not changed. |
-| `language` | `"english"` | | The game's text and voice language: `"english"`, `"french"`, `"german"`, `"italian"`, `"spanish"` (Spain), `"spanish_latam"` (Latin America), `"portuguese"`, `"dutch"`, `"swedish"`, `"norwegian"`, `"danish"` or `"finnish"`. |
+| `language` | `"english"` | | The game's text and voice language: `"english"`, `"french"`, `"german"`, `"italian"`, `"spanish"` (Spain), `"spanish_latam"` (Latin America), `"portuguese"`, `"dutch"`, `"swedish"`, `"norwegian"`, `"danish"` or `"finnish"`. Takes effect after a restart: the game loads its text and voices at startup and has no way to load them again. |
 
 ## Folders
 

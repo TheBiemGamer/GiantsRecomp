@@ -91,17 +91,16 @@ struct Setting {
   std::span<const Choice> choices;
   bool restart;  // saved now, used after a restart; the cvar keeps its value until then
 };
-// Full screen is a restart setting: its live change would resize the window from the guest thread.
 const Setting kSettings[] = {
     {PageId::kDisplay, u"Render scale (restart)", "resolution_scale", kScale, true},
     {PageId::kDisplay, u"3D res. (restart)", "scene_resolution", kScene, true},
-    {PageId::kDisplay, u"FPS limit (restart)", "frame_rate_limit", kFps, true},
+    {PageId::kDisplay, u"FPS limit", "frame_rate_limit", kFps, false},
     {PageId::kDisplay, u"Fit picture to window", "present_use_actual_aspect", kOnOff, false},
     {PageId::kDisplay, u"Show performance", "perf_overlay", kOnOff, false},
-    {PageId::kDisplay, u"Window size (restart)", "resolution", kWindowSize, true},
-    {PageId::kDisplay, u"Full screen (restart)", "fullscreen", kOnOff, true},
+    {PageId::kDisplay, u"Window size", "resolution", kWindowSize, false},
+    {PageId::kDisplay, u"Full screen", "fullscreen", kOnOff, false},
     {PageId::kDisplay, u"VSync", "vsync", kOnOff, false},
-    {PageId::kGraphics, u"Filtering (restart)", "anisotropic_override", kAniso, true},
+    {PageId::kGraphics, u"Filtering", "anisotropic_override", kAniso, false},
     {PageId::kGraphics, u"Glow strength", "bloom_strength", kBloom, false},
     {PageId::kGraphics, u"Wide view", "ultrawide_fov", kOnOff, false},
     {PageId::kGraphics, u"Wide HUD", "ultrawide_hud", kOnOff, false},
@@ -134,10 +133,10 @@ const Setting kSettings[] = {
     {PageId::kGame, u"Nightmare from start", "nightmare_from_start", kOnOff, false},
     {PageId::kGame, u"Fix speed at high FPS", "game_step_floor_fix", kOnOff, false},
     {PageId::kGame, u"Fix motion at high FPS", "frame_rate_motion_fix", kOnOff, false},
-    {PageId::kSound, u"Surround (restart)", "audio_channels", kSurround, true},
-    {PageId::kSound, u"Portal (restart)", "portal_mode", kPortalMode, true},
-    {PageId::kSound, u"Portal sound (restart)", "portal_audio", kPortalSound, true},
-    {PageId::kSound, u"Portal volume (restart)", "portal_speaker_volume", kVolume, true},
+    {PageId::kSound, u"Surround", "audio_channels", kSurround, false},
+    {PageId::kSound, u"Portal", "portal_mode", kPortalMode, false},
+    {PageId::kSound, u"Portal sound", "portal_audio", kPortalSound, false},
+    {PageId::kSound, u"Portal volume", "portal_speaker_volume", kVolume, false},
 };
 
 // A row is a setting, or a link to another page of the layout.
