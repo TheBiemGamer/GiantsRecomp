@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
@@ -28,10 +29,15 @@ namespace {
 
 constexpr uint32_t kCurrentMacro = 0x826AE584;  // OpUseMacro stores the macro it enters here
 
-enum class PageId { kTop, kDisplay, kGraphics, kControls, kGame };
+enum class PageId { kTop, kDisplay, kGraphics, kControls, kButtons, kGame, kSound };
 
-constexpr const char16_t* kPageText[] = {u"PC Settings", u"Display", u"Graphics", u"Controls", u"Game"};
-constexpr PageId kGroups[] = {PageId::kDisplay, PageId::kGraphics, PageId::kControls, PageId::kGame};
+constexpr const char16_t* kPageText[] = {u"PC Settings", u"Display", u"Graphics", u"Controls",
+                                         u"Buttons",     u"Game",    u"Sound and portal"};
+// Links come after a page's settings, in this order.
+constexpr struct {
+  PageId page, target;
+} kLinks[] = {{PageId::kTop, PageId::kDisplay}, {PageId::kTop, PageId::kGraphics}, {PageId::kTop, PageId::kControls},
+              {PageId::kTop, PageId::kGame},    {PageId::kTop, PageId::kSound},    {PageId::kControls, PageId::kButtons}};
 
 struct Choice {
   const char16_t* text;
@@ -45,12 +51,39 @@ constexpr Choice kAniso[] = {{u"Game", "-1"}, {u"Off", "0"}, {u"2x", "2"},
                              {u"4x", "3"},    {u"8x", "4"},  {u"16x", "5"}};
 constexpr Choice kBloom[] = {{u"Off", "0"}, {u"0.5", "0.5"}, {u"1.0", "1"}, {u"1.5", "1.5"},
                              {u"2.0", "2"}, {u"2.5", "2.5"}, {u"3.0", "3"}};
+constexpr Choice kButtonIcons[] = {{u"Auto", "auto"}, {u"Xbox", "xbox"}, {u"PlayStation", "playstation"},
+                                   {u"Nintendo", "nintendo"}};
 constexpr Choice kScene[] = {{u"Native", "native"}, {u"Console", "console"}};
 constexpr Choice kColour[] = {{u"Off", "off"},   {u"Vivid", "vivid"},  {u"Warm", "warm"},
                               {u"Cool", "cool"}, {u"Custom", "custom"}};
 constexpr Choice kSkipButton[] = {{u"Off", "off"}, {u"Start", "start"}, {u"A", "a"}, {u"Both", "start_or_a"}};
+constexpr Choice kWindowSize[] = {{u"Auto", ""},
+                                  {u"720p", "1280x720"},
+                                  {u"1080p", "1920x1080"},
+                                  {u"1440p", "2560x1440"},
+                                  {u"4K", "3840x2160"}};
+constexpr Choice kPercent[] = {{u"Off", "0"}, {u"25%", "25"}, {u"50%", "50"}, {u"75%", "75"}, {u"100%", "100"}};
+// Three letters at most, so the value box stays narrow next to the long label.
+constexpr Choice kVolume[] = {{u"Off", "0"}, {u"25", "0.25"}, {u"50", "0.5"}, {u"75", "0.75"}, {u"100", "1"}};
+constexpr Choice kDeadzone[] = {{u"0%", "0"},     {u"5%", "0.05"},  {u"10%", "0.1"}, {u"15%", "0.15"},
+                                {u"20%", "0.2"},  {u"25%", "0.25"}, {u"30%", "0.3"}};
+constexpr Choice kPadButton[] = {{u"A", "a"},         {u"B", "b"},       {u"X", "x"},         {u"Y", "y"},
+                                 {u"LB", "lb"},       {u"RB", "rb"},     {u"Back", "back"},   {u"Start", "start"},
+                                 {u"LS", "ls"},       {u"RS", "rs"},     {u"Up", "up"},       {u"Down", "down"},
+                                 {u"Left", "left"},   {u"Right", "right"}, {u"None", "none"}};
+constexpr Choice kSurround[] = {{u"Auto", "auto"}, {u"Off", "stereo"}};
+constexpr Choice kPortalMode[] = {{u"Both", "hybrid"}, {u"Virtual", "software"}, {u"Real", "usb"}, {u"Off", "none"}};
+constexpr Choice kPortalSound[] = {{u"On", "auto"}, {u"Off", "off"}};
+// Each language in its own name; the game's font has these letters for its own languages.
+constexpr Choice kLanguage[] = {{u"English", "english"},    {u"Fran\u00e7ais", "french"},
+                                {u"Deutsch", "german"},     {u"Italiano", "italian"},
+                                {u"Espa\u00f1ol", "spanish"}, {u"Latino", "spanish_latam"},
+                                {u"Portugu\u00eas", "portuguese"}, {u"Nederlands", "dutch"},
+                                {u"Svenska", "swedish"},    {u"Norsk", "norwegian"},
+                                {u"Dansk", "danish"},       {u"Suomi", "finnish"}};
 
-// One row on one of our pages. A page holds at most 5 rows: more would run into the title or the prompt bar.
+// One row on one of our pages. A page shows at most 5 rows (more would run into the title or the prompt
+// bar), so a longer page goes on over pages of 4 rows and a "More" link.
 struct Setting {
   PageId page;
   const char16_t* label;
@@ -58,12 +91,16 @@ struct Setting {
   std::span<const Choice> choices;
   bool restart;  // saved now, used after a restart; the cvar keeps its value until then
 };
+// Full screen is a restart setting: its live change would resize the window from the guest thread.
 const Setting kSettings[] = {
     {PageId::kDisplay, u"Render scale (restart)", "resolution_scale", kScale, true},
     {PageId::kDisplay, u"3D res. (restart)", "scene_resolution", kScene, true},
     {PageId::kDisplay, u"FPS limit (restart)", "frame_rate_limit", kFps, true},
     {PageId::kDisplay, u"Fit picture to window", "present_use_actual_aspect", kOnOff, false},
     {PageId::kDisplay, u"Show performance", "perf_overlay", kOnOff, false},
+    {PageId::kDisplay, u"Window size (restart)", "resolution", kWindowSize, true},
+    {PageId::kDisplay, u"Full screen (restart)", "fullscreen", kOnOff, true},
+    {PageId::kDisplay, u"VSync", "vsync", kOnOff, false},
     {PageId::kGraphics, u"Filtering (restart)", "anisotropic_override", kAniso, true},
     {PageId::kGraphics, u"Glow strength", "bloom_strength", kBloom, false},
     {PageId::kGraphics, u"Wide view", "ultrawide_fov", kOnOff, false},
@@ -73,24 +110,88 @@ const Setting kSettings[] = {
     {PageId::kControls, u"Movie skip button", "movie_skip_button", kSkipButton, false},
     {PageId::kControls, u"A skips story movies", "movie_skip_with_a", kOnOff, false},
     {PageId::kControls, u"Skip any cutscene", "cutscene_skip_always", kOnOff, false},
+    {PageId::kControls, u"Button icons", "button_prompts", kButtonIcons, false},
+    {PageId::kControls, u"Rumble", "rumble_strength", kPercent, false},
+    {PageId::kControls, u"Stick deadzone", "stick_deadzone", kDeadzone, false},
+    {PageId::kButtons, u"A button", "pad_bind_a", kPadButton, false},
+    {PageId::kButtons, u"B button", "pad_bind_b", kPadButton, false},
+    {PageId::kButtons, u"X button", "pad_bind_x", kPadButton, false},
+    {PageId::kButtons, u"Y button", "pad_bind_y", kPadButton, false},
+    {PageId::kButtons, u"Left bumper", "pad_bind_lb", kPadButton, false},
+    {PageId::kButtons, u"Right bumper", "pad_bind_rb", kPadButton, false},
+    {PageId::kButtons, u"Back button", "pad_bind_back", kPadButton, false},
+    {PageId::kButtons, u"Start button", "pad_bind_start", kPadButton, false},
+    {PageId::kButtons, u"Left stick press", "pad_bind_ls", kPadButton, false},
+    {PageId::kButtons, u"Right stick press", "pad_bind_rs", kPadButton, false},
+    {PageId::kButtons, u"D-pad up", "pad_bind_up", kPadButton, false},
+    {PageId::kButtons, u"D-pad down", "pad_bind_down", kPadButton, false},
+    {PageId::kButtons, u"D-pad left", "pad_bind_left", kPadButton, false},
+    {PageId::kButtons, u"D-pad right", "pad_bind_right", kPadButton, false},
+    {PageId::kGame, u"Language (restart)", "language", kLanguage, true},
     {PageId::kGame, u"Skip intro movies", "skip_intro", kOnOff, false},
     {PageId::kGame, u"Skip opening movie", "skip_opening_movie", kOnOff, false},
     {PageId::kGame, u"Faster startup", "fast_boot", kOnOff, false},
     {PageId::kGame, u"Nightmare from start", "nightmare_from_start", kOnOff, false},
     {PageId::kGame, u"Fix speed at high FPS", "game_step_floor_fix", kOnOff, false},
+    {PageId::kGame, u"Fix motion at high FPS", "frame_rate_motion_fix", kOnOff, false},
+    {PageId::kSound, u"Surround (restart)", "audio_channels", kSurround, true},
+    {PageId::kSound, u"Portal (restart)", "portal_mode", kPortalMode, true},
+    {PageId::kSound, u"Portal sound (restart)", "portal_audio", kPortalSound, true},
+    {PageId::kSound, u"Portal volume (restart)", "portal_speaker_volume", kVolume, true},
 };
+
+// A row is a setting, or a link to another page of the layout.
+struct Row {
+  int setting = -1;
+  size_t link = 0;
+};
+struct Page {
+  std::u16string title, link_text;
+  std::vector<Row> rows;
+};
+constexpr size_t kMaxRows = 5;
+
+// Adds `rows` as one page, or as a chain of pages joined by "More" links; returns the first page.
+size_t AddPages(std::vector<Page>& out, std::u16string title, std::u16string link_text, std::vector<Row> rows, int part = 1) {
+  const size_t index = out.size();
+  out.push_back({part == 1 ? title : title + u" " + std::u16string(1, char16_t(u'0' + part)), link_text, {}});
+  if (rows.size() > kMaxRows) {
+    std::vector<Row> rest(rows.begin() + kMaxRows - 1, rows.end());
+    rows.resize(kMaxRows - 1);
+    rows.push_back({-1, AddPages(out, title, u"More", std::move(rest), part + 1)});
+  }
+  out[index].rows = std::move(rows);
+  return index;
+}
+
+size_t AddGroup(std::vector<Page>& out, PageId id) {
+  std::vector<Row> rows;
+  for (size_t i = 0; i < std::size(kSettings); ++i) {
+    if (kSettings[i].page == id) rows.push_back({int(i)});
+  }
+  for (const auto& l : kLinks) {
+    if (l.page == id) rows.push_back({-1, AddGroup(out, l.target)});
+  }
+  const std::u16string title = kPageText[size_t(id)];
+  return AddPages(out, title, title, std::move(rows));
+}
+
+std::vector<Page> g_layout;
+size_t g_top = 0;  // the PC Settings page in g_layout
 
 // Rows of the General page in the pause menu: 49 high, 8 apart. The title screen's page has one
 // taller row, so our pages use these sizes in both menus. Four rows from the game's first row
 // position run into the prompt bar, so ours start higher, and a fifth row starts one row higher.
 constexpr uint32_t kWideValueArea = 130;
 constexpr float kRowHeight = 49.0f, kRowStep = 57.0f, kFirstRow = -8.0f;
-constexpr uint32_t kBarSize = (400u * 16) << 16 | 49u * 16;  // 2D size, 12.4 fixed point per axis
+// Wider than the General page's 400, so a long label and a long value such as "Nederlands" both fit.
+constexpr uint32_t kBarWidth = 460;
+constexpr uint32_t kBarSize = (kBarWidth * 16) << 16 | 49u * 16;  // 2D size, 12.4 fixed point per axis
 
 std::filesystem::path g_config_path;
 bool g_installed = false;
-uint32_t g_page_titles[std::size(kPageText)] = {};  // our StringInfos; we keep one reference each
-uint32_t g_page_heads[std::size(kPageText)] = {};  // our page defs' title objects
+std::vector<uint32_t> g_page_titles;  // per layout page, the text of links to it; we keep one reference each
+std::vector<uint32_t> g_page_heads;   // per layout page, its page def's title object
 uint32_t g_labels[std::size(kSettings)] = {};
 std::map<const char16_t*, uint32_t> g_choice_texts;
 std::map<std::string, std::string> g_pending;  // restart settings changed this session
@@ -245,22 +346,22 @@ void SetBarSize(uint32_t item, uint32_t size, float width) {
   SetF32(Member(WithMember(Member(item, "extra def data"), "grid x size"), "grid x size"), width);
 }
 
-void PointAt(GuestCalls& g, uint32_t item, PageId target) {
-  g.SetRef(Member(item, "title"), g_page_titles[size_t(target)]);
+void PointAt(GuestCalls& g, uint32_t item, size_t target) {
+  g.SetRef(Member(item, "title"), g_page_titles[target]);
   const uint32_t open = OwnEntry(g, Member(item, "extra def data"), "open menu");
-  g.SetRef(Member(open, "open menu"), g_page_heads[size_t(target)]);
+  g.SetRef(Member(open, "open menu"), g_page_heads[target]);
 }
 
 // A plain button that opens one of our pages, made from our PC Settings button (the title
 // screen's General page has no plain button to copy).
-uint32_t NewLink(GuestCalls& g, uint32_t like, PageId target) {
+uint32_t NewLink(GuestCalls& g, uint32_t like, size_t target) {
   const uint32_t item = g.Clone(like);
   if (!item) return 0;
   PointAt(g, item, target);
   const uint32_t extra = Member(item, "extra def data");
   OwnEntry(g, extra, "grid x size");
   SetF32(Member(WithMember(extra, "grid x position"), "grid x position"), 0.0f);
-  SetBarSize(item, kBarSize, 400.0f);
+  SetBarSize(item, kBarSize, float(kBarWidth));
   return item;
 }
 
@@ -296,7 +397,7 @@ uint32_t NewChoiceItem(GuestCalls& g, uint32_t like, size_t index) {
     }
   }
   g.SetRef(Member(desc, "toggled to option"), SetAt(options, uint32_t(CurrentChoice(s))));
-  SetBarSize(item, kBarSize, 400.0f);
+  SetBarSize(item, kBarSize, float(kBarWidth));
   return item;
 }
 
@@ -314,7 +415,7 @@ uint32_t NewRow(GuestCalls& g, uint32_t like, uint32_t item, float y, float heig
 }
 
 // One of our pages: a clone of the General page with our title, items and grid rows.
-void BuildPage(GuestCalls& g, uint32_t defs, uint32_t general, uint32_t pc_item, PageId id) {
+void BuildPage(GuestCalls& g, uint32_t defs, uint32_t general, uint32_t pc_item, size_t id) {
   const uint32_t toggle = ByTitle(Member(general, "menu options"), "Options_General_ShowForeign");
   const uint32_t template_rows = Member(WithMember(Member(general, "extra def data"), "rows"), "rows");
   if (!toggle || !SetCount(template_rows)) {
@@ -323,15 +424,15 @@ void BuildPage(GuestCalls& g, uint32_t defs, uint32_t general, uint32_t pc_item,
   }
   const uint32_t page = g.Clone(general);
   if (!page) return;
-  g.SetRef(Member(page, "title"), g_page_heads[size_t(id)]);
+  g.SetRef(Member(page, "title"), g_page_heads[id]);
   const uint32_t grid = OwnEntry(g, Member(page, "extra def data"), "rows");
   const uint32_t rows = Member(grid, "rows"), options = Member(page, "menu options");
   W32(Member(grid, "was finalized") + 0x20, 0);
   SetF32(Member(grid, "row base height"), kRowHeight);
   Clear(g, rows);
   Clear(g, options);
-  size_t count = id == PageId::kTop ? std::size(kGroups) : 0;
-  for (const Setting& s : kSettings) count += s.page == id;
+  const std::vector<Row>& layout_rows = g_layout[id].rows;
+  const size_t count = layout_rows.size();
   const float first = kFirstRow - kRowStep * float(count > 4 ? count - 4 : 0);
   auto add = [&](uint32_t item) {
     if (!item) return;
@@ -343,17 +444,11 @@ void BuildPage(GuestCalls& g, uint32_t defs, uint32_t general, uint32_t pc_item,
     }
     g.Release(item);
   };
-  if (id == PageId::kTop) {
-    for (PageId group : kGroups) add(NewLink(g, pc_item, group));
-  } else {
-    for (size_t i = 0; i < std::size(kSettings); ++i) {
-      if (kSettings[i].page == id) add(NewChoiceItem(g, toggle, i));
-    }
-  }
+  for (const Row& r : layout_rows) add(r.setting < 0 ? NewLink(g, pc_item, r.link) : NewChoiceItem(g, toggle, size_t(r.setting)));
   g.SetRef(Member(page, "default menu option"), SetAt(options, 0));
   g.Append(defs, page);
   g.Release(page);
-  REXLOG_INFO("game_ui: built page {} ({:08X}, {} items)", int(id), page, SetCount(options));
+  REXLOG_INFO("game_ui: built page {} ({:08X}, {} items)", id, page, SetCount(options));
 }
 
 // The "PC Settings" button on the game's Settings page, a clone of its General picture tile
@@ -368,7 +463,7 @@ uint32_t AddPcItem(GuestCalls& g, uint32_t settings_page) {
   if (!tile || SetCount(rows) < 2) return 0;
   const uint32_t item = g.Clone(tile);
   if (!item) return 0;
-  PointAt(g, item, PageId::kTop);
+  PointAt(g, item, g_top);
   const uint32_t extra = Member(item, "extra def data");
   OwnEntry(g, extra, "grid x size");
   const uint32_t look = OwnEntry(g, extra, "image sprite");
@@ -416,20 +511,22 @@ void Update(GuestCalls& g, uint32_t root) {
     if (Name(TitleString(def)) == "Options_Item_General" && !IsOurPage(def)) general = def;
   }
   if (!settings_page || !general) return;
-  for (size_t i = 0; i < std::size(kPageText); ++i) {
+  for (size_t i = 0; i < g_layout.size(); ++i) {
     // Labels are cloned from a key no page has ("Loading_Text"); headings from the General title.
-    if (!g_page_titles[i]) g_page_titles[i] = OwnString(g, SetAt(Member(settings_page, "exclude from stacks"), 0), kPageText[i]);
-    if (!g_page_heads[i]) g_page_heads[i] = OwnString(g, TitleString(general), kPageText[i]);
+    if (!g_page_titles[i]) {
+      g_page_titles[i] = OwnString(g, SetAt(Member(settings_page, "exclude from stacks"), 0), g_layout[i].link_text.c_str());
+    }
+    if (!g_page_heads[i]) g_page_heads[i] = OwnString(g, TitleString(general), g_layout[i].title.c_str());
     if (!g_page_titles[i] || !g_page_heads[i]) return;
   }
-  uint32_t pc_item = ByTitleString(Member(settings_page, "menu options"), g_page_titles[0]);
+  uint32_t pc_item = ByTitleString(Member(settings_page, "menu options"), g_page_titles[g_top]);
   const bool fresh = !pc_item;
   if (fresh && !(pc_item = AddPcItem(g, settings_page))) return;
-  for (size_t i = 0; i < std::size(kPageText); ++i) {
+  for (size_t i = 0; i < g_layout.size(); ++i) {
     const uint32_t old = ByTitleString(defs, g_page_heads[i]);
     // A new Settings page is a new visit: our pages from the last one show old values.
     if (old && fresh) g.RemoveAt(defs, uint32_t(FindEntry(defs, old)));
-    if (!old || fresh) BuildPage(g, defs, general, pc_item, PageId(i));
+    if (!old || fresh) BuildPage(g, defs, general, pc_item, i);
   }
 }
 
@@ -471,6 +568,9 @@ void ReadChoice(GuestCalls& g) {
 
 void Install(const std::filesystem::path& config_path) {
   g_config_path = config_path;
+  g_top = AddGroup(g_layout, PageId::kTop);
+  g_page_titles.assign(g_layout.size(), 0);
+  g_page_heads.assign(g_layout.size(), 0);
   g_installed = true;
 }
 

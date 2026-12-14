@@ -19,7 +19,7 @@ Once you have that:
 3. Choose your Portal of Power mode and display resolution.
 4. Launch **Giants Recompiled** from the Start Menu.
 
-Anything else can be changed later in-game by pressing **F4**.
+Anything else can be changed later in the game's own menus, under **Settings > PC Settings**.
 
 **Linux:** it's possible to build and run it on Linux with a Vulkan 1.x capable GPU, but it's experimental, so use it at your own risk. There's no installer, so you'll need to build it yourself (see [Building from source](#building-from-source)).
 
@@ -27,18 +27,18 @@ Anything else can be changed later in-game by pressing **F4**.
 
 ## Portal of Power
 
-Pick how you want to use the portal with `portal_mode`. You can set it in the installer, in-game with **F4**, or in `giantsrecomp.toml`.
+Pick how you want to use the portal with `portal_mode`. You can set it in the installer, in the game under **Settings > PC Settings > Sound and portal**, or in `giantsrecomp.toml`.
 
 | Mode | What it does |
 | --- | --- |
 | `"hybrid"` (default) | The virtual portal, plus a real Portal of Power as soon as you plug one in. Without a real portal it works like `"software"`. |
-| `"software"` | A virtual portal with your own figures, up to 16 at once. Pick figures in the pause menu under **Skylanders**, and make new ones under **Create a Skylander**. When the game asks for a Skylander, the figure library opens by itself (`portal_open_figures`). |
+| `"software"` | A virtual portal with your own figures, up to 16 at once. Pick figures in the pause menu under **Skylanders**, and make new ones under **Create a Skylander**, which puts the new figure on the portal. When the game asks for a Skylander, the figure library opens by itself (`portal_open_figures`). |
 | `"usb"` | Uses only a real Portal of Power over USB. Just plug it in, no driver changes needed. Tested with a Wii U Traptanium portal. |
 | `"none"` | No portal at all. |
 
 **Want to use your real figures without the toy?** In `"hybrid"` mode, each figure you put on a real portal is copied to the `real` folder in your figures folder, and the game's progress is saved both to the toy and to that copy. Use the copy later in `"software"` mode, from the pause menu's **Skylanders** page. `"usb"` mode makes no copies.
 
-Before the game first saves over a figure file in a session, and every 30 minutes after that, it keeps a backup (the newest 10 per figure). To restore one, put the figure on the portal, open its page (pause menu, **Skylanders**, **On the portal**, the figure) and choose **Backups**. **Delete** on that page lifts the figure off and moves its file to `Backups/Deleted` next to your figures folder; **Restore <name>** at the end of the **On the portal** page brings it back.
+Before the game first saves over a figure file in a session, and every 30 minutes after that, it keeps a backup (the newest 10 per figure). To restore one, put the figure on the portal, open its page (pause menu, **Skylanders**, the middle card, which names the figures on the portal, then the figure) and choose **Backups**. **Delete** on that page lifts the figure off and moves its file to `Backups/Deleted` next to your figures folder; **Restore <name>** at the end of the middle card's page brings it back.
 
 **Rename** on that page gives a figure in play a nickname. It opens the game's own nickname keyboard; **Done!** saves the name to the figure file. The game shows the same screen when you press Back in play and choose **Manage**, **Nickname**. For a figure from another save, the game may first ask whether to show visiting nicknames.
 
@@ -53,7 +53,6 @@ These keys work no matter what you're playing with:
 | Key | What it does |
 | --- | --- |
 | **F3** | Shows FPS and frame time |
-| **F4** | Opens the settings overlay |
 | **F7** | Achievements |
 
 ### Playing with keyboard and mouse
@@ -83,7 +82,7 @@ With `mnk_mode = true` (on in the settings file you get), your keyboard works as
 
 ## Settings
 
-The easiest way to change settings is to press **F4** in-game. Everything is saved in `giantsrecomp.toml`, which lives next to `giantsrecompiled.exe`:
+The easiest way to change settings is in the game's own menus, under **Settings > PC Settings** on the title screen or in the pause menu. Everything is saved in `giantsrecomp.toml`, which lives next to `giantsrecompiled.exe`:
 
 - **If you used the installer:** `%LOCALAPPDATA%\Programs\Giants Recompiled`
 - **If you built from source:** in your build folder (for example `out\build\win-amd64-release`). CMake creates it when you configure the build, as a copy of [`giantsrecomp.toml.example`](giantsrecomp.toml.example), and an existing file is never overwritten.
@@ -98,7 +97,7 @@ The easiest way to change settings is to press **F4** in-game. Everything is sav
 | --- | --- |
 | The game won't start and says it's the wrong version | Only Skylanders Giants **v1.0 (USA/EU)** works. |
 | Parts of the screen, or all of it, are blank | Set `gpu_allow_invalid_fetch_constants = true`. |
-| Overlay text is too small | Raise `ui_scale` in the F4 menu. |
+| F3 or F7 overlay text is too small | Raise `ui_scale` in `giantsrecomp.toml`. |
 | It's slow or stuttery | Use the **Release** build. Some stutter the first time an effect shows up is normal and gets better the second time. Cutscenes are the heaviest part. |
 | Ultrawide: cutscene movies look stretched | Known limit for now. The game itself fits any window shape. |
 | Linux: the screen has a red tint | Known bug, and it isn't fixed yet. It shows up from the title screen onward. |
