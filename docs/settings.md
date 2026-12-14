@@ -56,6 +56,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | `keybind_*` | see [Controls](../README.md#playing-with-keyboard-and-mouse) | | The key or keys for one controller button, for example `keybind_a = "LMB,Space"`. |
 | `stick_deadzone` | `0.10` | | How far a stick must move from the centre before the game sees it, from `0.0` to `0.5` of full travel. The zone is round, so diagonals keep their direction, and movement starts smoothly at its edge. Raise it if your character creeps on an idle controller. |
 | `pad_bind_*` | the same button | | The button the game sees when you press a controller button: `pad_bind_a`, `_b`, `_x`, `_y`, `_lb`, `_rb`, `_back`, `_start`, `_ls`, `_rs`, `_up`, `_down`, `_left`, `_right`. Values are those names, or `"none"` to turn a button off. For example `pad_bind_x = "a"` makes X act as A. The keyboard has its own `keybind_*` settings. |
+| `physical_input` | `true` | | Reads controllers, the keyboard and the mouse. `false` opens no input device: the game sees one idle controller, and only the test harness (`--harness_script`, `--harness_socket`) presses buttons. Every harness script sets it to `false`, so a test run cannot read a controller someone else is playing with. Command line only. |
 | `rumble_strength` | `100` | | Controller rumble strength in percent. `0` turns rumble off. |
 | `ui_scale` | `1.0` | | The size of the F3, F4 and F7 overlays. Try `1.5` or higher on a big or high-resolution screen. Takes effect after a restart. |
 

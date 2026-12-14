@@ -203,7 +203,7 @@ def run_level(level, a, out):
            "env", "SDL_VIDEODRIVER=x11", f"LD_LIBRARY_PATH={b.parent}:{ROOT}/thirdparty/rexglue-sdk/out/linux-amd64",
            "gamescope", "--backend", "headless", "-W", a.size.split("x")[0], "-H", a.size.split("x")[1], "--", str(b),
            "--game_data_root", str(farm), "--user_data_root", str(userdata),
-           "--audio_mute",
+           "--audio_mute", "--physical_input=false",
            "--harness_socket", str(sock), "--log_file", str(log), *portal, *a.game_args]
     r = {"level": level, "kind": kind(level), "reached_gameplay": False, "gameplay_s": None, "crash": False,
          "hang": False, "exit_code": None, "frames": 0, "fps": None, "fps_gameplay": None, "max_stall_s": 0.0,
