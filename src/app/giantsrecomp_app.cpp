@@ -39,7 +39,8 @@ REXCVAR_DEFINE_DOUBLE(ui_scale, 1.0, "UI",
 
 REXCVAR_DEFINE_BOOL(physical_input, true, "Input",
                     "Reads controllers, the keyboard and the mouse. Off: the game sees one idle "
-                    "controller, and only the test harness can press buttons")
+                    "controller, only the test harness can press buttons, and portal_mode "
+                    "defaults to software")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 std::unique_ptr<rex::ui::WindowedApp> GiantsrecompApp::Create(rex::ui::WindowedAppContext& ctx) {
@@ -63,6 +64,10 @@ void GiantsrecompApp::OnPreSetup(rex::RuntimeConfig& config) {
 
 std::optional<rex::PathConfig> GiantsrecompApp::OnFinalizePaths(
     const rex::PathConfig& defaults, std::function<void(rex::PathConfig)> resume) {
+  // The game binds textures whose fetch constant type is 0 on most draws; the SDK skips them
+  // unless this is on. Set here because the flag lives in the GPU plugin, loaded after OnPreSetup.
+  // A program default, so a settings file or --flag still wins.
+  rex::cvar::SetFlagAsProgramDefault("gpu_allow_invalid_fetch_constants", "true");
   // Runs after the window opens and before the GPU starts: a 3D scene above 2048 EDRAM tiles needs
   // the 4096-tile EDRAM, which costs about 4 ms per frame at resolution_scale 2 when not needed.
   if (!rex::cvar::HasNonDefaultValue("edram_tile_count")) {
@@ -77,6 +82,10 @@ std::optional<rex::PathConfig> GiantsrecompApp::OnFinalizePaths(
 }
 
 void GiantsrecompApp::OnPostSetup() {
+  // Harness games run without physical input; the default hybrid mode would claim the player's real
+  // portal and could save to a figure on it. A portal_mode from the command line or config still wins.
+  if (!REXCVAR_GET(physical_input) && rex::cvar::SetFlagAsProgramDefault("portal_mode", "software"))
+    REXLOG_INFO("Portal: software, because physical_input is off and nothing set portal_mode");
   skylanders::InstallPortal(user_data_root() / "figures");
   giantsrecomp::harness::Install(runtime());
   giantsrecomp::InstallColorGrading(rex::filesystem::GetExecutableFolder() / "data" / "color_grading");
@@ -89,13 +98,6 @@ void GiantsrecompApp::OnPostSetup() {
   // the host's presentation rate, which is a different clock than the guest's and would have
   // reported host FPS mislabeled as "Guest".
   SetGuestFrameStats([this] { return ComputeFrameStats(); });
-  // Default to 16x anisotropic filtering (the SDK defaults to 4x): ground and floor textures seen
-  // at a shallow angle stay sharp, for a negligible cost on PC GPUs. Only when the user hasn't set
-  // it themselves.
-  if (!rex::cvar::HasNonDefaultValue("anisotropic_override") &&
-      !rex::cvar::SetFlagByName("anisotropic_override", "5")) {
-    REXLOG_WARN("Could not set anisotropic_override to 16x");
-  }
 }
 
 void GiantsrecompApp::OnConfigureFonts(ImFontAtlas* atlas) {
