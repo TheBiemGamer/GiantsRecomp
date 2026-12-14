@@ -23,7 +23,8 @@ def make_fe_rom():
 
 class Game:
     def __init__(self, extra=(), exit_after=900, log="out/ui1/game.log"):
-        rom = make_fe_rom()
+        # UI_LEVEL=1 boots rom/ as it is (Level 213, portal prompt) instead of the front end.
+        rom = os.path.join(ROOT, "rom") if os.environ.get("UI_LEVEL") else make_fe_rom()
         self.slot = None
         if not os.environ.get("GAME_SLOT_HELD"):  # set when started under gamelock.sh
             # A functional slot; the old exclusive lock counted as a timing run and stalled other agents.
