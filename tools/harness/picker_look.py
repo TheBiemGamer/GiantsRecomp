@@ -115,7 +115,7 @@ def pick(element, image, pad="input"):
 
 def play(secs=18):
     time.sleep(secs)
-    g.cmd("input lx=0.0,ly=1.0 60")
+    g.cmd("input ly=1.0 60")
     time.sleep(3)
 
 

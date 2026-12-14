@@ -37,7 +37,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
 | `resolution` | `""` | `"1920x1080"` | The window size at startup, like `"1920x1080"`, `"1440p"` or `"4k"`. The installer asks for this one. |
-| `resolution_scale` | `1` | `2` | Renders at 1x to 8x the resolution, then scales down to your window. Sharper, but harder on your GPU. The installer asks for this one. |
+| `resolution_scale` | `1` | | Renders at 1x to 8x the resolution, then scales down to your window. Sharper, but harder on your GPU. The installer asks for this one. |
 | `scene_resolution` | `"native"` | | 3D resolution. `"native"` draws the 3D scene at your window's size divided by `resolution_scale`, with square pixels, up to about 1520x856 (the most the emulated EDRAM holds). `resolution_scale` then draws that scene at 2x, 3x or 4x the pixels. `"console"` draws it at the Xbox 360's 1000x600 and stretches it. A size such as `"1280x720"` also works. Needs a restart. |
 | `frame_rate_limit` | `0` | `60` | The frame rate the game runs and draws at, from `1` to `1000`. `0` means 30 FPS, the speed of the console. `1000` never limits the frame rate; the menu shows it as Off. With `game_step_floor_fix` on, the game keeps its normal speed from 20 FPS up; below 20 FPS it runs in slow motion, as on the console. |
 | `ultrawide_fov` | `true` | | On a screen wider than 16:9, shows more of the scene at the sides instead of stretching the picture. Follows the window when you resize it. |
@@ -45,7 +45,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | `present_use_actual_aspect` | `true` | | On a screen wider than 16:9, shows the picture at the window's shape, so the ultrawide picture is not squeezed. |
 | `present_effect` | `"bilinear"` | | How the picture is scaled to your window: `"bilinear"` (smooth), `"cas"` (sharpened) or `"fsr"` (AMD FSR 1, a sharper upscale when the window is larger than the picture the game draws; it shows colour banding in the sky for now). |
 | `present_cas_additional_sharpness` | `0.0` | | Extra sharpness with `"cas"`, from `0.0` to `1.0`. |
-| `anisotropic_override` | `5` | `5` | Texture sharpness at a shallow angle: `5` = 16x, `4` = 8x, `2` = 2x, `1` = 1x, `0` = off, `-1` = what the game asks for. |
+| `anisotropic_override` | `5` | | Texture sharpness at a shallow angle: `5` = 16x, `4` = 8x, `3` = 4x, `2` = 2x, `1` = 1x, `0` = off, `-1` = what the game asks for. |
 | `gpu_allow_invalid_fetch_constants` | `true` | | Draws textures whose GPU fetch constant has the "invalid" type, as the console does. With it off, those textures are skipped and the log warns once per texture. Keep it on. |
 | `bloom_strength` | `1.0` | | Strength of the glow around bright areas, from `0.0` (off) to `3.0`. `1.0` is the game's own. |
 | `color_grade` | `"off"` | | Colour grading: the colour look of the 3D scene. The HUD and menus keep their colours. `"vivid"`: more colour and contrast. `"warm"`: golden light. `"cool"`: blue daylight. `"custom"`: the file in `color_grade_file`. **Vulkan only.** |

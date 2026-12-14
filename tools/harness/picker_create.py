@@ -108,7 +108,7 @@ else:
     state("B after the pick")
     for i in range(3):
         time.sleep(8)
-        g.cmd("input lx=0.0,ly=1.0 60")
+        g.cmd("input ly=1.0 60")
         time.sleep(2)
         state(f"play {10 * (i + 1)}s")
         shot(f"play_{10 * (i + 1)}s")
