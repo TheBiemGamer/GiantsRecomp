@@ -45,6 +45,7 @@ mnk_mode = true
 ["Game"]
 skip_intro = true                         # skip the Activision and Toys for Bob logo movies
 # fast_boot = true                        # close the copyright screen once the title is loaded
+# native_decompress = true                # unpack the game's data with native code, for faster loading
 # skip_opening_movie = false              # skip the opening movie of a new game
 # frame_rate_motion_fix = true            # camera follow and attack lunges at console speed at any frame rate
 # movie_skip_button = "off"               # button that ends a movie: off, start, a, start_or_a
