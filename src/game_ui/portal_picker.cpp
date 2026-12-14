@@ -1471,6 +1471,8 @@ void CloseAll(PPCContext& ctx, uint8_t* base, uint32_t root, const std::string& 
   if (!closable || now - g_close_t0 > std::chrono::seconds(10)) {
     if (closable) REXLOG_WARN("portal picker: the menus did not close");
     REXLOG_INFO("portal picker: close-all ends on '{}'", Name(TitleOf(top)));
+    // A library the prompt opened has no pause menu under it; a pending unpause would close the next one at once.
+    if (!g_unpause_set) g_unpause = false;
     g_close_all = false;
     GuestCalls g(ctx, base);
     RestoreBacks(g);
