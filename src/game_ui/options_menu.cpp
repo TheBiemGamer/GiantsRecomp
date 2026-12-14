@@ -40,12 +40,12 @@ struct Choice {
 constexpr Choice kOnOff[] = {{u"No", "false"}, {u"Yes", "true"}};  // shown with the game's own No/Yes
 constexpr Choice kScale[] = {{u"1x", "1"}, {u"2x", "2"}, {u"3x", "3"}, {u"4x", "4"}};
 constexpr Choice kFps[] = {{u"30", "0"},    {u"60", "60"},   {u"120", "120"},
-                           {u"144", "144"}, {u"165", "165"}, {u"240", "240"}, {u"Unlimited", "1000"}};  // 1000 never caps
+                           {u"144", "144"}, {u"165", "165"}, {u"240", "240"}, {u"Off", "1000"}};  // 1000 never caps
 constexpr Choice kAniso[] = {{u"Game", "-1"}, {u"Off", "0"}, {u"2x", "2"},
                              {u"4x", "3"},    {u"8x", "4"},  {u"16x", "5"}};
 constexpr Choice kBloom[] = {{u"Off", "0"}, {u"0.5", "0.5"}, {u"1.0", "1"}, {u"1.5", "1.5"},
                              {u"2.0", "2"}, {u"2.5", "2.5"}, {u"3.0", "3"}};
-constexpr Choice kSkipButton[] = {{u"Off", "off"}, {u"Start", "start"}, {u"A", "a"}, {u"Start or A", "start_or_a"}};
+constexpr Choice kSkipButton[] = {{u"Off", "off"}, {u"Start", "start"}, {u"A", "a"}, {u"Both", "start_or_a"}};
 
 // One row on one of our pages. A page holds at most 5 rows: more would run into the title or the prompt bar.
 struct Setting {
@@ -57,18 +57,18 @@ struct Setting {
 };
 const Setting kSettings[] = {
     {PageId::kDisplay, u"Render scale (restart)", "resolution_scale", kScale, true},
-    {PageId::kDisplay, u"Frame rate limit (restart)", "frame_rate_limit", kFps, true},
-    {PageId::kDisplay, u"Correct game speed at high frame rates", "game_step_floor_fix", kOnOff, false},
+    {PageId::kDisplay, u"FPS limit (restart)", "frame_rate_limit", kFps, true},
+    {PageId::kDisplay, u"Fix speed at high FPS", "game_step_floor_fix", kOnOff, false},
     {PageId::kDisplay, u"Fit picture to window", "present_use_actual_aspect", kOnOff, false},
     {PageId::kDisplay, u"Show performance", "perf_overlay", kOnOff, false},
-    {PageId::kGraphics, u"Texture filter (restart)", "anisotropic_override", kAniso, true},
+    {PageId::kGraphics, u"Filtering (restart)", "anisotropic_override", kAniso, true},
     {PageId::kGraphics, u"Glow strength", "bloom_strength", kBloom, false},
     {PageId::kGraphics, u"Wide view", "ultrawide_fov", kOnOff, false},
     {PageId::kGraphics, u"Wide HUD", "ultrawide_hud", kOnOff, false},
     {PageId::kControls, u"Keyboard as controller", "mnk_mode", kOnOff, false},
     {PageId::kControls, u"Movie skip button", "movie_skip_button", kSkipButton, false},
     {PageId::kControls, u"A skips story movies", "movie_skip_with_a", kOnOff, false},
-    {PageId::kControls, u"Allow skipping every cutscene", "cutscene_skip_always", kOnOff, false},
+    {PageId::kControls, u"Skip any cutscene", "cutscene_skip_always", kOnOff, false},
     {PageId::kGame, u"Skip intro movies", "skip_intro", kOnOff, false},
     {PageId::kGame, u"Skip opening movie", "skip_opening_movie", kOnOff, false},
     {PageId::kGame, u"Faster startup", "fast_boot", kOnOff, false},
@@ -78,6 +78,7 @@ const Setting kSettings[] = {
 // Rows of the General page in the pause menu: 49 high, 8 apart. The title screen's page has one
 // taller row, so our pages use these sizes in both menus. Four rows from the game's first row
 // position run into the prompt bar, so ours start higher, and a fifth row starts one row higher.
+constexpr uint32_t kWideValueArea = 130;
 constexpr float kRowHeight = 49.0f, kRowStep = 57.0f, kFirstRow = -8.0f;
 constexpr uint32_t kBarSize = (400u * 16) << 16 | 49u * 16;  // 2D size, 12.4 fixed point per axis
 
@@ -201,6 +202,14 @@ int SettingIndex(uint32_t item_def) {
 
 bool IsOnOff(const Setting& s) { return s.choices.data() == kOnOff; }
 
+// The template's value box (its "option display area", 90) holds three letters; the game squeezes longer values.
+bool HasLongChoice(const Setting& s) {
+  for (const Choice& c : s.choices) {
+    if (std::char_traits<char16_t>::length(c.text) > 3) return true;
+  }
+  return false;
+}
+
 std::string CurrentValue(const Setting& s) {
   auto it = g_pending.find(s.cvar);
   return it != g_pending.end() ? it->second : rex::cvar::GetFlagByName(s.cvar);
@@ -264,6 +273,7 @@ uint32_t NewChoiceItem(GuestCalls& g, uint32_t like, size_t index) {
   if (!desc) return item;
   // The template's toggle action changes its own game flag; our value is read back instead.
   Clear(g, Member(desc, "toggle action macros"));
+  if (HasLongChoice(s)) W32(Member(desc, "option display area") + 0x20, kWideValueArea);
   const uint32_t options = Member(desc, "options");  // {string, set val to}; No = 0, Yes = 1
   if (!IsOnOff(s)) {
     const uint32_t first = SetAt(options, 0);

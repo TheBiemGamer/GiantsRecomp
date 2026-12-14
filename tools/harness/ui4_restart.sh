@@ -1,6 +1,6 @@
 #!/bin/sh
 # After ui4_check.sh: on a new run, the saved values come back in PC Settings, and the title screen
-# shows the frame rate readout with the Unlimited limit. Shots go to out/ui4/ (UI3_OUT).
+# shows the frame rate readout with no frame rate limit. Shots go to out/ui4/ (UI3_OUT).
 . "$(dirname "$0")/ui3_lib.sh"
 group() { { focus "'focus_text': '$1'" ddown || focus "'focus_text': '$1'" dup; } && open_text "$1"; }
 title_settings; focus "'PC Settings'" ddown; open_text "PC Settings"

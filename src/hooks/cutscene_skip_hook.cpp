@@ -23,7 +23,7 @@
 #include "script_objects.h"
 
 REXCVAR_DEFINE_BOOL(cutscene_skip_always, false, "Game",
-                    "Allow skipping every cutscene: the skip button also ends cutscenes the game "
+                    "Skip any cutscene: the skip button also ends cutscenes the game "
                     "only lets you skip on a replay, or not at all.");
 
 namespace {
