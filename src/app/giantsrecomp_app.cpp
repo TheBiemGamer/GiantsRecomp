@@ -12,6 +12,7 @@
 #include <rex/logging.h>
 #include <rex/memory/utils.h>
 #include <rex/system/kernel_state.h>
+#include <rex/ui/keybinds.h>
 #include <rex/ui/window.h>
 
 #include "app/color_grade.h"
@@ -85,7 +86,7 @@ void GiantsrecompApp::OnConfigureFonts(ImFontAtlas* atlas) {
   // The SDK's built-in font (ProggyTiny, forced OversampleH/V=1 + PixelSnapH) is a tiny debug
   // font with no antialiasing. Add a real, readable, antialiased font (ImFontConfig's default
   // oversampling applies since we don't override it) and make it the default everywhere,
-  // including the SDK's own F3/console/F4/F7 overlays.
+  // including the SDK's own F3/console/F7 overlays.
   const float font_size = 18.0f * float(REXCVAR_GET(ui_scale));
   ImFont* font = nullptr;
 #ifdef _WIN32
@@ -127,6 +128,8 @@ void GiantsrecompApp::OnConfigureStyle(ImGuiStyle& imgui_style, rex::ui::Style& 
 }
 
 void GiantsrecompApp::OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) {
+  // Settings live in the game's own menus (Settings > PC Settings), so the SDK's F4 overlay is off.
+  rex::ui::UnregisterBind("bind_settings");
   // Figures are managed in the pause menu; only the warning that a figure file could not be saved stays.
   // Never freed, like the portals: destroying it during static destruction would touch a drawer that is gone.
   new skylanders::SaveErrorBanner(drawer);

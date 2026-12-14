@@ -1,32 +1,78 @@
-# Copy next to giantsrecompiled.exe, rename to "giantsrecomp.toml". Full docs in README.md.
-# The in-game Settings overlay (F4) reads and writes this same file.
+# Copy next to giantsrecompiled.exe and rename it to "giantsrecomp.toml". docs/settings.md explains every setting.
+# The game's Settings > PC Settings menu reads and writes this file. A line that starts with # shows the default.
 
 ["Portal"]
-portal_mode = "hybrid"                    # "hybrid" (virtual + real portal), "software", "usb" (real portal only), or "none"
-portal_figures_dir = ""                   # empty = "figures" next to your saves
-# portal_figure = "C:\\path\\to\\Skylander.dump"  # loads this dump onto the portal at startup
+# The portal: "hybrid" (virtual and real), "software" (virtual only), "usb" (real only) or "none".
+portal_mode = "hybrid"
+
+# The folder the pause menu lists figures from; empty means "figures" in your user data folder.
+portal_figures_dir = ""
+
+# A figure file to put on the portal at startup; empty puts none there.
+# portal_figure = ""
+
+# Portal sound: "auto" plays it on the real portal or your PC speakers, "off" mutes it.
+# portal_audio = "auto"
+
+# Volume of the portal sound on your PC speakers, from 0.0 to 1.0.
+# portal_speaker_volume = 1.0
 
 ["Graphics"]
-resolution = "1920x1080"                  # startup window size
-resolution_scale = 1                      # 1-8 supersample multiplier, 1 = off
-scene_resolution = "native"               # 3D picture: "native" fits the window, "console" is 1000x600
-frame_rate_limit = 60                     # 0 = 30 FPS (the console speed)
-gpu_allow_invalid_fetch_constants = true  # works around a GPU quirk, on by default
-ultrawide_fov = true                      # widen the camera to the window's aspect ratio
-ultrawide_hud = true                      # lay out the HUD and menus for the real screen width
-# vulkan_device = -1                      # GPU index for multi-GPU systems, -1 = auto-pick
-# bloom_strength = 1.0                    # glow around bright areas: 0 = off, 1 = the game's, up to 3
-# color_grade = "off"                     # colour look of the 3D scene: off, vivid, warm, cool or custom
-# color_grade_file = ""                   # the .cube file color_grade = "custom" uses
+# The window size at startup, such as "1920x1080", "1440p" or "4k"; empty picks one for you.
+resolution = "1920x1080"
+
+# Renders at 1x to 8x the resolution, then scales down to the window.
+resolution_scale = 1
+
+# The 3D picture size: "native" fits the window, "console" is the Xbox 360's 1000x600.
+scene_resolution = "native"
+
+# The frame rate limit, from 1 to 1000; 0 means 30 FPS, the console speed.
+frame_rate_limit = 60
+
+# Fixes parts of the scene showing up blank; keep it on.
+gpu_allow_invalid_fetch_constants = true
+
+# Shows more of the scene at the sides on a screen wider than 16:9.
+ultrawide_fov = true
+
+# Moves the HUD to the screen edges on a screen wider than 16:9.
+ultrawide_hud = true
+
+# The GPU to use, by number; -1 picks one for you (Linux only).
+# vulkan_device = -1
+
+# Glow around bright areas, from 0.0 (off) to 3.0; 1.0 is the game's own.
+# bloom_strength = 1.0
+
+# The colour look of the 3D scene: "off", "vivid", "warm", "cool" or "custom".
+# color_grade = "off"
+
+# The .cube file that color_grade = "custom" uses.
+# color_grade_file = ""
 
 ["GPU"]
-anisotropic_override = 5                  # texture filtering: 5 = 16x, 3 = 4x, 0 = off
+# Texture sharpness at a shallow angle: 5 = 16x, 4 = 8x, 3 = 4x, 2 = 2x, 0 = off, -1 = the game's choice.
+anisotropic_override = 5
+
+# Waits for the screen's refresh, so the picture does not tear.
+# vsync = true
 
 ["UI"]
-# ui_scale = 1.5                          # ImGui overlay font/widget scale
+# The size of the F3 and F7 overlays; a change takes effect after a restart.
+# ui_scale = 1.0
+
+["UI/Window"]
+# Starts the game in full screen.
+# fullscreen = true
 
 ["UI/Presenter"]
-present_use_actual_aspect = true          # show the frame at the window's real aspect ratio
+# Shows the picture at the window's shape on a screen wider than 16:9.
+present_use_actual_aspect = true
+
+["Audio"]
+# Surround sound: "auto" uses 5.1 on a surround device, "stereo" always mixes down to two channels.
+# audio_channels = "auto"
 
 ["Input"]
 # Lets the keyboard and mouse act as a controller.
@@ -39,19 +85,43 @@ mnk_mode = true
 # rumble_strength = 100
 
 ["Input/Controller buttons"]
-# The button the game sees for each controller button, for example pad_bind_x = "a" swaps in A.
+# The button the game sees for each controller button, for example pad_bind_x = "a" makes X act as A.
 # pad_bind_x = "x"
 
 ["Game"]
-skip_intro = true                         # skip the Activision and Toys for Bob logo movies
-# fast_boot = true                        # close the copyright screen once the title is loaded
-# skip_opening_movie = false              # skip the opening movie of a new game
-# frame_rate_motion_fix = true            # camera follow and attack lunges at console speed at any frame rate
-# movie_skip_button = "off"               # button that ends a movie: off, start, a, start_or_a
-# perf_overlay = false                    # show the frame rate, frame time and 1% low in the top-left corner
-# movie_skip_with_a = true                # A skips a story movie, like Start
-# cutscene_skip_always = false            # Y also skips cutscenes the game marks as unskippable
-# nightmare_from_start = false            # offer Nightmare for a new game; the save is not changed
+# The game's text and voice language, such as "english", "german" or "dutch".
+# language = "english"
+
+# Skips the Activision and Toys for Bob logo movies at startup.
+skip_intro = true
+
+# Closes the copyright screen as soon as the title screen is loaded.
+# fast_boot = true
+
+# Skips the opening movie of a new game.
+# skip_opening_movie = false
+
+# Keeps the game at its normal speed above 120 FPS.
+# game_step_floor_fix = true
+
+# Keeps the camera follow and attack lunges at the console's speed at any frame rate.
+# frame_rate_motion_fix = true
+
+# The button that ends a movie: "off", "start", "a" or "start_or_a".
+# movie_skip_button = "off"
+
+# A skips a story movie, as Start does.
+# movie_skip_with_a = true
+
+# Y also skips the cutscenes the game marks as unskippable.
+# cutscene_skip_always = false
+
+# Offers Nightmare for a new game; your save is not changed.
+# nightmare_from_start = false
+
+# Shows the frame rate, frame time and 1% low in the top-left corner.
+# perf_overlay = false
 
 ["Runtime"]
-# user_data_root = "C:\\path\\to\\folder" # empty = Documents\giantsrecomp
+# Where saves, the shader cache and figures go; empty means Documents\giantsrecomp or ~/.local/share/giantsrecomp.
+# user_data_root = ""
