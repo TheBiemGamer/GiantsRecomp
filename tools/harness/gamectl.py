@@ -180,11 +180,11 @@ def game_state(run):
 
 
 def menu_do(run, action, *args):
-    """state, items, title, story [slot], pause, settings, general, pc, press <button>, focus <text> <button>."""
+    """state, items, title, story [slot], pause, settings, general, graphics, press <button>, focus <text> <button>."""
     with connect(run) as ctl:
         m = menu.Menu(ctl, paths(run)["log"])
         fn = {"state": m.state, "items": m.items, "title": m.title_menu, "story": m.story, "pause": m.pause_menu,
-              "settings": m.settings, "general": m.general, "pc": m.pc_settings, "press": m.press,
+              "settings": m.settings, "general": m.general, "graphics": m.graphics, "press": m.press,
               "focus": m.focus}[action]
         try:
             return fn(*args)
@@ -243,7 +243,7 @@ TOOLS = {
     "menu": ("Menu helper. action: state (open page, focused item and its text), items (items of the open "
              "page), title (boot to the title main menu), story (title main menu into gameplay; arg: save slot, "
              "default 1), pause (open the pause menu in gameplay), settings, "
-             "general (Settings > General), pc (Settings > PC Settings, if present), press (arg: a b left right "
+             "general (Settings > General), graphics (Settings > Graphics, if present), press (arg: a b left right "
              "up down start), focus (arg: text, arg2: button).",
              {"action": S, "arg": S, "arg2": S},
              lambda r, a: menu_do(r, a["action"], *[a[k] for k in ("arg", "arg2") if a.get(k)])),

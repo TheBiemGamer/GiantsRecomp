@@ -1,5 +1,5 @@
 """Menu helpers for a running game: read the open menu page and its items, press buttons, and walk
-to the pages UI checks need (pause menu, Settings > General, PC Settings). Standard library only.
+to the pages UI checks need (pause menu, Settings > General, Settings > Graphics). Standard library only.
 
 `ctl` is a common.Ctl (or anything with cmd()); `log` is the run's --log_file, where game_ui logs the
 address of the "menu control data" structure (UI2 report). Layouts from ui1_page.py and ui2_dump.py.
@@ -178,12 +178,12 @@ class Menu:
         self.focus("Options_Item_General", "up", tries=8)
         return self.open("Options_Item_General")
 
-    def pc_settings(self):
-        """Settings > PC Settings if the Settings page has it; otherwise present is False."""
+    def graphics(self):
+        """Settings > Graphics if the Settings page has that tile; otherwise present is False."""
         self.settings()
-        pc = [i for i in self.items() if "PC" in i["key"] or "PC" in i["text"]]
-        if not pc:
+        tile = [i for i in self.items() if i["text"] == "Graphics"]
+        if not tile:
             return {"present": False, "settings_items": self.items()}
-        self.focus(pc[0]["key"] or pc[0]["text"], "down", tries=12)
+        self.focus(tile[0]["text"], "down", tries=12)
         self.press("a", wait=60)
         return {"present": True, **self.state()}

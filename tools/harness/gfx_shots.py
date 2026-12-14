@@ -69,7 +69,7 @@ def main():
     if a.script:
         opts["harness_script"] = a.script
     # "--name value" is not parsed for late-registered cvars, so every option uses "--name=value".
-    game = [os.path.join(CLONE, a.build, "giantsrecompiled"), "--audio_mute", "--physical_input=false"]
+    game = [os.path.join(CLONE, a.build, "giantsrecompiled"), "--audio_mute", "--physical_input=false", "--portal_mode=software"]
     game += [f"--{k}={v}" for k, v in opts.items()] + a.extra.split()
     cmd = ["gamescope", "--backend", "headless", "-W", w, "-H", h, "--"] + game
     env = dict(os.environ, SDL_VIDEODRIVER="x11",
