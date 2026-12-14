@@ -12,6 +12,7 @@
 #include "game_ui/portal_picker.h"
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <chrono>
 #include <filesystem>
@@ -126,6 +127,7 @@ int g_open_element = -1;
 std::vector<Choice> g_coll_choices;      // carousel items (game page defs, deleted with the Collection)
 uint32_t g_elem_titles[8] = {};
 uint32_t g_portal_title = 0;
+uint32_t g_portal_item = 0, g_card_page = 0;  // the grid's centre card, and the grid page whose card was sized
 // "Create a Skylander": a second pause item that runs the same Collection load, where the game's own
 // carousels (every character of the element) make a new figure file instead.
 uint32_t g_item_create = 0;      // its title
@@ -1203,6 +1205,7 @@ void RewriteGrid(GuestCalls& g, uint32_t grid) {
     } else if (key == "Sky2CollectionMenu_ItemTotal") {
       g_grid_elem[item] = -1;
       PortalCard(g, item);
+      g_portal_item = item;
       // Opening the portal page with nothing on the portal floods access violations (seen at the prompt).
       if (OccupiedSlots().empty()) {
         ClearSet(g, Member(item, "button action macros"));
@@ -1350,6 +1353,29 @@ void UpdateCollection(GuestCalls& g, uint32_t defs) {
 // The game frees the archive after this; nothing of ours points into it.
 uint32_t g_total_page = 0;  // the carousel whose header count is ours
 
+// Two names ("P2: ...") on the centre card run past its bottom edge; the name sprite is drawn smaller then
+// (its scale is a percentage).
+void FitCardName(uint32_t root) {
+  const uint32_t top = Path(root, {"current menu", "menu def"});
+  if (!g_portal_item || top == g_card_page || Name(TitleOf(top)) != "Sky2CollectionMenu_Title" ||
+      SetCount(Member(root, "current page animations"))) {
+    return;
+  }
+  g_card_page = top;
+  if (Text(TitleOf(g_portal_item)).find(u'\n') == std::u16string::npos) return;
+  const uint32_t items = Member(Target(Member(root, "current menu")), "items");
+  uint32_t info = 0;
+  for (uint32_t i = 0; i < SetCount(items) && !info; ++i) {
+    if (Target(Member(SetAt(items, i), "item def")) == g_portal_item) info = SetAt(items, i);
+  }
+  const uint32_t extra = Member(info, "extra data");
+  uint32_t name = 0;
+  for (uint32_t i = 0; i < SetCount(extra) && !name; ++i) name = Target(Member(SetAt(extra, i), "element name ref"));
+  if (!Readable(name)) return;
+  W32(name + 0xBC, std::bit_cast<uint32_t>(62.0f));
+  W32(name + 0xC0, std::bit_cast<uint32_t>(62.0f));
+}
+
 // The carousel header ("Fire: 0 TOTAL") counts the game's own collected toys. Once the carousel is up,
 // its number becomes the number of figures to pick, or of characters to create.
 void FixTotal(uint32_t root) {
@@ -1376,7 +1402,7 @@ void FixTotal(uint32_t root) {
 
 void EndCollection() {
   if (g_library) REXLOG_INFO("portal picker: Collection closed");
-  g_total_page = 0;
+  g_total_page = g_portal_item = g_card_page = 0;
   if (g_pause_off && Still(g_pause_off, kVtScriptValue, "pause disabled")) W32(g_pause_off + 0x20, 0);
   g_pause_off = 0;
   g_library = false;
@@ -1813,7 +1839,10 @@ void PortalPickerOnMacro(PPCContext& ctx, uint8_t* base, uint32_t root, uint32_t
     }
     EndCollection();
   }
-  if (g_library && name == "Menu - Control Menus") FixTotal(root);
+  if (g_library && name == "Menu - Control Menus") {
+    FixTotal(root);
+    FitCardName(root);
+  }
   if (g_library && name == "Menu - Show Menu Page") {
     GuestCalls g(ctx, base);
     UpdateCollection(g, Member(root, "menu page definitions"));
