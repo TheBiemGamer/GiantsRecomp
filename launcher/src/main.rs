@@ -9,6 +9,7 @@ mod hw;
 mod install;
 mod jobs;
 mod look;
+mod migrate;
 mod music;
 mod net;
 mod paths;
@@ -51,6 +52,7 @@ const HELP: &str = "GiantsRecomp launcher
 Without options it opens the launcher window.
 
   --headless import <iso-or-folder>   check the disc and copy or extract the game files
+  --headless import-saves             copy saves and figures from the version before the launcher
   --headless check                    hardware and disk-space checks
   --headless music                    convert the title themes from the game files to WAV
   --headless build                    download what is missing and build the channel's newest version
@@ -86,6 +88,13 @@ fn headless(args: &[String]) -> Result<(), String> {
     let arg = |i: usize| args.get(i).cloned().ok_or_else(|| "missing argument; see --help".to_string());
     match args.first().map(String::as_str) {
         Some("import") => jobs::import_disc(&paths, &mut cfg, std::path::Path::new(&arg(1)?), &progress),
+        Some("import-saves") => {
+            let old = migrate::old_user_dir().filter(|d| d.is_dir()).ok_or("No saves from an older version found")?;
+            let n = migrate::copy(&old, &paths.profile(&cfg.profile).join("userdata"))?;
+            println!("copied {n} files from {}", old.display());
+            cfg.old_saves_done = true;
+            cfg.save(&paths)
+        }
         Some("check") => {
             let tc = toolchain::Toolchain::for_paths(&paths);
             let need = hw::needed_gb(cfg.game_imported, tc.ready(), 8 << 30);

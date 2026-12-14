@@ -61,6 +61,8 @@ pub struct Config {
     pub music_volume: f32,
     /// Unix time of the last Play.
     pub last_played: Option<u64>,
+    /// The offer to copy saves from the version before the launcher was answered.
+    pub old_saves_done: bool,
 }
 
 impl Default for Config {
@@ -76,6 +78,7 @@ impl Default for Config {
             music: true,
             music_volume: 0.4,
             last_played: None,
+            old_saves_done: false,
         }
     }
 }
