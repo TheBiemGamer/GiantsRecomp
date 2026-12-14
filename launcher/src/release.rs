@@ -99,7 +99,11 @@ impl Release {
 
 /// A plain file or folder name: letters, digits and `._+-`, not starting with a dot.
 pub fn safe_name(s: &str) -> bool {
-    !s.is_empty() && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
+    // Windows drops a trailing dot and maps CON, NUL, COM1 and the like (with any extension) to devices.
+    let stem = s.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
+        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && matches!(stem.as_bytes()[3], b'1'..=b'9'));
+    !s.is_empty() && !s.starts_with('.') && !s.ends_with('.') && !reserved && s.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
 }
 
 /// Linux keeps a running file open after a rename; Windows lets a running .exe be renamed aside.
@@ -143,10 +147,10 @@ mod tests {
 
     #[test]
     fn release_names() {
-        for good in ["0.0.5", "1.2.3-rc1+g12ab", "giantsrecomp-kit-0.0.5-linux-x64.tar.gz", "GiantsRecomp-Launcher-x86_64.AppImage"] {
+        for good in ["0.0.5", "1.2.3-rc1+g12ab", "giantsrecomp-kit-0.0.5-linux-x64.tar.gz", "GiantsRecomp-Launcher-x86_64.AppImage", "COM10", "console", "LPT0"] {
             assert!(safe_name(good), "{good}");
         }
-        for bad in ["", ".", "..", "../..", "../x", "a/b", "a\\b", "/etc", "C:x", ".hidden", "a b", "x\0"] {
+        for bad in ["", ".", "..", "../..", "../x", "a/b", "a\\b", "/etc", "C:x", ".hidden", "a b", "x\0", "0.0.5.", "con", "NUL.tar.gz", "Com1", "lpt9.x", "aux"] {
             assert!(!safe_name(bad), "{bad:?}");
         }
     }

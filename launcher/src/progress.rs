@@ -1,5 +1,5 @@
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Debug, Default)]
@@ -22,6 +22,29 @@ const MAX_LOG_LINES: usize = 400;
 
 /// Set by Ctrl-C or SIGTERM in headless mode; stops every job like the Stop button.
 static STOP_ALL: AtomicBool = AtomicBool::new(false);
+
+/// Process group of the running build tool (0 when none), for the window's signal handler.
+pub static BUILD_PGID: AtomicI32 = AtomicI32::new(0);
+
+/// Window mode: Ctrl-C and SIGTERM kill the running build's process group, then end the launcher as usual.
+#[cfg(unix)]
+pub fn kill_build_on_signals() {
+    extern "C" fn on_signal(sig: libc::c_int) {
+        let pg = BUILD_PGID.load(Ordering::Relaxed);
+        unsafe {
+            if pg > 0 {
+                libc::kill(-pg, libc::SIGKILL);
+            }
+            libc::signal(sig, libc::SIG_DFL);
+            libc::raise(sig);
+        }
+    }
+    let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+    unsafe {
+        libc::signal(libc::SIGINT, handler);
+        libc::signal(libc::SIGTERM, handler);
+    }
+}
 
 /// Headless mode: Ctrl-C and SIGTERM stop the running job, and run_logged takes its build tools down with it.
 #[cfg(unix)]

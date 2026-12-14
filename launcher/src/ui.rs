@@ -337,7 +337,9 @@ impl App {
             Message::CancelUninstall => self.confirm_uninstall = false,
             Message::ConfirmUninstall => {
                 match crate::install::uninstall(&self.paths, self.delete_profiles) {
-                    Ok(kept) => {
+                    // The detached removal can only delete the launcher's own file once this window is gone.
+                    Ok((_, true)) => return iced::exit(),
+                    Ok((kept, false)) => {
                         self.uninstalled = true;
                         let note = if kept.is_empty() { String::new() } else { format!(" Your profiles stay in {}.", kept[0].display()) };
                         self.message = Some((true, format!("GiantsRecomp was removed.{note} You can close this window.")));

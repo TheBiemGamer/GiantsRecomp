@@ -126,6 +126,7 @@ fn run_logged(mut cmd: Command, progress: &Progress, parse: impl Fn(&str) -> Opt
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Could not start {:?}: {e}", cmd.get_program()))?;
+    crate::progress::BUILD_PGID.store(child.id() as i32, std::sync::atomic::Ordering::Relaxed);
     let (tx, rx) = std::sync::mpsc::channel::<(bool, String)>();
     let out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
@@ -148,7 +149,9 @@ fn run_logged(mut cmd: Command, progress: &Progress, parse: impl Fn(&str) -> Opt
             break;
         }
     }
-    let status = child.wait().map_err(|e| e.to_string())?;
+    let status = child.wait().map_err(|e| e.to_string());
+    crate::progress::BUILD_PGID.store(0, std::sync::atomic::Ordering::Relaxed);
+    let status = status?;
     progress.check_cancel()?;
     if !status.success() {
         let name = cmd.get_args().find(|a| a.to_string_lossy().contains("cmake")).map(|a| a.to_owned()).unwrap_or(cmd.get_program().to_owned());

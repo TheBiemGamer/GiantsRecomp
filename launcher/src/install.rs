@@ -87,8 +87,8 @@ fn remove_menu_entry() {
 }
 
 /// Removes everything the launcher made. Profiles (saves and settings) stay unless `delete_profiles`.
-/// Returns what stayed behind.
-pub fn uninstall(paths: &Paths, delete_profiles: bool) -> Result<Vec<PathBuf>, String> {
+/// Returns what stayed behind, and true when the launcher must exit now so its own file can go.
+pub fn uninstall(paths: &Paths, delete_profiles: bool) -> Result<(Vec<PathBuf>, bool), String> {
     let mut errors = vec![];
     let mut remove = |p: PathBuf| {
         let r = if p.is_dir() { std::fs::remove_dir_all(&p) } else if p.exists() { std::fs::remove_file(&p) } else { Ok(()) };
@@ -104,13 +104,16 @@ pub fn uninstall(paths: &Paths, delete_profiles: bool) -> Result<Vec<PathBuf>, S
     remove(paths.config());
     let launcher_dir = paths.root.join("launcher");
     // Windows cannot delete the running .exe, so a detached command removes it after this process exits.
-    if cfg!(windows) && crate::paths::launcher_file().is_some_and(|f| f.starts_with(&launcher_dir)) {
-        schedule_removal(&launcher_dir, &paths.root);
-    } else {
-        remove(launcher_dir);
+    let scheduled = cfg!(windows) && crate::paths::launcher_file().is_some_and(|f| f.starts_with(&launcher_dir));
+    let schedule_error = if scheduled { schedule_removal(&launcher_dir, &paths.root).err() } else { None };
+    if !scheduled {
+        remove(launcher_dir.clone());
     }
     if delete_profiles {
         remove(paths.profiles());
+    }
+    if let Some(e) = schedule_error {
+        errors.push(format!("{}: {e}", launcher_dir.display()));
     }
     let data = paths.root.join("data");
     if std::fs::read_dir(&data).map(|mut d| d.next().is_none()).unwrap_or(false) {
@@ -127,19 +130,23 @@ pub fn uninstall(paths: &Paths, delete_profiles: bool) -> Result<Vec<PathBuf>, S
     }
     // Only now: with files left, the Apps list entry must stay so the player can run uninstall again.
     remove_menu_entry();
-    Ok(if paths.profiles().exists() { vec![paths.profiles()] } else { vec![] })
+    Ok((if paths.profiles().exists() { vec![paths.profiles()] } else { vec![] }, scheduled))
 }
 
 #[cfg(windows)]
-fn schedule_removal(dir: &Path, root: &Path) {
+fn schedule_removal(dir: &Path, root: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
-    let line = format!("/C ping -n 4 127.0.0.1 >nul & rmdir /s /q \"{}\" & rmdir \"{}\"", dir.display(), root.display());
+    let d = dir.display();
+    // Retries for about 30 s: the exe stays locked until the launcher has exited.
+    let line = format!("/C for /L %i in (1,1,30) do (if exist \"{d}\" (rmdir /s /q \"{d}\" & ping -n 2 127.0.0.1 >nul)) & rmdir \"{}\"", root.display());
     // DETACHED_PROCESS | CREATE_NO_WINDOW; raw_arg because cmd does not read Rust's argument quoting.
-    let _ = std::process::Command::new("cmd").raw_arg(line).creation_flags(0x0000_0008 | 0x0800_0000).spawn();
+    std::process::Command::new("cmd").raw_arg(line).creation_flags(0x0000_0008 | 0x0800_0000).spawn().map(drop).map_err(|e| format!("could not start the removal command: {e}"))
 }
 
 #[cfg(not(windows))]
-fn schedule_removal(_: &Path, _: &Path) {}
+fn schedule_removal(_: &Path, _: &Path) -> Result<(), String> {
+    Ok(())
+}
 
 /// Copies every profile to save-backups/<unix time>/ before an update.
 pub fn backup_profiles(paths: &Paths) -> Result<Option<PathBuf>, String> {

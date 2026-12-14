@@ -132,13 +132,18 @@ pub fn unpack(archive: &Path, dest: &Path, strip: usize, keep: &dyn Fn(&str) -> 
         if out_rel.is_empty() || !keep(&rel) {
             continue;
         }
-        // A link that points out of dest would let a later entry write through it.
+        // Entry::unpack resolves hard links against the process cwd, and no archive here ships one.
+        if entry.header().entry_type().is_hard_link() {
+            return Err(format!("{rel}: hard links are not allowed"));
+        }
         if let Some(target) = entry.link_name().map_err(|e| e.to_string())? {
-            // A symlink resolves from its own folder, a hard link from the archive root.
-            let start = if entry.header().entry_type().is_symlink() { out_rel.matches('/').count() } else { 0 };
-            if !stays_inside(start, &target) {
+            if !stays_inside(out_rel.matches('/').count(), &target) {
                 return Err(format!("{rel}: link to {} leaves the folder", target.display()));
             }
+        }
+        // Chained links (x -> ., then x/y -> ..) pass the check above; never write through an existing link.
+        if through_link(dest, &out_rel) {
+            return Err(format!("{rel}: path goes through a link"));
         }
         let out = dest.join(&out_rel);
         if let Some(parent) = out.parent() {
@@ -147,6 +152,15 @@ pub fn unpack(archive: &Path, dest: &Path, strip: usize, keep: &dyn Fn(&str) -> 
         entry.unpack(&out).map_err(|e| format!("{rel}: {e}"))?;
     }
     Ok(())
+}
+
+/// True when dest/rel or any folder on the way to it already exists as a symlink.
+fn through_link(dest: &Path, rel: &str) -> bool {
+    let mut p = dest.to_path_buf();
+    rel.split('/').any(|part| {
+        p.push(part);
+        p.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink())
+    })
 }
 
 fn stays_inside(mut depth: usize, target: &std::path::Path) -> bool {
@@ -191,8 +205,56 @@ impl<R: std::io::Seek> std::io::Seek for CountingReader<R> {
 
 #[cfg(test)]
 mod unpack_tests {
-    use super::{stays_inside, strip_path};
-    use std::path::Path;
+    use super::{stays_inside, strip_path, unpack};
+    use std::path::{Path, PathBuf};
+
+    /// Writes a .tar.gz with (path, link target or None for a file) entries, unpacks it, returns the result.
+    fn unpack_tar(name: &str, entries: &[(&str, Option<&str>, tar::EntryType)]) -> (PathBuf, Result<(), String>) {
+        // Under target/, on the same file system as the crate's Cargo.toml, so a hard link to it can succeed.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("gr-unpack-{name}"));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let archive = root.join("a.tar.gz");
+        let mut b = tar::Builder::new(flate2::write::GzEncoder::new(std::fs::File::create(&archive).unwrap(), Default::default()));
+        for (path, target, kind) in entries {
+            let mut h = tar::Header::new_gnu();
+            h.set_entry_type(*kind);
+            h.set_mode(0o644);
+            h.set_size(if target.is_some() { 0 } else { 5 });
+            match target {
+                Some(t) => b.append_link(&mut h, path, t).unwrap(),
+                None => b.append_data(&mut h, path, &b"owned"[..]).unwrap(),
+            }
+        }
+        b.into_inner().unwrap().finish().unwrap();
+        let dest = root.join("box").join("dest");
+        let r = unpack(&archive, &dest, 1, &|_| true, &crate::progress::Progress::new());
+        (root, r)
+    }
+
+    #[test]
+    fn chained_symlinks_stay_inside() {
+        use tar::EntryType::{Regular, Symlink};
+        let (root, r) = unpack_tar("chain", &[("kit/x", Some("."), Symlink), ("kit/x/y", Some(".."), Symlink), ("kit/y/ESCAPED.txt", None, Regular)]);
+        assert!(r.is_err(), "{r:?}");
+        assert!(!root.join("box/ESCAPED.txt").exists() && !root.join("box/dest/ESCAPED.txt").exists());
+    }
+
+    #[test]
+    fn hard_links_rejected() {
+        use tar::EntryType::Link;
+        let (root, r) = unpack_tar("hard", &[("kit/h", Some("Cargo.toml"), Link)]);
+        assert!(r.is_err(), "{r:?}");
+        assert!(!root.join("box/dest/h").exists());
+    }
+
+    #[test]
+    fn plain_symlinks_still_unpack() {
+        use tar::EntryType::{Regular, Symlink};
+        let (root, r) = unpack_tar("plain", &[("kit/bin/clang", None, Regular), ("kit/bin/clang++", Some("clang"), Symlink)]);
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(std::fs::read(root.join("box/dest/bin/clang++")).unwrap(), b"owned");
+    }
 
     #[test]
     fn archive_paths() {
