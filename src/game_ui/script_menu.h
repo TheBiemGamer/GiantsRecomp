@@ -29,8 +29,8 @@ inline uint32_t Target(uint32_t ref) { return ref ? U32(ref + 0x1C) : 0; }
 uint32_t SetCount(uint32_t set);
 uint32_t SetAt(uint32_t set, uint32_t i);
 
-// The live "menu control data" structure; scans the heap once.
-uint32_t MenuRoot();
+// The live "menu control data" structure; scans the heap until found. With scan false, only the cached one.
+uint32_t MenuRoot(bool scan = true);
 
 // Guest calls; they run on the current guest thread with a stack frame below ctx.r1.
 class GuestCalls {

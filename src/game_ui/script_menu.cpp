@@ -84,10 +84,11 @@ uint32_t Path(uint32_t s, std::initializer_list<const char*> names) {
 uint32_t SetCount(uint32_t set) { return set ? U32(U32(set + 0x18) + 8) : 0; }
 uint32_t SetAt(uint32_t set, uint32_t i) { return U32(U32(U32(set + 0x18) + 0x14) + 4 * i); }
 
-uint32_t MenuRoot() {
+uint32_t MenuRoot(bool scan) {
   static uint32_t root = 0;
   if (root && U32(root) == kVtScriptStructure) return root;
   root = 0;
+  if (!scan) return 0;
   uint8_t* base = Base();
   // The global package (Menus.ai) holds a ScriptReference named "menu control data"; script
   // variables are not in the object directory, so it is found by its vtable and name.
