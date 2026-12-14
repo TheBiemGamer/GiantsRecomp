@@ -15,6 +15,8 @@ ultrawide_fov = true                      # widen the camera to the window's asp
 ultrawide_hud = true                      # lay out the HUD and menus for the real screen width
 # vulkan_device = -1                      # GPU index for multi-GPU systems, -1 = auto-pick
 # bloom_strength = 1.0                    # glow around bright areas: 0 = off, 1 = the game's, up to 3
+# color_grade = "off"                     # colour look of the 3D scene: off, vivid, warm, cool or custom
+# color_grade_file = ""                   # the .cube file color_grade = "custom" uses
 
 ["GPU"]
 anisotropic_override = 5                  # texture filtering: 5 = 16x, 3 = 4x, 0 = off
