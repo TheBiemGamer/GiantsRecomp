@@ -173,6 +173,7 @@ REX_HOOK_RAW(sub_821E4358) {
 }
 
 // OpSetValue execute (r3 = op).
+void LoadScreenOnSet(uint8_t* base, uint32_t op);
 REX_EXTERN(__imp__sub_821E1168);
 REX_HOOK_RAW(sub_821E1168) {
   const int pc = g_camera && On() && U32(base, kScriptInfo) == g_camera ? RunningOp(base) : -1;
@@ -181,7 +182,9 @@ REX_HOOK_RAW(sub_821E1168) {
     g_move_distance = value > 0x20 && Readable(base, value, 4) ? rex::memory::load_and_swap<float>(base + value) : 0.0;
     g_move_ticks = Ticks(base);
   }
+  const uint32_t set_op = ctx.r3.u32;
   __imp__sub_821E1168(ctx, base);
+  LoadScreenOnSet(base, set_op);
   g_move_ticks = 0.0;
   if (pc == kAccelOp) {
     const uint32_t value = StackItem(base, ctx.r3.u32 + kTargetField, 0) + 0x20;  // a ValueInfo's value

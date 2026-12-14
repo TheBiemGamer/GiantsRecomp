@@ -61,7 +61,10 @@ uint32_t NightmareValue(uint8_t* base, uint32_t param, uint32_t value) {
 
 }  // namespace
 
+void LoadScreenParamHook(uint32_t value, uint32_t param);
+
 void NightmareParamHook(PPCRegister& r3, PPCRegister& r31) {
+  LoadScreenParamHook(r3.u32, r31.u32);
   if (!REXCVAR_GET(nightmare_from_start)) return;
   uint8_t* base = rex::system::kernel_state()->memory()->virtual_membase();
   const uint32_t one = NightmareValue(base, r31.u32, r3.u32);
