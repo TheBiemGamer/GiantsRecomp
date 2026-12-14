@@ -65,6 +65,9 @@ REXCVAR_DEFINE_STRING(harness_socket, "", "Harness",
                       "Path of a Unix socket that accepts control commands (pause, step, shot, "
                       "peek, poke, input, set). Empty turns the control socket off.")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(harness_pad2, false, "Harness",
+                    "Adds a second controller for player 2, driven by the control socket's input2 command.")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_STRING(harness_frametimes, "", "Harness",
                       "Writes the host time of every guest frame (one nanosecond count per line, "
                       "from the first frame) to this file when the harness exits.")
@@ -92,6 +95,7 @@ using rex::input::DeviceInfo;
 using Clock = std::chrono::steady_clock;
 
 constexpr DeviceId kHarnessDevice = static_cast<DeviceId>(0x48524E53);
+constexpr DeviceId kHarnessDevice2 = static_cast<DeviceId>(0x48524E54);
 
 // Pad reads off the frame thread see input at a moment that depends on thread timing, so a run
 // with any is not repeatable; the status command reports both counts.
@@ -265,10 +269,10 @@ class HarnessDriver final : public rex::input::InputDriver {
  public:
   HarnessDriver() : InputDriver(nullptr, 0) {}
 
-  void Set(const Pad& pad) {
+  void Set(const Pad& pad, int index = 0) {
     std::lock_guard lock(mutex_);
-    if (std::memcmp(&pad, &pad_, sizeof(Pad)) != 0) ++packet_;
-    pad_ = pad;
+    if (std::memcmp(&pad, &pads_[index], sizeof(Pad)) != 0) ++packet_;
+    pads_[index] = pad;
   }
 
   X_STATUS Setup() override { return X_STATUS_SUCCESS; }
@@ -277,14 +281,20 @@ class HarnessDriver final : public rex::input::InputDriver {
     DeviceInfo info;
     info.id = kHarnessDevice;
     info.name = "Harness controller";
-    info.synthetic = true;
+    // Synthetic devices all feed guest user 0, so two pads must both be physical to get users 0 and 1.
+    info.synthetic = !REXCVAR_GET(harness_pad2);
+    out.push_back(info);
+    if (!REXCVAR_GET(harness_pad2)) return;
+    info.id = kHarnessDevice2;
+    info.name = "Harness controller 2";
     out.push_back(info);
   }
 
   X_RESULT GetDeviceState(DeviceId id, rex::input::X_INPUT_STATE* out) override {
-    if (id != kHarnessDevice) return X_ERROR_DEVICE_NOT_CONNECTED;
+    if (!Ours(id)) return X_ERROR_DEVICE_NOT_CONNECTED;
     ++(on_frame_thread ? pad_reads_frame_thread : pad_reads_other_threads);
     std::lock_guard lock(mutex_);
+    const Pad& pad_ = pads_[id == kHarnessDevice2];
     std::memset(out, 0, sizeof(*out));
     out->packet_number = packet_;
     out->gamepad.buttons = pad_.buttons;
@@ -298,7 +308,7 @@ class HarnessDriver final : public rex::input::InputDriver {
   }
 
   X_RESULT GetDeviceCapabilities(DeviceId id, uint32_t, rex::input::X_INPUT_CAPABILITIES* out) override {
-    if (id != kHarnessDevice) return X_ERROR_DEVICE_NOT_CONNECTED;
+    if (!Ours(id)) return X_ERROR_DEVICE_NOT_CONNECTED;
     std::memset(out, 0, sizeof(*out));
     out->type = 0x01;
     out->sub_type = 0x01;
@@ -313,16 +323,18 @@ class HarnessDriver final : public rex::input::InputDriver {
   }
 
   X_RESULT SetDeviceVibration(DeviceId id, rex::input::X_INPUT_VIBRATION*) override {
-    return id == kHarnessDevice ? X_ERROR_SUCCESS : X_ERROR_DEVICE_NOT_CONNECTED;
+    return Ours(id) ? X_ERROR_SUCCESS : X_ERROR_DEVICE_NOT_CONNECTED;
   }
 
   X_RESULT GetDeviceKeystroke(DeviceId id, uint32_t, rex::input::X_INPUT_KEYSTROKE*) override {
-    return id == kHarnessDevice ? X_ERROR_EMPTY : X_ERROR_DEVICE_NOT_CONNECTED;
+    return Ours(id) ? X_ERROR_EMPTY : X_ERROR_DEVICE_NOT_CONNECTED;
   }
 
  private:
+  static bool Ours(DeviceId id) { return id == kHarnessDevice || (id == kHarnessDevice2 && REXCVAR_GET(harness_pad2)); }
+
   std::mutex mutex_;
-  Pad pad_;
+  Pad pads_[2];
   uint32_t packet_ = 1;
 };
 
@@ -549,7 +561,8 @@ void OnGuestFrame() {
             .count()));
     if (g->release_at && frame >= g->release_at) {
       g->release_at = 0;
-      g->driver->Set(Pad{});
+      g->driver->Set(Pad{}, 0);
+      g->driver->Set(Pad{}, 1);
     }
     if (g->lockstep) {
       const uint64_t freq = rex::chrono::Clock::guest_tick_frequency();
@@ -732,15 +745,18 @@ std::string Handle(const std::string& line) {
     return R"({"ok":true})";
   }
 
-  if (cmd == "input") {
+  if (cmd == "input" || cmd == "input2") {
     // input <spec> [frames]: holds the pad state, then releases it after that many frames.
+    // input2 does the same on the second pad (--harness_pad2).
     if (a.size() < 2) return Error("usage: input <buttons> [frames]");
     Pad pad;
     std::string bad;
     if (!ParsePad(a[1], pad, bad)) return Error("unknown button '" + bad + "'");
+    const int index = cmd == "input2";
+    if (index && !REXCVAR_GET(harness_pad2)) return Error("input2 needs --harness_pad2");
     std::lock_guard lock(g->mutex);
     g->script_done = true;
-    g->driver->Set(pad);
+    g->driver->Set(pad, index);
     g->release_at = a.size() > 2 ? g->frames + std::stoull(a[2]) : 0;
     return R"({"ok":true})";
   }

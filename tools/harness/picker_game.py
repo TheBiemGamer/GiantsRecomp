@@ -26,6 +26,7 @@ def boot(run, extra, exit_after, rom=None, figures=None):
         shutil.copytree(os.environ["PICKER_SAVE"], ud, dirs_exist_ok=True)
     os.environ["UI_RUN_NAME"] = run
     os.environ["UI_NO_SKIP_INTRO_FLAG"] = "1"
+    rom = rom or os.environ.get("PICKER_ROM")  # a rom copy with another startLevel (levels.py rom_farm)
     ui1_game.make_fe_rom = lambda: rom or os.path.join(ROOT, "rom")
     os.makedirs(os.path.join(ROOT, "out", "ui1"), exist_ok=True)
     return ui1_game.Game(extra=extra, exit_after=exit_after, log=f"out/picker/{run}/game.log")
