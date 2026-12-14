@@ -256,15 +256,17 @@ REX_HOOK_RAW(ScriptOpUseMacro) {
   const Action action = Classify(op);
   if (cur == last && action == Action::kOther) return;
   last = cur;
-  const uint32_t root = MenuRoot();
+  const std::string name = Name(cur);
+  const bool page_macro = name == "Menu - Show Menu Page" || name == "Menu - Control Menus";
+  // A failed scan costs ~60 ms, and boot runs many other macros before Menus.ai is loaded.
+  const uint32_t root = MenuRoot(page_macro || action != Action::kOther);
   if (!root) return;
   PortalPickerOnMacro(ctx, base, root, cur, action == Action::kAccept);
   if (action == Action::kDpad) {
     const uint32_t info = Path(root, {"input scratch", "selection cur"});
     if (ToggleIndex(Target(Member(info, "item def"))) >= 0) g_item_info = info;  // read once the macro has run
   }
-  const std::string name = Name(cur);
-  if (name == "Menu - Show Menu Page" || name == "Menu - Control Menus") {
+  if (page_macro) {
     // Page defs are rebuilt on every menu open, so every new page gets the items again.
     GuestCalls g(ctx, base);
     const uint32_t defs = Member(root, "menu page definitions");
