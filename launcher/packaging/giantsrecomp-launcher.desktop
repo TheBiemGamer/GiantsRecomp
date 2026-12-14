@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=GiantsRecomp
+Comment=Build and play Skylanders Giants from your own disc
+Exec=giantsrecomp-launcher
+Icon=giantsrecomp-launcher
+Terminal=false
+Categories=Game;

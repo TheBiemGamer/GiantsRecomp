@@ -1,0 +1,172 @@
+use crate::progress::Progress;
+use sha2::{Digest, Sha256};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+const USER_AGENT: &str = concat!("giantsrecomp-launcher/", env!("CARGO_PKG_VERSION"));
+
+fn file_url_path(url: &str) -> Option<PathBuf> {
+    url.strip_prefix("file://").map(PathBuf::from)
+}
+
+/// Reads a small text resource (release.json, SHA256SUMS) from https:// or file://.
+pub fn get_text(url: &str) -> Result<String, String> {
+    if let Some(p) = file_url_path(url) {
+        return std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()));
+    }
+    ureq::get(url)
+        .header("User-Agent", USER_AGENT)
+        .call()
+        .map_err(|e| format!("{url}: {e}"))?
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| format!("{url}: {e}"))
+}
+
+/// Downloads `url` to `dest` and checks its SHA-256. A matching file already at `dest` is kept.
+pub fn download(url: &str, dest: &Path, sha256: &str, progress: &Progress) -> Result<(), String> {
+    if dest.is_file() {
+        if let Ok(h) = crate::disc::sha256_file(dest) {
+            if h.eq_ignore_ascii_case(sha256) {
+                progress.log(format!("Already downloaded: {}", dest.display()));
+                return Ok(());
+            }
+        }
+    }
+    std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
+    let part = dest.with_extension("part");
+    let name = dest.file_name().unwrap().to_string_lossy().to_string();
+    progress.set(0.0, format!("Downloading {name}"));
+    progress.log(format!("Downloading {url}"));
+
+    let (mut reader, total): (Box<dyn Read>, u64) = if let Some(p) = file_url_path(url) {
+        let f = std::fs::File::open(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        (Box::new(f), len)
+    } else {
+        let resp = ureq::get(url).header("User-Agent", USER_AGENT).call().map_err(|e| format!("{url}: {e}"))?;
+        let len = resp
+            .headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        (Box::new(resp.into_body().into_reader()), len)
+    };
+
+    let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    let mut got = 0u64;
+    loop {
+        progress.check_cancel()?;
+        let n = reader.read(&mut buf).map_err(|e| format!("{url}: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        got += n as u64;
+        if total > 0 {
+            progress.set(got as f32 / total as f32, format!("Downloading {name}: {} / {} MB", got >> 20, total >> 20));
+        }
+    }
+    out.flush().map_err(|e| e.to_string())?;
+    let actual = crate::disc::hex(&h.finalize());
+    if !actual.eq_ignore_ascii_case(sha256) {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!("{name} has the wrong SHA-256 ({actual}, expected {sha256}). The download was deleted."));
+    }
+    std::fs::rename(&part, dest).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Unpacks a .tar.gz, .tar.zst or .zip. `keep` filters entries by their path inside the archive.
+pub fn unpack(archive: &Path, dest: &Path, strip: usize, keep: &dyn Fn(&str) -> bool, progress: &Progress) -> Result<(), String> {
+    std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+    let name = archive.to_string_lossy().to_string();
+    let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
+    let total = file.metadata().map(|m| m.len()).unwrap_or(1).max(1);
+    let counted = CountingReader { inner: file, read: 0, total, progress: progress.clone() };
+    if name.ends_with(".zip") {
+        let mut zip = zip::ZipArchive::new(counted).map_err(|e| e.to_string())?;
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
+            let Some(rel) = entry.enclosed_name() else { continue };
+            let rel_s = rel.to_string_lossy().replace('\\', "/");
+            let Some(out_rel) = strip_path(&rel_s, strip) else { continue };
+            if !keep(&rel_s) {
+                continue;
+            }
+            let out = dest.join(out_rel);
+            if entry.is_dir() {
+                std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+                continue;
+            }
+            std::fs::create_dir_all(out.parent().unwrap()).map_err(|e| e.to_string())?;
+            let mut f = std::fs::File::create(&out).map_err(|e| e.to_string())?;
+            std::io::copy(&mut entry, &mut f).map_err(|e| e.to_string())?;
+            #[cfg(unix)]
+            if let Some(mode) = entry.unix_mode() {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&out, std::fs::Permissions::from_mode(mode));
+            }
+        }
+        return Ok(());
+    }
+    let decoder: Box<dyn Read> = if name.ends_with(".zst") {
+        let mut d = zstd::stream::read::Decoder::new(counted).map_err(|e| e.to_string())?;
+        // LLVM's archives use long-distance matching (--long=31).
+        d.window_log_max(31).map_err(|e| e.to_string())?;
+        Box::new(d)
+    } else {
+        Box::new(flate2::read::GzDecoder::new(counted))
+    };
+    let mut tar = tar::Archive::new(decoder);
+    tar.set_preserve_permissions(true);
+    for entry in tar.entries().map_err(|e| e.to_string())? {
+        progress.check_cancel()?;
+        let mut entry = entry.map_err(|e| e.to_string())?;
+        let rel = entry.path().map_err(|e| e.to_string())?.to_string_lossy().to_string();
+        let Some(out_rel) = strip_path(&rel, strip) else { continue };
+        if out_rel.is_empty() || !keep(&rel) {
+            continue;
+        }
+        let out = dest.join(&out_rel);
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        entry.unpack(&out).map_err(|e| format!("{rel}: {e}"))?;
+    }
+    Ok(())
+}
+
+fn strip_path(path: &str, strip: usize) -> Option<String> {
+    let parts: Vec<&str> = path.trim_start_matches("./").split('/').filter(|s| !s.is_empty()).collect();
+    if parts.len() < strip {
+        return None;
+    }
+    Some(parts[strip..].join("/"))
+}
+
+struct CountingReader<R> {
+    inner: R,
+    read: u64,
+    total: u64,
+    progress: Progress,
+}
+
+impl<R: Read> Read for CountingReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.read += n as u64;
+        self.progress.fraction(self.read as f32 / self.total as f32);
+        Ok(n)
+    }
+}
+
+impl<R: std::io::Seek> std::io::Seek for CountingReader<R> {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}

@@ -1,0 +1,122 @@
+use crate::config::Channel;
+use crate::paths::Paths;
+use crate::progress::Progress;
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+const GITHUB_REPO: &str = "TheBiemGamer/GiantsRecomp";
+
+pub const TARGET: &str = if cfg!(windows) { "windows-x64" } else { "linux-x64" };
+
+/// release.json, one per release tag.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ReleaseInfo {
+    pub version: String,
+    pub kits: HashMap<String, String>,
+    #[serde(default)]
+    pub launcher: HashMap<String, String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Release {
+    pub info: ReleaseInfo,
+    base: String,
+    sums: HashMap<String, String>,
+}
+
+/// Where releases come from: GitHub, or a folder with stable/, nightly/ and main/ (for tests and mirrors).
+fn channel_base(channel: Channel) -> Result<String, String> {
+    if let Ok(base) = std::env::var("GIANTSRECOMP_RELEASES") {
+        let dir = match channel {
+            Channel::Stable => "stable",
+            Channel::Nightly => "nightly",
+            Channel::Main => "main",
+        };
+        return Ok(format!("{}/{dir}", base.trim_end_matches('/')));
+    }
+    let tag = match channel {
+        Channel::Stable => {
+            let json = crate::net::get_text(&format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest"))?;
+            let v: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+            v["tag_name"].as_str().ok_or("GitHub returned no stable release")?.to_string()
+        }
+        Channel::Nightly => "nightly".into(),
+        Channel::Main => "main-latest".into(),
+    };
+    Ok(format!("https://github.com/{GITHUB_REPO}/releases/download/{tag}"))
+}
+
+impl Release {
+    pub fn fetch(channel: Channel) -> Result<Release, String> {
+        let base = channel_base(channel)?;
+        let info: ReleaseInfo = serde_json::from_str(&crate::net::get_text(&format!("{base}/release.json"))?)
+            .map_err(|e| format!("release.json: {e}"))?;
+        let mut sums = HashMap::new();
+        for line in crate::net::get_text(&format!("{base}/SHA256SUMS"))?.lines() {
+            let mut it = line.split_whitespace();
+            if let (Some(h), Some(f)) = (it.next(), it.next()) {
+                sums.insert(f.trim_start_matches('*').to_string(), h.to_lowercase());
+            }
+        }
+        Ok(Release { info, base, sums })
+    }
+
+    fn asset(&self, file: &str) -> Result<(String, String), String> {
+        let sha = self.sums.get(file).ok_or_else(|| format!("SHA256SUMS has no entry for {file}"))?;
+        Ok((format!("{}/{file}", self.base), sha.clone()))
+    }
+
+    /// Downloads this release's kit for this platform into cache/downloads.
+    pub fn download_kit(&self, paths: &Paths, progress: &Progress) -> Result<PathBuf, String> {
+        let file = self.info.kits.get(TARGET).ok_or_else(|| format!("Release {} has no {TARGET} kit", self.info.version))?;
+        let (url, sha) = self.asset(file)?;
+        let dest = paths.downloads().join(file);
+        crate::net::download(&url, &dest, &sha, progress)?;
+        Ok(dest)
+    }
+
+    /// Downloads the new launcher next to the running one. It takes effect on the next start.
+    pub fn download_launcher(&self, paths: &Paths, progress: &Progress) -> Result<Option<PathBuf>, String> {
+        let Some(file) = self.info.launcher.get(TARGET) else { return Ok(None) };
+        let Some(current) = crate::paths::launcher_file() else { return Ok(None) };
+        let (url, sha) = self.asset(file)?;
+        if crate::disc::sha256_file(&current).map(|h| h.eq_ignore_ascii_case(&sha)).unwrap_or(false) {
+            return Ok(None);
+        }
+        let dest = paths.downloads().join(file);
+        crate::net::download(&url, &dest, &sha, progress)?;
+        replace_running_launcher(&current, &dest)?;
+        Ok(Some(current))
+    }
+}
+
+/// Linux keeps a running file open after a rename; Windows lets a running .exe be renamed aside.
+fn replace_running_launcher(current: &std::path::Path, new: &std::path::Path) -> Result<(), String> {
+    let staged = current.with_extension("new");
+    std::fs::copy(new, &staged).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    }
+    #[cfg(windows)]
+    {
+        let old = current.with_extension("old.exe");
+        let _ = std::fs::remove_file(&old);
+        std::fs::rename(current, &old).map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&staged, current).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(new);
+    Ok(())
+}
+
+/// Compares dotted versions ("0.3.10" > "0.3.9"); a rolling build compares by its full string.
+pub fn is_newer(candidate: &str, installed: Option<&str>) -> bool {
+    let Some(installed) = installed else { return true };
+    let parse = |s: &str| -> Option<Vec<u64>> { s.trim_start_matches('v').split(['.', '-', '+']).map(|p| p.parse().ok()).collect() };
+    match (parse(candidate), parse(installed)) {
+        (Some(a), Some(b)) => a > b,
+        _ => candidate != installed,
+    }
+}

@@ -4,6 +4,9 @@ How to cut a release: build the binary, package the Windows installer, and publi
 involved — every step here runs on the maintainer's own machine, against their own legally-owned
 copy of the game. The installer never bundles game data; it extracts it from the user's own ISO/XEX.
 
+The launcher release (a build kit per platform, the launcher, `release.json` and `SHA256SUMS`) has
+its own steps in [launcher.md](launcher.md#make-a-release).
+
 ## Build and package
 
 ```
