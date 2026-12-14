@@ -14,5 +14,5 @@ L="$C/thirdparty/rexglue-sdk/out/linux-amd64/librexgpu-xenos.so"
 [ "$L" -nt "$C/out/build/rel/librexgpu-xenos.so" ] && cp "$L" "$C/out/build/rel/"
 SDL_VIDEODRIVER=x11 LD_LIBRARY_PATH="$C/thirdparty/rexglue-sdk/out/linux-amd64" \
   exec "$C/tools/harness/gamelock.sh" timeout -k 10 600 gamescope --backend headless -W 1280 -H 720 -- \
-  "$C/out/build/rel/giantsrecompiled" --audio_mute --physical_input=false --game_data_root="$C/rom" \
+  "$C/out/build/rel/giantsrecompiled" --audio_mute --physical_input=false --portal_mode=software --game_data_root="$C/rom" \
   --user_data_root="$O/userdata" --portal_figure="$O/figure.dump" --harness_exit="$S" "$@" > "$O/log.txt" 2>&1

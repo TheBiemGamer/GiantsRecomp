@@ -16,7 +16,7 @@ out = Path(sys.argv[1]).resolve(); out.mkdir(parents=True, exist_ok=True)
 sock = out / "ctl.sock"; sock.unlink(missing_ok=True)
 args = ["gamescope", "--backend", "headless", "-W", "1280", "-H", "720", "--", "env",
         f"LD_LIBRARY_PATH={ROOT / 'out/build/rel'}", "SDL_VIDEODRIVER=x11",
-        str(ROOT / "out/build/rel/giantsrecompiled"), "--resolution_scale", "1", "--audio_mute", "--physical_input=false", "--skip_intro",
+        str(ROOT / "out/build/rel/giantsrecompiled"), "--resolution_scale", "1", "--audio_mute", "--physical_input=false", "--portal_mode=software", "--skip_intro",
         "--harness_socket", str(sock), "--harness_exit", "400", "--user_data_root", str(ROOT / "out/userdata" / out.name),
         "--portal_mode", "software", "--portal_figure", str(ROOT / "out/figure.src.dump"), "--log_file", str(out / "game.log"),
         *sys.argv[2:]]
