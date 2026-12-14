@@ -13,7 +13,8 @@ import re
 import sys
 
 ROOT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parents[1])
-PROGRAM = re.compile(r'SetFlagAsProgramDefault\(\s*"(\w+)"\s*,\s*"([^"]*)"')
+# Only a call that starts its own statement: one inside an if() is a conditional default (portal_mode).
+PROGRAM = re.compile(r'^\s*(?:rex::cvar::)?SetFlagAsProgramDefault\(\s*"(\w+)"\s*,\s*"([^"]*)"', re.M)
 DEFINE = re.compile(r'REXCVAR_DEFINE_(\w+)\(\s*(\w+)\s*,\s*("(?:[^"\\]|\\.)*"|[^,]+?)\s*,', re.S)
 # Defaults the code sets elsewhere than in REXCVAR_DEFINE.
 APPLIED = {"game_data_root": '"rom"',  # giantsrecomp_app.cpp uses "rom" when the cvar is empty
