@@ -15,7 +15,7 @@ rm -rf "$out/userdata"; cp -a "$HOME/.local/share/giantsrecomp" "$out/userdata"
 python3 tools/harness/input_latency.py "$sock" "$out" $((fps * 80)) "$@" > "$out/latency.txt" 2>&1 &
 tools/harness/gamelock.sh systemd-run --user --scope -q -p MemoryMax=8G \
   env SDL_VIDEODRIVER=x11 LD_LIBRARY_PATH=thirdparty/rexglue-sdk/out/linux-amd64:out/build/rel \
-  gamescope --backend headless -W 1280 -H 720 -- out/build/rel/giantsrecompiled --audio_mute --physical_input=false --user_data_root="$out/userdata" \
+  gamescope --backend headless -W 1280 -H 720 -- out/build/rel/giantsrecompiled --audio_mute --physical_input=false --portal_mode=software --user_data_root="$out/userdata" \
   --portal_figure="$out/figure.dump" --harness_socket="$sock" --frame_rate_limit="$fps" \
   --resolution_scale=1 --harness_fps="$fps" --harness_exit=200 > "$out/log.txt" 2>&1 || true
 wait

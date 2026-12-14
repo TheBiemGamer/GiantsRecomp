@@ -37,7 +37,8 @@ REXCVAR_DEFINE_DOUBLE(ui_scale, 1.0, "UI",
 
 REXCVAR_DEFINE_BOOL(physical_input, true, "Input",
                     "Reads controllers, the keyboard and the mouse. Off: the game sees one idle "
-                    "controller, and only the test harness can press buttons")
+                    "controller, only the test harness can press buttons, and portal_mode "
+                    "defaults to software")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 std::unique_ptr<rex::ui::WindowedApp> GiantsrecompApp::Create(rex::ui::WindowedAppContext& ctx) {
@@ -79,6 +80,10 @@ std::optional<rex::PathConfig> GiantsrecompApp::OnFinalizePaths(
 }
 
 void GiantsrecompApp::OnPostSetup() {
+  // Harness games run without physical input; the default hybrid mode would claim the player's real
+  // portal and could save to a figure on it. A portal_mode from the command line or config still wins.
+  if (!REXCVAR_GET(physical_input) && rex::cvar::SetFlagAsProgramDefault("portal_mode", "software"))
+    REXLOG_INFO("Portal: software, because physical_input is off and nothing set portal_mode");
   skylanders::InstallPortal(user_data_root() / "figures");
   giantsrecomp::harness::Install(runtime());
   giantsrecomp::InstallColorGrading(rex::filesystem::GetExecutableFolder() / "data" / "color_grading");
@@ -89,13 +94,6 @@ void GiantsrecompApp::OnPostSetup() {
   // the host's presentation rate, which is a different clock than the guest's and would have
   // reported host FPS mislabeled as "Guest".
   SetGuestFrameStats([this] { return ComputeFrameStats(); });
-  // Default to 16x anisotropic filtering (the SDK defaults to 4x): ground and floor textures seen
-  // at a shallow angle stay sharp, for a negligible cost on PC GPUs. Only when the user hasn't set
-  // it themselves.
-  if (!rex::cvar::HasNonDefaultValue("anisotropic_override") &&
-      !rex::cvar::SetFlagByName("anisotropic_override", "5")) {
-    REXLOG_WARN("Could not set anisotropic_override to 16x");
-  }
 }
 
 void GiantsrecompApp::OnConfigureFonts(ImFontAtlas* atlas) {
@@ -144,7 +142,7 @@ void GiantsrecompApp::OnConfigureStyle(ImGuiStyle& imgui_style, rex::ui::Style& 
 }
 
 void GiantsrecompApp::OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) {
-  // Settings live in the game's own menus (Settings > PC Settings), so the SDK's F4 overlay is off.
+  // Settings live in the game's own Settings menu, so the SDK's F4 overlay is off.
   rex::ui::UnregisterBind("bind_settings");
   // Figures are managed in the pause menu; only the warning that a figure file could not be saved stays.
   // Never freed, like the portals: destroying it during static destruction would touch a drawer that is gone.
