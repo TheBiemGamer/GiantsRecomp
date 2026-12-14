@@ -27,6 +27,7 @@ present_use_actual_aspect = true          # show the frame at the window's real 
 
 ["Input"]
 mnk_mode = true                           # enable keyboard/mouse controller emulation
+# button_prompts = "auto"                 # button icons: auto, xbox, playstation, nintendo
 
 ["Game"]
 skip_intro = true                         # skip the Activision and Toys for Bob logo movies

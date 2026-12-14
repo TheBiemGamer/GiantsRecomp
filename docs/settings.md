@@ -12,7 +12,7 @@ Change settings in the game's own menus under **Settings > PC Settings** (on the
 | --- | --- |
 | Display | Render scale (`resolution_scale`, 1x to 4x), FPS limit (`frame_rate_limit`, 30 to 240 or Off), Fix speed at high FPS (`game_step_floor_fix`), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`) |
 | Graphics | Filtering (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`) |
-| Controls | Keyboard as controller (`mnk_mode`), Movie skip button (`movie_skip_button`, Off, Start, A or Both), A skips story movies (`movie_skip_with_a`), Skip any cutscene (`cutscene_skip_always`) |
+| Controls | Keyboard as controller (`mnk_mode`), Movie skip button (`movie_skip_button`, Off, Start, A or Both), A skips story movies (`movie_skip_with_a`), Skip any cutscene (`cutscene_skip_always`), Button icons (`button_prompts`, Auto, Xbox, PlayStation or Nintendo) |
 | Game | Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Faster startup (`fast_boot`), Nightmare from start (`nightmare_from_start`) |
 
 A value in the file that is not one of the menu's choices shows as the nearest choice, and stays in the file until you change it in the menu.
@@ -49,6 +49,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
 | `mnk_mode` | `false` | `true` | Lets the keyboard act as a controller. Set to `false` to use only a real controller. |
+| `button_prompts` | `"auto"` | | The button icons in menus and hints. `"auto"` matches the first connected controller: PlayStation icons for a PlayStation controller, Nintendo letters for a Switch controller, Xbox icons for anything else. `"xbox"`, `"playstation"` and `"nintendo"` pick one style. Only the A, B, X and Y icons change; the sticks, d-pad, Start and Back icons stay as they are. |
 | `mnk_mouse` | `false` | | Uses the mouse for the right stick. Off means the right stick uses the arrow keys only. The game's camera is fixed, so this has no effect in play. |
 | `mnk_sensitivity` | `1.0` | | Mouse speed for the right stick, from `0.01` to `10.0`. |
 | `keybind_*` | see [Controls](../README.md#playing-with-keyboard-and-mouse) | | The key or keys for one controller button, for example `keybind_a = "Semicolon,Space"`. |

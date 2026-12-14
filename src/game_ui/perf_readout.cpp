@@ -16,6 +16,7 @@
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
 
+#include "game_ui/game_ui.h"
 #include "game_ui/script_menu.h"
 
 REXCVAR_DEFINE_BOOL(perf_overlay, false, "Game",
@@ -191,6 +192,7 @@ void OnFrame(PPCContext& ctx, uint8_t* base) {
 // The game's swap wrapper around VdSwap: once per presented frame, on the game thread.
 REX_EXTERN(__imp__sub_823DA640);
 REX_HOOK_RAW(sub_823DA640) {
+  giantsrecomp::game_ui::ButtonGlyphsOnFrame();
   giantsrecomp::game_ui::OnFrame(ctx, base);
   __imp__sub_823DA640(ctx, base);
 }
