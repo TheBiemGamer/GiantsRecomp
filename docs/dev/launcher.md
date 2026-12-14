@@ -28,7 +28,7 @@ One root per user: `~/.local/share/giantsrecomp-launcher` on Linux, `%LOCALAPPDA
 | `data/game/` | The game files, copied from the folder or extracted from the ISO (`xdvdfs` finds the XGD2 and XGD3 game partition). |
 | `data/profiles/<name>/` | `giantsrecomp.toml` and `userdata/` (saves, figures, caches). Kept by updates and by uninstall unless the player asks. |
 | `data/versions/<version>/` | The built game. The installed version and the one before it stay. |
-| `data/music/` | `title.wav` and `versus.wav`, converted from the player's `level/Title.arc`. |
+| `data/music/` | The menu music tracks as WAV, converted from the player's game files. |
 | `cache/` | Build tools, vgmstream, downloads, build trees. |
 | `save-backups/` | A copy of `data/profiles` from before each update; the five newest stay. |
 | `logs/` | `launcher.log`, with the full build output. |
@@ -96,20 +96,28 @@ The STFS header also has a thumbnail at `0x171A`; in this game it is the same im
 
 ## Menu music
 
-After the disc step the launcher converts two sounds from the player's `level/Title.arc` to WAV, once, in the background:
+After the disc step the launcher converts six tracks from the player's game files to WAV, once, in the background. All six take less than a second to convert, plus the one-time vgmstream download, so the launcher converts them together instead of on demand.
 
-| Sound in `Title.arc` | File in `data/music/` | Use |
-|---|---|---|
-| `mu_title_main_loop` | `title.wav` | Plays while the launcher is open. |
-| `mu_title_pvp_loop` | `versus.wav` | Not played yet. |
+| Track in Settings | Sound | Archive | Length | File in `data/music/` |
+|---|---|---|---|---|
+| Title theme (default) | `mu_title_main_loop` | `level/Title.arc` | 54.9 s | `title.wav` |
+| Versus theme | `mu_title_pvp_loop` | `level/Title.arc` | 54.9 s | `versus.wav` |
+| The Dread-Yacht | `mu_hub_straight_ahead_orchestral` | `permanent/global.arc` | 75.8 s | `ship.wav` |
+| Arena battle | `mu_arena_fight_stage1_loop` | `permanent/global.arc` | 26.7 s | `arena.wav` |
+| Dragon's Peak | `mu_dragons_peak_puzzle_loop_fin001` | `level/Level_046_Dragon_Expansion.arc` | 44.3 s | `dragon.wav` |
+| End credits | `mu_credits_giants` | `level/Credits_Giants.arc` | 96.3 s | `credits.wav` |
 
-`Title.arc` is an IGA v8 archive. The launcher finds each sound by its name in the archive's name table and copies the uncompressed FSB5 bank (XMA2, 48 kHz stereo, 54.9 s) to `cache/music/`. The pinned `vgmstream-cli` converts the bank to WAV. rodio plays `title.wav` in a loop on its own thread. The music stops while the game runs. Without a sound device the launcher stays silent. Settings › Music and look turns it on or off and sets the volume; both are saved in `launcher.toml`.
+The banks have no loop points, so rodio loops the whole file. Each track was picked for a clean seam: at the end-to-start join, the click energy is no higher than in the rest of the track. Some well-known loops failed that test, such as `mu_dragons_peak_exploration_loop_fin001` and `mu_210_explore`. The credits track has about 0.9 s of silence at the join.
+
+Each archive is an IGA v8 archive. The launcher finds each sound by its name in the archive's name table and copies the uncompressed FSB5 bank (XMA2, 48 kHz stereo) to `cache/music/`. The pinned `vgmstream-cli` converts the bank to WAV. rodio plays the chosen track in a loop on its own thread. The music stops while the game runs. Without a sound device the launcher stays silent.
+
+Settings › Music and look turns the music on or off and sets the track and the volume. The default volume is 20 %. `launcher.toml` saves the choices as `music`, `music_track` (the file name without `.wav`) and `music_volume`. The music chip in the header turns the music on or off.
 
 `--headless music` runs the conversion without a window.
 
 ## Portal access on Linux
 
-The game opens a Portal of Power through libusb, so the user needs write access to its USB device node. `packaging/linux/70-skylanders-portal.rules` gives it to the logged-in user (`TAG+="uaccess"`). The PC check step and Settings › Audio offer to install that rule with one password prompt. Windows needs no rule and shows none of this.
+The game opens a Portal of Power through libusb, so the user needs write access to its USB device node. `packaging/linux/70-skylanders-portal.rules` gives it to the logged-in user (`TAG+="uaccess"`). The PC check step and Settings › Portal of Power offer to install that rule with one password prompt. Windows needs no rule and shows none of this.
 
 ### Detection
 
@@ -119,12 +127,14 @@ The game opens a Portal of Power through libusb, so the user needs write access 
 
 | State | When | Shows |
 |---|---|---|
-| Ready | portal plugged in and the node is writable | "Ready", no button |
-| Needs access | portal plugged in, node not writable | "Portal found, but the game can't use it yet" and **Allow portal access** |
+| Ready | portal plugged in and the node is writable | "Portal connected", no button |
+| Needs access | portal plugged in, node not writable | "Portal connected, but the game can't use it yet" and **Allow portal access** |
 | Not plugged in | no portal, rule missing | "No portal plugged in" and **Allow portal access**, so the player can set it up ahead of time |
-| Set up | no portal, rule installed | "Ready when you plug it in" |
+| Set up | no portal, rule installed | "Access set up: your portal will work when you plug it in" |
 | Working | the pkexec command runs | "Waiting for your password…" |
-| Failed | pkexec failed, or the node is still not writable after it ran | the error, **Try again**, and the manual commands |
+| Failed | pkexec failed, or the node is still not writable after it ran | "Portal access was not set up", the error as a details line, **Try again**, and the manual commands |
+
+"Connected" only shows when a portal is plugged in. The access rule alone shows as "Access set up". Settings › Portal of Power also holds the profile's portal settings: Portal (Both, Virtual, Real, Off), Portal sound and Portal volume.
 
 ### The command
 

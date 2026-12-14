@@ -1,20 +1,39 @@
-//! Menu music: the title themes from the player's own `level/Title.arc`, converted once to WAV with
-//! the pinned vgmstream, then played with rodio. The launcher ships no game audio.
+//! Menu music: themes from the player's own game files, converted once to WAV with the pinned
+//! vgmstream, then played with rodio. The launcher ships no game audio.
 
 use crate::paths::Paths;
 use crate::progress::Progress;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 
-/// Sound name in Title.arc and the WAV it becomes in data/music.
-pub const TRACKS: [(&str, &str); 2] = [("mu_title_main_loop", "title.wav"), ("mu_title_pvp_loop", "versus.wav")];
+pub struct Track {
+    /// Saved in launcher.toml and used as the WAV name in data/music.
+    pub id: &'static str,
+    pub name: &'static str,
+    arc: &'static str,
+    sound: &'static str,
+}
 
-pub fn title_wav(paths: &Paths) -> PathBuf {
-    paths.music().join(TRACKS[0].1)
+/// Sorted by archive, so convert reads each archive once. Chosen for clean loop points.
+pub const TRACKS: [Track; 6] = [
+    Track { id: "title", name: "Title theme", arc: "level/Title.arc", sound: "mu_title_main_loop" },
+    Track { id: "versus", name: "Versus theme", arc: "level/Title.arc", sound: "mu_title_pvp_loop" },
+    Track { id: "ship", name: "The Dread-Yacht", arc: "permanent/global.arc", sound: "mu_hub_straight_ahead_orchestral" },
+    Track { id: "arena", name: "Arena battle", arc: "permanent/global.arc", sound: "mu_arena_fight_stage1_loop" },
+    Track { id: "dragon", name: "Dragon's Peak", arc: "level/Level_046_Dragon_Expansion.arc", sound: "mu_dragons_peak_puzzle_loop_fin001" },
+    Track { id: "credits", name: "End credits", arc: "level/Credits_Giants.arc", sound: "mu_credits_giants" },
+];
+
+pub fn track(id: &str) -> &'static Track {
+    TRACKS.iter().find(|t| t.id == id).unwrap_or(&TRACKS[0])
+}
+
+pub fn wav(paths: &Paths, id: &str) -> PathBuf {
+    paths.music().join(format!("{}.wav", track(id).id))
 }
 
 pub fn converted(paths: &Paths) -> bool {
-    TRACKS.iter().all(|t| paths.music().join(t.1).is_file())
+    TRACKS.iter().all(|t| wav(paths, t.id).is_file())
 }
 
 /// One uncompressed entry of an IGA v8 archive (`IGA\x1a`), found by its sound name.
@@ -44,29 +63,32 @@ pub fn iga_sound<'a>(d: &'a [u8], sound: &str) -> Option<&'a [u8]> {
     None
 }
 
-/// Downloads vgmstream (once) and converts both themes into data/music.
+/// Downloads vgmstream (once) and converts every missing track into data/music.
 pub fn convert(paths: &Paths, progress: &Progress) -> Result<(), String> {
     if converted(paths) {
         return Ok(());
     }
-    let arc = std::fs::read(paths.game().join("level").join("Title.arc")).map_err(|e| format!("level/Title.arc: {e}"))?;
     let cli = crate::toolchain::install_vgmstream(paths, progress)?;
     std::fs::create_dir_all(paths.music()).map_err(|e| e.to_string())?;
     let work = paths.cache().join("music");
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    for (sound, wav) in TRACKS {
-        let fsb = iga_sound(&arc, sound).ok_or_else(|| format!("{sound} is not in level/Title.arc"))?;
-        let src = work.join(format!("{sound}.fsb"));
+    let mut arc: (&str, Vec<u8>) = ("", vec![]);
+    for t in TRACKS.iter().filter(|t| !wav(paths, t.id).is_file()) {
+        if arc.0 != t.arc {
+            arc = (t.arc, std::fs::read(paths.game().join(t.arc)).map_err(|e| format!("{}: {e}", t.arc))?);
+        }
+        let fsb = iga_sound(&arc.1, t.sound).ok_or_else(|| format!("{} is not in {}", t.sound, t.arc))?;
+        let src = work.join(format!("{}.fsb", t.sound));
         std::fs::write(&src, fsb).map_err(|e| e.to_string())?;
         // vgmstream picks the output format from the extension, so the temporary name ends in .wav too.
-        let tmp = work.join(format!("{sound}.part.wav"));
+        let tmp = work.join(format!("{}.part.wav", t.sound));
         let out = std::process::Command::new(&cli).arg("-o").arg(&tmp).arg(&src).output().map_err(|e| format!("Could not run vgmstream: {e}"))?;
         let _ = std::fs::remove_file(&src);
         if !out.status.success() {
-            return Err(format!("vgmstream could not convert {sound}: {}", String::from_utf8_lossy(&out.stderr).trim()));
+            return Err(format!("vgmstream could not convert {}: {}", t.sound, String::from_utf8_lossy(&out.stderr).trim()));
         }
-        std::fs::rename(&tmp, paths.music().join(wav)).map_err(|e| e.to_string())?;
-        progress.log(format!("Menu music: {wav} ready"));
+        std::fs::rename(&tmp, wav(paths, t.id)).map_err(|e| e.to_string())?;
+        progress.log(format!("Menu music: {} ready", t.name));
     }
     Ok(())
 }
@@ -164,6 +186,17 @@ mod tests {
         d.extend_from_slice(&strings);
         d[0x1C..0x20].copy_from_slice(&(names as u32).to_le_bytes());
         d
+    }
+
+    #[test]
+    fn track_ids_are_unique_and_unknown_falls_back() {
+        for (i, t) in TRACKS.iter().enumerate() {
+            assert!(TRACKS[i + 1..].iter().all(|o| o.id != t.id && o.sound != t.sound), "{}", t.id);
+            // convert reads each archive once, so tracks from one archive must sit together.
+            assert!(TRACKS[..i].iter().all(|o| o.arc != t.arc) || TRACKS[i - 1].arc == t.arc, "{}", t.id);
+        }
+        assert_eq!(track("dragon").sound, "mu_dragons_peak_puzzle_loop_fin001");
+        assert_eq!(track("gone").id, "title");
     }
 
     #[test]
