@@ -26,12 +26,31 @@ CLK = os.sysconf("SC_CLK_TCK")
 THREADS = {"guest": "Main XThread", "gpu_cmd": "GPU Commands"}
 
 
-def gpu_busy_file():
-    for d in sorted(os.listdir("/sys/class/drm")):
+def gpu_busy_file(pid=None, opened_only=False):
+    """gpu_busy_percent of the GPU the game renders on: the DRM device it has open. Before that
+    is known, the card with the most VRAM, so a machine with an iGPU does not report the iGPU."""
+    cards = {}
+    for d in os.listdir("/sys/class/drm"):
         p = f"/sys/class/drm/{d}/device/gpu_busy_percent"
         if os.path.exists(p):
-            return p
-    return None
+            cards[d] = p
+    if pid:
+        for fd in os.listdir(f"/proc/{pid}/fd"):
+            try:
+                dev = os.path.basename(os.readlink(f"/proc/{pid}/fd/{fd}"))
+            except OSError:
+                continue
+            if dev in cards:
+                return cards[dev]
+    if opened_only:
+        return None
+
+    def vram(d):
+        try:
+            return int(open(f"/sys/class/drm/{d}/device/mem_info_vram_total").read())
+        except (OSError, ValueError):
+            return 0
+    return cards[max(cards, key=vram)] if cards else None
 
 
 def thread_cpu(pid):
@@ -49,10 +68,13 @@ def thread_cpu(pid):
 
 
 def sample(game, stop, samples, busy):
-    pid = None
+    pid, found = None, False
     while not stop.is_set():
         pid = pid or game.game_pid()
         if pid:
+            if not found:  # The game opens its render device during boot.
+                opened = gpu_busy_file(pid, opened_only=True)
+                busy, found = opened or busy, bool(opened)
             try:
                 gpu = int(open(busy).read()) if busy else None
                 samples.append((time.monotonic_ns(), gpu, thread_cpu(pid)))

@@ -25,6 +25,13 @@ import common
 
 DEFAULT_SCRIPT = os.path.join(os.path.dirname(__file__), "level213_walk_attack.txt")
 DEFAULT_FIGURE = os.path.join(common.ROOT, "out/figure.src.dump")
+# Boot-timeline lockstep runs go uncapped (the game also raises its guest vblank to this rate) with
+# a short stall: the front end waits on threads that only move while guest time flows, and ran at
+# 12 fps with the 250 ms default, 70 fps with 20 ms. Level-timeline runs keep both: their clock
+# runs during the load, so more load frames move every frame, and the figure-read dialogue follows
+# host time, so it showed on the idle frames in 2 of 3 uncapped runs (HARN4).
+LOCKSTEP_LIMIT = 1000
+LOCKSTEP_STALL_MS = 20
 
 
 def parse_args(argv=None):
@@ -118,22 +125,29 @@ def main(argv=None):
         args.append(f"--portal_figure={os.path.join(out, 'figure.dump')}")
     if not a.free:
         args += ["--harness_lockstep", "--harness_start_paused"]
+        if not level and "harness_lockstep_stall_ms" not in a.extra:
+            args += [f"--frame_rate_limit={LOCKSTEP_LIMIT}", f"--harness_lockstep_stall_ms={LOCKSTEP_STALL_MS}"]
     if a.front_end:
         args.append(f"--game_data_root={common.front_end_rom()}")
     args += a.extra.split()
     if a.size != "1280x720":
         args.append(f"--resolution={a.size}")
 
-    rows = []
+    rows, ppms, timing = [], [], {}
     # A plain SIGTERM would skip the finally below and leave the game running.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    asked = time.time()
     with common.lock():
         game = common.Game(args, os.path.join(out, "log.txt"), a.bin,
                            size=tuple(map(int, a.size.split("x"))))
         start = time.time()
+        timing["slot_wait_s"] = round(start - asked, 1)
         try:
             ctl = common.Ctl(sock, game)
+            timing["socket_s"] = round(time.time() - start, 1)
             base = level_start(ctl, a.fps, not a.free_rng) if level else 0
+            if level:
+                timing["level_start_s"] = round(time.time() - start, 1)
             # Events on the timeline: input changes (the pad holds until the next one) and shots.
             events, t = [], 0
             for pad, n in (steps if level else []):
@@ -172,11 +186,17 @@ def main(argv=None):
                 print(json.dumps(row), flush=True)
                 if a.free:
                     ctl.cmd("resume")
-                common.write_png(ppm[:-4] + ".png", *common.read_ppm(ppm))
-                os.remove(ppm)
+                ppms.append(ppm)
+            timing["frames_s"] = round(time.time() - start, 1)
         finally:
             game.stop()
-    json.dump({"binary": os.path.realpath(a.bin), "args": args, "frames": rows},
+            timing["game_s"] = round(time.time() - start, 1)
+    # Converted after the slot is free: in lockstep the game would sit paused while this runs.
+    for ppm in ppms:
+        common.write_png(ppm[:-4] + ".png", *common.read_ppm(ppm))
+        os.remove(ppm)
+    print(json.dumps({"timing": timing}), flush=True)
+    json.dump({"binary": os.path.realpath(a.bin), "args": args, "frames": rows, "timing": timing},
               open(os.path.join(out, "frames.json"), "w"), indent=1)
     if trace:
         json.dump(trace, open(os.path.join(out, "trace.json"), "w"))
