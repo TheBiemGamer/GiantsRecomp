@@ -39,7 +39,8 @@ def brightness(path):
 
 
 def launch(exe_dir, rate, opts, work, out):
-    lib = exe_dir / "lib" if (exe_dir / "lib").exists() else ROOT / "thirdparty/rexglue-sdk/out/linux-amd64"
+    # The build puts the SDK libraries next to the binary; the SDK folder can hold an older build.
+    lib = exe_dir / "lib" if (exe_dir / "lib").exists() else f"{exe_dir}:{ROOT / 'thirdparty/rexglue-sdk/out/linux-amd64'}"
     sock, fig = work / f"ctl-{os.getpid()}.sock", work / f"fig-{os.getpid()}.dump"
     fig.write_bytes(Path(FIGURE).read_bytes()); sock.unlink(missing_ok=True)
     log = work / f"game-{os.getpid()}.log"
@@ -47,7 +48,7 @@ def launch(exe_dir, rate, opts, work, out):
             f"LD_LIBRARY_PATH={lib}", "SDL_VIDEODRIVER=x11", str(exe_dir / "giantsrecompiled"),
             "--resolution", opts.get("res", "1280x720"), "--resolution_scale", opts.get("scale", "1"),
             "--frame_rate_limit", str(rate), f"--game_step_floor_fix={opts.get('fix', 'true')}",
-            f"--frame_rate_motion_fix={opts.get('motion', 'true')}", "--audio_mute", "--skip_intro", "--game_clock_log", "true", "--harness_socket", str(sock),
+            f"--frame_rate_motion_fix={opts.get('motion', 'true')}", "--audio_mute", "--physical_input=false", "--skip_intro", "--game_clock_log", "true", "--harness_socket", str(sock),
             "--user_data_root", str(ROOT / "out/userdata" / Path(out).stem),
             "--portal_figure", str(fig), "--log_file", str(log)]
     proc = subprocess.Popen(["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", *args], cwd=ROOT,

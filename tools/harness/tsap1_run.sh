@@ -13,4 +13,4 @@ libs=thirdparty/rexglue-sdk/out/linux-amd64
 LD_LIBRARY_PATH=$libs SDL_VIDEODRIVER=x11 \
   "$lock" timeout 590 \
   gamescope --backend headless -W 1280 -H 720 -- \
-  "$bin" --audio_mute "$@" > "$log" 2>&1 || true
+  "$bin" --audio_mute --physical_input=false "$@" > "$log" 2>&1 || true

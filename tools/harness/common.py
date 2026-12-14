@@ -13,6 +13,7 @@ import signal
 import socket
 import struct
 import subprocess
+import sys
 import time
 import zlib
 
@@ -21,11 +22,26 @@ BIN = os.path.join(ROOT, "out/build/rel/giantsrecompiled")
 LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "giants-recomp.lock")
 
 
+def slot_count():
+    """Functional game slots on this machine: GIANTS_GAME_SLOTS, else the number in
+    ~/.config/giantsrecomp/game-slots, else 2. gamelock.sh reads the same."""
+    v = os.environ.get("GIANTS_GAME_SLOTS")
+    if not v:
+        with contextlib.suppress(OSError):
+            v = "".join(c for c in open(os.path.expanduser("~/.config/giantsrecomp/game-slots")).read(8) if c.isdigit())
+    return int(v) if v else 2
+
+
 @contextlib.contextmanager
 def lock(timing=False):
-    """Holds a game slot, as tools/harness/gamelock.sh does: up to 2 functional runs at once, or
-    with timing=True one run alone (frame times, load times). Waits for a free slot."""
-    files = []
+    """Holds a game slot, as tools/harness/gamelock.sh does: up to slot_count() functional runs, or
+    with timing=True one run alone (frame times, load times). Waits for a free slot. Every run
+    appends its wait and hold time to the lock log (log_lock). With GAME_SLOT_HELD=1 the caller
+    already holds the slot and this takes nothing."""
+    if os.environ.get("GAME_SLOT_HELD") == "1":
+        yield
+        return
+    files, asked, got = [], time.time(), None
 
     def take(suffix, mode):
         f = open(LOCK + suffix, "a")
@@ -35,14 +51,26 @@ def lock(timing=False):
 
     try:
         if timing:
-            # Holding the gate while waiting stops new functional runs from starving this one.
-            take(".gate", fcntl.LOCK_EX)
-            take("", fcntl.LOCK_EX)
+            # As gamelock.sh: wait for an idle machine without blocking anyone, then after
+            # GAMELOCK_PATIENCE seconds hold the gate (shared, so queued timing runs share one drain).
+            main = open(LOCK, "a")
+            files.append(main)
+            patience = float(os.environ.get("GAMELOCK_PATIENCE", 600))
+            while True:
+                try:
+                    fcntl.flock(main, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.time() - asked >= patience:
+                        take(".gate", fcntl.LOCK_SH)
+                        fcntl.flock(main, fcntl.LOCK_EX)
+                        break
+                    time.sleep(2)
         else:
             fcntl.flock(take(".gate", fcntl.LOCK_EX), fcntl.LOCK_UN)
             take("", fcntl.LOCK_SH)
             while True:
-                for i in range(2):  # Slot count: keep in step with gamelock.sh.
+                for i in range(slot_count()):
                     f = open(f"{LOCK}.slot{i}", "a")
                     try:
                         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -54,10 +82,33 @@ def lock(timing=False):
                     time.sleep(2)
                     continue
                 break
+        got = time.time()
         yield
     finally:
         for f in reversed(files):
             f.close()
+        now = time.time()
+        log_lock("timing" if timing else "functional", (got or now) - asked, now - got if got else 0,
+                 "" if got else "gave up")
+
+
+def log_lock(kind, waited, held, rc=""):
+    """One line in the lock log, in gamelock.sh's format."""
+    cmd = " ".join(os.path.basename(x) if i == 0 else x for i, x in enumerate(sys.argv))
+    with contextlib.suppress(OSError), open(LOCK + ".log", "a") as f:
+        f.write(f"{time.time():.0f}\t{kind}\t{waited:.0f}\t{held:.0f}\t{rc}\t{os.path.basename(ROOT)}\t{cmd}"[:300] + "\n")
+
+
+def timing_waiting():
+    """True while a timing run holds or waits for the gate: a long functional job should give up
+    its slot at its next break."""
+    with open(LOCK + ".gate", "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(f, fcntl.LOCK_UN)
+            return False
+        except BlockingIOError:
+            return True
 
 
 def front_end_rom():
@@ -91,7 +142,7 @@ class Game:
         self.proc = subprocess.Popen(
             ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G",
              "gamescope", "--backend", "headless", "-W", str(size[0]), "-H", str(size[1]), "--",
-             self.binary, "--audio_mute", *args],
+             self.binary, "--audio_mute", "--physical_input=false", *args],
             cwd=ROOT, env=env, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
 
     def game_pid(self):

@@ -38,4 +38,4 @@ exec tools/harness/gamelock.sh \
   env SDL_VIDEODRIVER=x11 LD_LIBRARY_PATH="$(dirname "$bin"):thirdparty/rexglue-sdk/out/linux-amd64" \
   gamescope --backend headless -W "$w" -H "$h" -- \
   "$self" --inside-gamescope "$bin" "$prefix" "$times" \
-  --audio_mute --harness_shots "$shots" --harness_exit $((last + 3)) "$@"
+  --audio_mute --physical_input=false --harness_shots "$shots" --harness_exit $((last + 3)) "$@"

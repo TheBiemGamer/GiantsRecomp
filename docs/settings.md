@@ -2,18 +2,20 @@
 
 This page lists every setting a player can change, with its default and what it does.
 
-Change settings in the game's own menus under **Settings > PC Settings** (on the title screen and in the pause menu), with **F4**, in `giantsrecomp.toml`, or as a command-line flag such as `--portal_mode usb`. A flag overrides the file. The installer and a source build both create `giantsrecomp.toml` from [`giantsrecomp.toml.example`](../giantsrecomp.toml.example). Some settings in that file differ from the built-in default; the **Settings file** column shows those values.
+Change settings in the game's own menus under **Settings > PC Settings** (on the title screen and in the pause menu), in `giantsrecomp.toml`, or as a command-line flag such as `--portal_mode usb`. A flag overrides the file. The installer and a source build both create `giantsrecomp.toml` from [`giantsrecomp.toml.example`](../giantsrecomp.toml.example). Some settings in that file differ from the built-in default; the **Settings file** column shows those values.
 
 ## PC Settings in the game's menus
 
-**Settings > PC Settings** has four pages. Left and right change a value; the change is saved to `giantsrecomp.toml` at once. Items marked "(restart)" are used after the next start.
+**Settings > PC Settings** has five groups. Left and right change a value; the change is saved to `giantsrecomp.toml` at once. Items marked "(restart)" are used after the next start. A group with more than five items goes on over more pages: pick **More** at the bottom of the page.
 
 | Page | Items (setting) |
 | --- | --- |
-| Display | Render scale (`resolution_scale`, 1x to 4x), FPS limit (`frame_rate_limit`, 30 to 240 or Off), Fix speed at high FPS (`game_step_floor_fix`), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`) |
+| Display | Render scale (`resolution_scale`, 1x to 4x), 3D res. (`scene_resolution`, Native or Console), FPS limit (`frame_rate_limit`, 30 to 240 or Off), Fit picture to window (`present_use_actual_aspect`), then on **More**: Show performance (`perf_overlay`), Window size (`resolution`, Auto, 720p, 1080p, 1440p or 4K), Full screen (`fullscreen`), VSync (`vsync`) |
 | Graphics | Filtering (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`), Colour (`color_grade`, Off, Vivid, Warm, Cool or Custom) |
-| Controls | Keyboard as controller (`mnk_mode`), Movie skip button (`movie_skip_button`, Off, Start, A or Both), A skips story movies (`movie_skip_with_a`), Skip any cutscene (`cutscene_skip_always`) |
-| Game | Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Faster startup (`fast_boot`), Nightmare from start (`nightmare_from_start`) |
+| Controls | Keyboard as controller (`mnk_mode`), Movie skip button (`movie_skip_button`, Off, Start, A or Both), A skips story movies (`movie_skip_with_a`), Skip any cutscene (`cutscene_skip_always`), then on **More**: Button icons (`button_prompts`, Auto, Xbox, PlayStation or Nintendo), Rumble (`rumble_strength`, Off to 100%), Stick deadzone (`stick_deadzone`, 0% to 30%), **Buttons** |
+| Controls > Buttons | One item per controller button (`pad_bind_*`): the button the game sees when you press it, or None. Three **More** pages hold all 14 buttons. |
+| Game | Language (`language`), Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Faster startup (`fast_boot`), then on **More**: Nightmare from start (`nightmare_from_start`), Fix speed at high FPS (`game_step_floor_fix`), Fix motion at high FPS (`frame_rate_motion_fix`) |
+| Sound and portal | Surround (`audio_channels`: Auto, or Off for stereo), Portal (`portal_mode`: Both, Virtual, Real or Off), Portal sound (`portal_audio`), Portal volume (`portal_speaker_volume`, Off, 25, 50, 75 or 100) |
 
 A value in the file that is not one of the menu's choices shows as the nearest choice, and stays in the file until you change it in the menu.
 
@@ -22,7 +24,8 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
 | `portal_mode` | `"hybrid"` | | `"hybrid"`: the virtual portal, plus a real portal over USB as soon as you plug one in; figures on the real portal appear on the virtual one as copies, marked "(Real)" in the pause menu's **Skylanders** page. `"software"`: a virtual portal only, pick figures in the pause menu under **Skylanders**, and make new ones under **Create a Skylander**. `"usb"`: a real portal over USB only. `"none"`: no portal. The installer asks for this one. |
-| `portal_figures_dir` | `""` | | The folder the pause menu's **Skylanders** page lists `.dump` files from, including subfolders. Empty means the `figures` folder in your user data folder. **Create a Skylander** saves new figures here, in a subfolder per game. |
+| `portal_figures_dir` | `""` | | The folder the pause menu's **Skylanders** page lists `.dump` files from, including subfolders. Empty means the `figures` folder in your user data folder. **Create a Skylander** saves new figures here, in a subfolder per game, and puts each new figure on the portal. |
+| `portal_open_figures` | `true` | | Open figures when no portal. When the game asks for a Skylander ("Please put a Skylander on the Portal of Power"), the figure library opens by itself, also for player 1 in battle levels. B closes the library and shows the game's prompt again; START opens the pause menu there. The game's own prompt stays for player 2 in a battle level, and with a real portal connected in `"hybrid"` mode. |
 | `portal_figure` | `""` | | A figure dump to put on the portal at startup. The game saves its changes back to this file. |
 | `portal_audio` | `"auto"` | | Sound from the portal's speaker. `"auto"` plays it on the real portal in `usb` mode and on your PC speakers in `software` and `hybrid` mode. `"off"` mutes it. |
 | `portal_speaker_volume` | `1.0` | | Volume of the portal sound on your PC speakers, from `0.0` to `1.0`. |
@@ -33,17 +36,20 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | --- | --- | --- | --- |
 | `resolution` | `""` | `"1920x1080"` | The window size at startup, like `"1920x1080"`, `"1440p"` or `"4k"`. The installer asks for this one. |
 | `resolution_scale` | `1` | `2` | Renders at 1x to 8x the resolution, then scales down to your window. Sharper, but harder on your GPU. The installer asks for this one. |
+| `scene_resolution` | `"native"` | | 3D resolution. `"native"` draws the 3D scene at your window's size divided by `resolution_scale`, with square pixels, up to about 1520x856 (the most the emulated EDRAM holds). `resolution_scale` then draws that scene at 2x, 3x or 4x the pixels. `"console"` draws it at the Xbox 360's 1000x600 and stretches it. A size such as `"1280x720"` also works. Needs a restart. |
 | `frame_rate_limit` | `0` | `60` | The frame rate the game runs and draws at, from `1` to `1000`. `0` means 30 FPS, the speed of the console. `1000` never limits the frame rate; the menu shows it as Off. With `game_step_floor_fix` on, the game keeps its normal speed from 20 FPS up; below 20 FPS it runs in slow motion, as on the console. |
 | `ultrawide_fov` | `true` | | On a screen wider than 16:9, shows more of the scene at the sides instead of stretching the picture. Follows the window when you resize it. |
 | `ultrawide_hud` | `true` | | On a screen wider than 16:9, moves the HUD to the screen edges and keeps menus in proportion. |
 | `present_use_actual_aspect` | `true` | | On a screen wider than 16:9, shows the picture at the window's shape, so the ultrawide picture is not squeezed. |
-| `present_effect` | `"bilinear"` | | How the picture is scaled to your window. `"cas"` and `"fsr"` give a sharper image, but only the Windows build has them. |
+| `present_effect` | `"bilinear"` | | How the picture is scaled to your window: `"bilinear"` (smooth), `"cas"` (sharpened) or `"fsr"` (AMD FSR 1, a sharper upscale when the window is larger than the picture the game draws; it shows colour banding in the sky for now). |
 | `present_cas_additional_sharpness` | `0.0` | | Extra sharpness with `"cas"`, from `0.0` to `1.0`. |
 | `anisotropic_override` | `5` | `5` | Texture sharpness at a shallow angle: `5` = 16x, `4` = 8x, `2` = 2x, `1` = 1x, `0` = off, `-1` = what the game asks for. |
-| `gpu_allow_invalid_fetch_constants` | `false` | `true` | Fixes parts of the scene, or the whole screen, showing up blank. Keep it on. |
+| `gpu_allow_invalid_fetch_constants` | `true` | | Draws textures whose GPU fetch constant has the "invalid" type, as the console does. With it off, those textures are skipped and the log warns once per texture. Keep it on. |
 | `bloom_strength` | `1.0` | | Strength of the glow around bright areas, from `0.0` (off) to `3.0`. `1.0` is the game's own. |
 | `color_grade` | `"off"` | | Colour grading: the colour look of the 3D scene. The HUD and menus keep their colours. `"vivid"`: more colour and contrast. `"warm"`: golden light. `"cool"`: blue daylight. `"custom"`: the file in `color_grade_file`. **Vulkan only.** |
 | `color_grade_file` | `""` | | The colour lookup file `"custom"` uses: a 3D `.cube` file (the format photo and video editors export), up to 64x64x64. A full path, or a file name in the `data/color_grading` folder next to the game. Grade for the picture as it looks on screen. |
+| `vsync` | `true` | | Waits for the screen's refresh before it shows a frame, so the picture does not tear. |
+| `fullscreen` | `true` | | Starts the game in full screen. Takes effect after a restart. |
 | `vulkan_device` | `-1` | | **Linux only.** The GPU to use, by number. `-1` picks one for you. On a laptop, set your discrete GPU if the game runs slowly. |
 
 ## Controls and overlays
@@ -51,11 +57,14 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
 | `mnk_mode` | `false` | `true` | Lets the keyboard act as a controller. Set to `false` to use only a real controller. |
+| `button_prompts` | `"auto"` | | The button icons in menus and hints. `"auto"` matches the first connected controller: PlayStation icons for a PlayStation controller, Nintendo letters for a Switch controller, Xbox icons for anything else. `"xbox"`, `"playstation"` and `"nintendo"` pick one style. Only the A, B, X and Y icons change; the sticks, d-pad, Start and Back icons stay as they are. |
 | `keybind_*` | see [Controls](../README.md#playing-with-keyboard-and-mouse) | | The key or keys for one controller button, for example `keybind_a = "LMB,Space"`. |
 | `stick_deadzone` | `0.10` | | How far a stick must move from the centre before the game sees it, from `0.0` to `0.5` of full travel. The zone is round, so diagonals keep their direction, and movement starts smoothly at its edge. Raise it if your character creeps on an idle controller. |
 | `pad_bind_*` | the same button | | The button the game sees when you press a controller button: `pad_bind_a`, `_b`, `_x`, `_y`, `_lb`, `_rb`, `_back`, `_start`, `_ls`, `_rs`, `_up`, `_down`, `_left`, `_right`. Values are those names, or `"none"` to turn a button off. For example `pad_bind_x = "a"` makes X act as A. The keyboard has its own `keybind_*` settings. |
+| `physical_input` | `true` | | Reads controllers, the keyboard and the mouse. `false` opens no input device: the game sees one idle controller, and only the test harness (`--harness_script`, `--harness_socket`) presses buttons. `portal_mode` then defaults to `"software"`, so the game leaves a real portal alone; a `portal_mode` from the command line or the settings file still applies. Every harness script sets it to `false`, so a test run cannot read a controller someone else is playing with. Command line only. |
 | `rumble_strength` | `100` | | Controller rumble strength in percent. `0` turns rumble off. |
-| `ui_scale` | `1.0` | | The size of the F3, F4 and F7 overlays. Try `1.5` or higher on a big or high-resolution screen. Takes effect after a restart. |
+| `audio_channels` | `"auto"` | | `"auto"` plays 5.1 surround sound on a surround device and stereo on others. `"stereo"` always mixes down to two channels, for example for headphones on a surround output. Takes effect after a restart. |
+| `ui_scale` | `1.0` | | The size of the F3 and F7 overlays. Try `1.5` or higher on a big or high-resolution screen. Takes effect after a restart. |
 
 ## Game
 

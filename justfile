@@ -27,11 +27,8 @@ exe_suffix := if os() == "windows" { ".exe" } else { "" }
 
 # Where the SDK puts its own shared libraries (librexruntime, libTracyClient, ...), matching
 # rexglue-sdk/CMakeLists.txt's CMAKE_RUNTIME_OUTPUT_DIRECTORY. On Windows and macOS, the SDK's
-# rexglue_configure_target() copies these next to the host executable as a post-build step, so
-# out/build/<triple>-*/ already has everything it needs. On Linux it only stages the GPU plugin
-# that way, not the runtime libraries themselves -- so play-*/package-release point
-# LD_LIBRARY_PATH/DYLD_LIBRARY_PATH at this directory instead of relying on a copy that doesn't
-# happen. Harmless to set on every platform.
+# The SDK build puts its libraries next to the game binary; play-* search that folder first,
+# so a stale copy in the SDK's own out folder from an older build is never loaded.
 sdk_lib_dir := "thirdparty/rexglue-sdk/out/" + triple
 
 # List every recipe
@@ -82,12 +79,12 @@ regen-release:
 # args are passed straight to the game, e.g.:
 #   just play-debug --portal_mode usb
 play-debug *ARGS: build-debug
-    LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}:{{ sdk_lib_dir }}" DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH:-}:{{ sdk_lib_dir }}" ./out/build/{{ triple }}-debug/giantsrecompiled{{ exe_suffix }} {{ ARGS }}
+    LD_LIBRARY_PATH="out/build/{{ triple }}-debug:${LD_LIBRARY_PATH:-}:{{ sdk_lib_dir }}" DYLD_LIBRARY_PATH="out/build/{{ triple }}-debug:${DYLD_LIBRARY_PATH:-}:{{ sdk_lib_dir }}" ./out/build/{{ triple }}-debug/giantsrecompiled{{ exe_suffix }} {{ ARGS }}
 
 # Build (only if needed) then run the release build -- smoother than debug, prefer this for
 # actually playing rather than debugging.
 play-release *ARGS: build-release
-    LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}:{{ sdk_lib_dir }}" DYLD_LIBRARY_PATH="${DYLD_LIBRARY_PATH:-}:{{ sdk_lib_dir }}" ./out/build/{{ triple }}-release/giantsrecompiled{{ exe_suffix }} {{ ARGS }}
+    LD_LIBRARY_PATH="out/build/{{ triple }}-release:${LD_LIBRARY_PATH:-}:{{ sdk_lib_dir }}" DYLD_LIBRARY_PATH="out/build/{{ triple }}-release:${DYLD_LIBRARY_PATH:-}:{{ sdk_lib_dir }}" ./out/build/{{ triple }}-release/giantsrecompiled{{ exe_suffix }} {{ ARGS }}
 
 # --- Package -------------------------------------------------------------------
 
@@ -102,7 +99,7 @@ package-release: build-release
     rm -rf "$dist" && \
     mkdir -p "$dist" && \
     cp out/build/{{ triple }}-release/giantsrecompiled{{ exe_suffix }} "$dist/" && \
-    for lib in out/build/{{ triple }}-release/*.dll out/build/{{ triple }}-release/*.so out/build/{{ triple }}-release/*.dylib {{ sdk_lib_dir }}/*.so {{ sdk_lib_dir }}/*.dylib; do [ -e "$lib" ] && cp "$lib" "$dist/"; done && \
+    for lib in {{ sdk_lib_dir }}/*.so {{ sdk_lib_dir }}/*.dylib out/build/{{ triple }}-release/*.dll out/build/{{ triple }}-release/*.so out/build/{{ triple }}-release/*.dylib; do [ -e "$lib" ] && cp "$lib" "$dist/"; done && \
     cp giantsrecomp.toml.example "$dist/giantsrecomp.toml" && \
     echo "Packaged to $dist/" && \
     echo "Copy that folder to the other machine, then add your own rom/ next to giantsrecompiled{{ exe_suffix }} there" && \

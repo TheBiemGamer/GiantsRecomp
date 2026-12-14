@@ -18,7 +18,7 @@ jrsoftware.org, or `winget install JRSoftware.InnoSetup`) — the recipe checks 
 install locations and reports clearly if it can't find `ISCC.exe`.
 
 The installer writes `giantsrecomp.toml` from `giantsrecomp.toml.example`. It replaces the values on
-the lines `portal_mode = "software"`, `resolution = "1920x1080"` and `resolution_scale = 2` with the
+the lines `portal_mode = "software"`, `resolution = "1920x1080"` and `resolution_scale = 1` with the
 player's choices, so change those lines in both files together.
 
 ## Before publishing, verify
