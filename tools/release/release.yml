@@ -1,0 +1,235 @@
+name: release
+
+# Builds the launcher and the release kits for Linux and Windows, then publishes them.
+# Stable: a draft release v<version>; publishing the draft makes it the Stable channel.
+# Nightly and Main: the rolling prereleases "nightly" and "main-latest", replaced on each run.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Channel to publish
+        type: choice
+        options: [main, nightly, stable]
+        default: main
+      ref:
+        description: "Game source to build (branch, tag or SHA). Empty: main for Stable and Main, next for Nightly."
+        required: false
+        default: ""
+      version:
+        description: "Version, e.g. 0.2.0. Required for Stable; Nightly and Main add the date and commit."
+        required: false
+        default: ""
+      launcher_ref:
+        description: "Source of launcher/ and tools/release/. Empty: the same commit as the game."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.channel }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.v.outputs.sha }}
+      rel_sha: ${{ steps.v.outputs.rel_sha }}
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - id: v
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          REF: ${{ inputs.ref }}
+          VERSION: ${{ inputs.version }}
+          LAUNCHER_REF: ${{ inputs.launcher_ref }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -eu
+          if [ -z "$REF" ]; then
+            if [ "$CHANNEL" = nightly ]; then REF=next; else REF=main; fi
+          fi
+          resolve() {
+            if printf '%s' "$1" | grep -Eq '^[0-9a-f]{40}$'; then echo "$1"; return; fi
+            sha="$(git ls-remote "$REPO" "refs/heads/$1" "refs/tags/$1" | head -n1 | cut -f1)"
+            [ -n "$sha" ] || { echo "::error::Unknown ref $1"; exit 1; }
+            echo "$sha"
+          }
+          sha="$(resolve "$REF")"
+          rel_sha="$sha"
+          [ -z "$LAUNCHER_REF" ] || rel_sha="$(resolve "$LAUNCHER_REF")"
+          case "$CHANNEL" in
+            stable)
+              printf '%s' "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+)*$' || { echo "::error::Stable needs a version such as 0.2.0"; exit 1; }
+              tag="v$VERSION" ;;
+            nightly) tag=nightly ;;
+            main) tag=main-latest ;;
+          esac
+          if [ "$CHANNEL" != stable ]; then
+            VERSION="${VERSION:-0}-$CHANNEL.$(date -u +%Y%m%d%H%M).$(printf '%s' "$sha" | cut -c1-7)"
+          fi
+          {
+            echo "sha=$sha"
+            echo "rel_sha=$rel_sha"
+            echo "version=$VERSION"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+          echo "Building $sha as $VERSION for tag $tag (tools from $rel_sha)" >> "$GITHUB_STEP_SUMMARY"
+
+  kit-linux:
+    needs: prepare
+    # Kits are compiled against this libstdc++; players build with their own, which must not be older.
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          path: game
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.rel_sha }}
+          path: rel
+      - name: Install build packages
+        # SDL3 is built into the kit; its X11, Wayland and audio backends need these headers.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config zstd libusb-1.0-0-dev libudev-dev \
+            libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev libdbus-1-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev
+      - name: Pinned toolchain
+        run: rel/tools/release/ci_toolchain.sh linux "$RUNNER_TEMP/tc" >> "$GITHUB_PATH"
+      - name: Build kit
+        env:
+          KIT_SRC: ${{ github.workspace }}/game
+          VERSION: ${{ needs.prepare.outputs.version }}
+          JOBS: "4"
+        run: rel/tools/release/make_kit.sh "$VERSION" "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-linux
+          path: out/*.tar.gz
+          compression-level: 0
+
+  kit-windows:
+    needs: prepare
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          path: game
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.rel_sha }}
+          path: rel
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Pinned toolchain
+        run: |
+          command -v zstd >/dev/null || choco install -y --no-progress zstandard
+          rel/tools/release/ci_toolchain.sh windows "$RUNNER_TEMP/tc" > dirs.txt
+          while read -r d; do cygpath -w "$d"; done < dirs.txt >> "$GITHUB_PATH"
+      - name: Build kit
+        env:
+          KIT_SRC: ${{ github.workspace }}/game
+          VERSION: ${{ needs.prepare.outputs.version }}
+          JOBS: "4"
+        run: rel/tools/release/make_kit.sh "$VERSION" "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-windows
+          path: out/*.zip
+          compression-level: 0
+
+  launcher-linux:
+    needs: prepare
+    # The AppImage runs on glibc 2.35 (Ubuntu 22.04) and newer.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.rel_sha }}
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: tools/release/make_appimage.sh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-linux
+          path: out/GiantsRecomp-Launcher-x86_64.AppImage
+
+  launcher-windows:
+    needs: prepare
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.rel_sha }}
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --release --manifest-path launcher/Cargo.toml
+      - run: mkdir -p out && cp launcher/target/release/giantsrecomp-launcher.exe out/GiantsRecomp-Launcher.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-windows
+          path: out/GiantsRecomp-Launcher.exe
+
+  publish:
+    needs: [prepare, kit-linux, kit-windows, launcher-linux, launcher-windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      CHANNEL: ${{ inputs.channel }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.rel_sha }}
+          sparse-checkout: tools/release
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: release.json and SHA256SUMS
+        run: |
+          chmod +x out/*.AppImage
+          tools/release/write_manifest.sh "$VERSION" out
+          cat out/SHA256SUMS
+      - name: Publish
+        run: |
+          set -eu
+          cd out
+          assets="$(ls *.tar.gz *.zip *.AppImage *.exe SHA256SUMS)"
+          notes="Built from $SHA. Download the launcher for your system; it builds the game from your own disc."
+          if [ "$CHANNEL" = stable ]; then
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "::error::Release $TAG already exists"; exit 1
+            fi
+            # shellcheck disable=SC2086
+            gh release create "$TAG" --draft --target "$SHA" --title "GiantsRecomp $VERSION" --notes "$notes" $assets release.json
+          else
+            # A rolling tag moves to the new commit: remove the old release and tag, then publish again.
+            gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+            # shellcheck disable=SC2086
+            gh release create "$TAG" --prerelease --latest=false --target "$SHA" --title "GiantsRecomp $CHANNEL $VERSION" --notes "$notes" $assets
+            # Last, so the launcher never reads a release.json whose files are not uploaded yet.
+            gh release upload "$TAG" release.json --clobber
+          fi
