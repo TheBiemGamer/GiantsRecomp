@@ -50,6 +50,7 @@ layout(set = 3, binding = 11) uniform sampler s3;
 
 const float RADIUS = 1.0;  // metres
 const int TAPS = 16;
+const vec2 NEAR_FADE = vec2(15.0, 20.0);  // view depth where AO starts and reaches full strength
 
 vec2 guest_size(uint fc) {
   uint b = xe_fetch_dword(fc, 2u);
@@ -156,6 +157,9 @@ void main() {
     ao *= ao;
     // Fades out over the level's fog range, where fog hides the scene anyway.
     ao = mix(ao, 1.0, clamp((z - C255.z) / max(C255.w - C255.z, 1.0), 0.0, 1.0));
+    // Foreground plants near the camera are blended without depth, so AO from what is behind them
+    // would show through; it fades out close to the camera.
+    ao = mix(1.0, ao, smoothstep(NEAR_FADE.x, NEAR_FADE.y, z));
   }
 
   // Depth-aware average over the 2x2 quad (fine derivatives read the neighbour lanes).
