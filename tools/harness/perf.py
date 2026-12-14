@@ -91,7 +91,7 @@ def stats(times, first, last, samples):
         return None
     pct = lambda p: d[min(len(d) - 1, int(len(d) * p))]
     r = {"frames": len(d), "avg_ms": statistics.mean(d), "p1_ms": pct(0.01), "p50_ms": pct(0.5),
-         "p99_ms": pct(0.99), "max_ms": d[-1], "avg_fps": 1000 / statistics.mean(d)}
+         "p99_ms": pct(0.99), "low1_ms": statistics.mean(d[-max(1, len(d) // 100):]), "max_ms": d[-1], "avg_fps": 1000 / statistics.mean(d)}
     # The steady clock of the game and time.monotonic_ns() are both CLOCK_MONOTONIC.
     win = [s for s in samples if t[0] <= s[0] <= t[-1]]
     if len(win) >= 2:
@@ -142,7 +142,7 @@ def run(a, out, script):
 
 
 def table(results):
-    cols = ["avg_ms", "p1_ms", "p50_ms", "p99_ms", "max_ms", "avg_fps", "gpu_busy_pct", "guest_cpu_pct", "gpu_cmd_cpu_pct"]
+    cols = ["avg_ms", "p1_ms", "p50_ms", "p99_ms", "low1_ms", "max_ms", "avg_fps", "gpu_busy_pct", "guest_cpu_pct", "gpu_cmd_cpu_pct"]
     print(f"{'run':24} " + " ".join(f"{c.replace('_pct', '%').replace('_ms', ''):>9}" for c in cols) + "  bound")
     for name, r in results:
         if "error" in r:

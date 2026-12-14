@@ -340,7 +340,7 @@ def contact_sheets(results, out):
         for i, r in enumerate(chunk):
             y = i * th
             dr.text((6, y + 6), f"{r['level']}\n{r['kind']}\n{status(r)}\ngameplay {r['gameplay_s']} s\n"
-                    f"warn {r['warnings']} err {r['errors']}", fill=(255, 255, 255))
+                    f"warn {r.get('warnings')} err {r.get('errors')}", fill=(255, 255, 255))
             for j, s in enumerate(r["shots"][:4]):
                 try:
                     img.paste(Image.open(out / s).convert("RGB").resize((tw, th)), (lw + j * tw, y))
