@@ -32,13 +32,13 @@ Pick how you want to use the portal with `portal_mode`. You can set it in the in
 | Mode | What it does |
 | --- | --- |
 | `"hybrid"` (default) | The virtual portal, plus a real Portal of Power as soon as you plug one in. Without a real portal it works like `"software"`. |
-| `"software"` | A virtual portal with your own figures, up to 16 at once. Pick figures in the pause menu under **Skylanders**, and make new ones under **Create a Skylander**. |
+| `"software"` | A virtual portal with your own figures, up to 16 at once. Pick figures in the pause menu under **Skylanders**, and make new ones under **Create a Skylander**, which puts the new figure on the portal. |
 | `"usb"` | Uses only a real Portal of Power over USB. Just plug it in, no driver changes needed. Tested with a Wii U Traptanium portal. |
 | `"none"` | No portal at all. |
 
 **Want to use your real figures without the toy?** In `"hybrid"` mode, each figure you put on a real portal is copied to the `real` folder in your figures folder, and the game's progress is saved both to the toy and to that copy. Use the copy later in `"software"` mode, from the pause menu's **Skylanders** page. `"usb"` mode makes no copies.
 
-Before the game first saves over a figure file in a session, and every 30 minutes after that, it keeps a backup (the newest 10 per figure). To restore one, put the figure on the portal, open its page (pause menu, **Skylanders**, **On the portal**, the figure) and choose **Backups**. **Delete** on that page lifts the figure off and moves its file to `Backups/Deleted` next to your figures folder; **Restore <name>** at the end of the **On the portal** page brings it back.
+Before the game first saves over a figure file in a session, and every 30 minutes after that, it keeps a backup (the newest 10 per figure). To restore one, put the figure on the portal, open its page (pause menu, **Skylanders**, the middle card, which names the figures on the portal, then the figure) and choose **Backups**. **Delete** on that page lifts the figure off and moves its file to `Backups/Deleted` next to your figures folder; **Restore <name>** at the end of the middle card's page brings it back.
 
 **Rename** on that page gives a figure in play a nickname. It opens the game's own nickname keyboard; **Done!** saves the name to the figure file. The game shows the same screen when you press Back in play and choose **Manage**, **Nickname**. For a figure from another save, the game may first ask whether to show visiting nicknames.
 
