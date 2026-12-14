@@ -30,7 +30,7 @@ scene_resolution = "native"
 # The frame rate limit, from 1 to 1000; 0 means 30 FPS, the console speed.
 frame_rate_limit = 60
 
-# Fixes parts of the scene showing up blank; keep it on.
+# Draws textures whose GPU fetch constant has the "invalid" type, as the console does. On by default.
 gpu_allow_invalid_fetch_constants = true
 
 # Shows more of the scene at the sides on a screen wider than 16:9.

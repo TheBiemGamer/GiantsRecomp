@@ -27,6 +27,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | --- | --- | --- | --- |
 | `portal_mode` | `"hybrid"` | | `"hybrid"`: the virtual portal, plus a real portal over USB as soon as you plug one in; figures on the real portal appear on the virtual one as copies, marked "(Real)" in the pause menu's **Skylanders** page. `"software"`: a virtual portal only, pick figures in the pause menu under **Skylanders**, and make new ones under **Create a Skylander**. `"usb"`: a real portal over USB only. `"none"`: no portal. The installer asks for this one. |
 | `portal_figures_dir` | `""` | | The folder the pause menu's **Skylanders** page lists `.dump` files from, including subfolders. Empty means the `figures` folder in your user data folder. **Create a Skylander** saves new figures here, in a subfolder per game, and puts each new figure on the portal. |
+| `portal_open_figures` | `true` | | Open figures when no portal. When the game asks for a Skylander ("Please put a Skylander on the Portal of Power"), the figure library opens by itself, also for player 1 in battle levels. B closes the library and shows the game's prompt again; START opens the pause menu there. The game's own prompt stays for player 2 in a battle level, and with a real portal connected in `"hybrid"` mode. |
 | `portal_figure` | `""` | | A figure dump to put on the portal at startup. The game saves its changes back to this file. |
 | `portal_audio` | `"auto"` | | Sound from the portal's speaker. `"auto"` plays it on the real portal in `usb` mode and on your PC speakers in `software` and `hybrid` mode. `"off"` mutes it. |
 | `portal_speaker_volume` | `1.0` | | Volume of the portal sound on your PC speakers, from `0.0` to `1.0`. |
@@ -45,7 +46,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | `present_effect` | `"bilinear"` | | How the picture is scaled to your window. `"cas"` and `"fsr"` give a sharper image, but only the Windows build has them. |
 | `present_cas_additional_sharpness` | `0.0` | | Extra sharpness with `"cas"`, from `0.0` to `1.0`. |
 | `anisotropic_override` | `5` | `5` | Texture sharpness at a shallow angle: `5` = 16x, `4` = 8x, `2` = 2x, `1` = 1x, `0` = off, `-1` = what the game asks for. |
-| `gpu_allow_invalid_fetch_constants` | `false` | `true` | Fixes parts of the scene, or the whole screen, showing up blank. Keep it on. |
+| `gpu_allow_invalid_fetch_constants` | `true` | | Draws textures whose GPU fetch constant has the "invalid" type, as the console does. With it off, those textures are skipped and the log warns once per texture. Keep it on. |
 | `bloom_strength` | `1.0` | | Strength of the glow around bright areas, from `0.0` (off) to `3.0`. `1.0` is the game's own. |
 | `color_grade` | `"off"` | | Colour grading: the colour look of the 3D scene. The HUD and menus keep their colours. `"vivid"`: more colour and contrast. `"warm"`: golden light. `"cool"`: blue daylight. `"custom"`: the file in `color_grade_file`. **Vulkan only.** |
 | `color_grade_file` | `""` | | The colour lookup file `"custom"` uses: a 3D `.cube` file (the format photo and video editors export), up to 64x64x64. A full path, or a file name in the `data/color_grading` folder next to the game. Grade for the picture as it looks on screen. |
