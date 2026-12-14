@@ -116,6 +116,9 @@ enum Message {
     AllowPortal,
     PortalDone(Result<(), String>),
     Shot(String, iced::window::Screenshot),
+    CopyOldSaves,
+    SkipOldSaves,
+    OldSavesCopied(Result<u64, String>),
 }
 
 type El<'a> = Element<'a, Message>;
@@ -172,6 +175,8 @@ struct App {
     music_busy: bool,
     music_error: Option<String>,
     autopilot: Option<Autopilot>,
+    /// Saves from the version before the launcher, offered once.
+    old_saves: Option<PathBuf>,
 }
 
 fn first_page() -> &'static str {
@@ -224,9 +229,13 @@ impl App {
                 started: Instant::now(),
                 pending: None,
             }),
+            old_saves: None,
             paths,
             cfg,
         };
+        if !app.cfg.old_saves_done && app.autopilot.is_none() {
+            app.old_saves = crate::migrate::offer(crate::migrate::old_user_dir(), &app.paths.profile(&app.cfg.profile).join("userdata"));
+        }
         if app.autopilot.is_some() {
             // The test run must not add a menu entry or a portable.txt to the real system.
             app.place = None;
@@ -560,6 +569,26 @@ impl App {
                 let _ = std::process::Command::new(opener).arg(path).spawn();
             }
             Message::Copy(t) => return iced::clipboard::write(t),
+            Message::CopyOldSaves => {
+                let (Some(old), userdata) = (self.old_saves.clone(), self.paths.profile(&self.cfg.profile).join("userdata")) else { return Task::none() };
+                return Task::perform(async move { crate::migrate::copy(&old, &userdata) }, Message::OldSavesCopied);
+            }
+            Message::SkipOldSaves => {
+                self.old_saves = None;
+                self.cfg.old_saves_done = true;
+                self.save_cfg();
+            }
+            Message::OldSavesCopied(r) => {
+                self.message = Some(match r {
+                    Ok(n) => {
+                        self.old_saves = None;
+                        self.cfg.old_saves_done = true;
+                        self.save_cfg();
+                        (true, format!("Copied {n} files of saves and figures into profile {}.", self.cfg.profile))
+                    }
+                    Err(e) => (false, e),
+                });
+            }
             Message::DeleteProfiles(b) => self.delete_profiles = b,
             Message::Uninstall => self.confirm_uninstall = true,
             Message::CancelUninstall => self.confirm_uninstall = false,
@@ -912,13 +941,16 @@ impl App {
                 .push(choice("Install for me", "Adds a menu entry. Recommended.", Place::Install))
                 .push(choice("Portable", "Keeps everything next to the launcher.", Place::Portable));
         }
+        if let Some(card) = self.old_saves_card(p) {
+            body = body.push(card);
+        }
         body = body.push(Space::new().height(4)).push(section(p, "You need"))
             .push(need(ic::DISC, "Your Skylanders Giants disc, as ISO or folder"))
             .push(need(ic::DRIVE, "About 14 GB of free space"))
             .push(need(ic::CLOUD_DOWN, "Internet once, to download about 1.3 GB"))
             .push(Space::new().height(Length::Fill));
-        if let Some((false, m)) = &self.message {
-            body = body.push(text(m.clone()).size(14).color(p.bad));
+        if let Some((ok, m)) = &self.message {
+            body = body.push(text(m.clone()).size(14).color(if *ok { p.ok } else { p.bad }));
         }
         body = body.push(gold_btn(p, "Get started", ic::ARROW, 20.0, Some(Message::GetStarted)));
         (left.into(), banner_panel(p, "Where it goes", body.into()))
@@ -1266,6 +1298,24 @@ impl App {
 
     // ---------- after setup ----------
 
+    /// The offer to copy saves and figures from the version before the launcher.
+    fn old_saves_card(&self, p: Pal) -> Option<El<'static>> {
+        let old = self.old_saves.as_ref()?;
+        Some(
+            card(p, column![
+                section(p, "Saves from the old version"),
+                text(format!("Found in {}. They are copied; the old folder stays as it is.", old.display())).size(14).color(p.muted),
+                row![
+                    gold_small(p, "Copy saves", ic::COPY, Some(Message::CopyOldSaves)),
+                    second_btn(p, "Skip", ic::X, Some(Message::SkipOldSaves)),
+                ]
+                .spacing(10),
+            ]
+            .spacing(10))
+            .into(),
+        )
+    }
+
     fn home(&self, p: Pal) -> El<'_> {
         let playing = self.running(JobKind::Play).is_some();
         let busy = self.job.is_some();
@@ -1386,6 +1436,9 @@ impl App {
                     _ => ("Access not set up yet", St::Wait),
                 };
                 body = body.push(status_row(p, ic::DISC, "Portal", v.to_string(), s));
+            }
+            if let Some(card) = self.old_saves_card(p) {
+                body = body.push(card);
             }
             body = body
                 .push(Space::new().height(Length::Fill))

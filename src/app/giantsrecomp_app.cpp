@@ -15,9 +15,13 @@
 #include <rex/system/kernel_state.h>
 #include <rex/ui/keybinds.h>
 #include <rex/ui/window.h>
+#include <SDL3/SDL_video.h>
 
+#include "app/ambient_occlusion.h"
 #include "app/color_grade.h"
+#include "app/game_icon.h"
 #include "app/localization.h"
+#include "app/soft_shadows.h"
 #include "app/xex_verify.h"
 #include "game_ui/game_ui.h"
 #include "generated/default/giantsrecomp_pch.h"
@@ -79,6 +83,26 @@ std::optional<rex::PathConfig> GiantsrecompApp::OnFinalizePaths(
   return rex::ReXApp::OnFinalizePaths(defaults, std::move(resume));
 }
 
+namespace {
+
+// The window and taskbar icon: the logo from the player's own disc, read when the game starts. No
+// disc logo, no icon.
+void SetWindowIconFromDisc(const std::filesystem::path& nxeart) {
+  giantsrecomp::IconImage icon = giantsrecomp::LoadDiscLogo(nxeart, 256);
+  int count = 0;
+  SDL_Window** windows = SDL_GetWindows(&count);
+  if (!icon.rgba.empty() && windows && count > 0) {
+    if (SDL_Surface* surface = SDL_CreateSurfaceFrom(icon.side, icon.side, SDL_PIXELFORMAT_RGBA32,
+                                                     icon.rgba.data(), icon.side * 4)) {
+      if (SDL_SetWindowIcon(windows[0], surface)) REXLOG_INFO("Window icon: the logo from {}", nxeart.string());
+      SDL_DestroySurface(surface);
+    }
+  }
+  SDL_free(windows);
+}
+
+}  // namespace
+
 void GiantsrecompApp::OnPostSetup() {
   // Harness games run without physical input; the default hybrid mode would claim the player's real
   // portal and could save to a figure on it. A portal_mode from the command line or config still wins.
@@ -86,7 +110,10 @@ void GiantsrecompApp::OnPostSetup() {
     REXLOG_INFO("Portal: software, because physical_input is off and nothing set portal_mode");
   skylanders::InstallPortal(user_data_root() / "figures");
   giantsrecomp::harness::Install(runtime());
+  SetWindowIconFromDisc(game_data_root() / "nxeart");
   giantsrecomp::InstallColorGrading(rex::filesystem::GetExecutableFolder() / "data" / "color_grading");
+  giantsrecomp::InstallAmbientOcclusion();
+  giantsrecomp::InstallSoftShadows();
   // The F3 debug overlay's FPS line only shows once something calls this; nothing did, so it
   // silently stayed blank. Sampled from the SDK's dedicated guest-swap counter (which only
   // advances on an actual presented guest frame -- see CommandProcessor::guest_frame_count())

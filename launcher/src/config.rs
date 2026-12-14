@@ -64,6 +64,8 @@ pub struct Config {
     pub music_track: String,
     /// Unix time of the last Play.
     pub last_played: Option<u64>,
+    /// The offer to copy saves from the version before the launcher was answered.
+    pub old_saves_done: bool,
 }
 
 /// Writes 0.2 instead of the f32's 0.20000000298023224.
@@ -85,6 +87,7 @@ impl Default for Config {
             music_volume: 0.2,
             music_track: "title".into(),
             last_played: None,
+            old_saves_done: false,
         }
     }
 }

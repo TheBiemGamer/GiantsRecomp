@@ -12,7 +12,7 @@ The player's PC makes everything that comes from the game: codegen from the play
 | App, portal, hidapi and verify libraries | `make_kit.sh` (`-DGIANTSRECOMP_KIT=ON`) | kit `lib/` |
 | `src/main.cpp`, `src/app/giantsrecomp_app.cpp` (they include generated headers) and `src/**.h` | source | kit `src/` |
 | Codegen, compile of `generated/`, link | the launcher, with `player/CMakeLists.txt` | never shipped |
-| clang, lld, cmake, ninja | upstream, pinned in `launcher/toolchain.toml` | downloaded once |
+| clang, lld, cmake, ninja | upstream, pinned in `launcher/toolchain.toml` (release kits are built with the same pins) | downloaded once |
 | vgmstream-cli (menu music) | upstream r2168, pinned in `launcher/toolchain.toml` | downloaded once, after the disc step |
 
 `player/CMakeLists.txt` runs codegen at configure time, so one configure and one build make the game. It finds only the kit's SDK (`CMAKE_FIND_USE_PACKAGE_REGISTRY OFF`).
@@ -35,7 +35,46 @@ One root per user: `~/.local/share/giantsrecomp-launcher` on Linux, `%LOCALAPPDA
 
 The game reads `giantsrecomp.toml` next to its binary. The launcher copies the profile's file there before Play and copies it back after the game exits.
 
+### Saves from the old version
+
+Before the launcher, the game kept saves, figures and its shader cache in `Documents\giantsrecomp` on Windows (the installer build) and in `~/.local/share/giantsrecomp` (`$XDG_DATA_HOME/giantsrecomp`) on Linux (a source build). When that folder has data and the current profile's `userdata/` has none, Welcome and Home show **Copy saves**:
+
+- It copies the folder into `data/profiles/<profile>/userdata/`. The old folder stays as it is.
+- It skips `cache/` (the game rebuilds it) and never overwrites a file that is already in the profile.
+- **Copy saves** and **Skip** both set `old_saves_done` in `launcher.toml`, so the offer shows once.
+- `--headless import-saves` does the same copy without a window.
+
+The old installer's game files (`%LOCALAPPDATA%\Programs\Giants Recompiled\rom`) work as a disc folder on the Disc step. Its `giantsrecomp.toml` is not copied.
+
 ## Make a release
+
+The **release** workflow builds everything and publishes it. Its file is `tools/release/release.yml`; GitHub runs it only as `.github/workflows/release.yml` on the default branch (`main`), and pushing that path needs a token with the `workflow` permission. Start it from the Actions tab (**release** › **Run workflow**) or with `gh workflow run release.yml -f channel=<channel> ...`.
+
+| Input | Does |
+|---|---|
+| `channel` | `stable`: a **draft** release `v<version>`, which you publish by hand. `nightly`: the prerelease tag `nightly`. `main`: the prerelease tag `main-latest`. |
+| `ref` | The game source to build. Empty means `main` for Stable and Main, `next` for Nightly. |
+| `version` | Required for Stable, such as `0.2.0`. Nightly and Main use `<version or 0>-<channel>.<UTC date and time>.<commit>`. |
+| `launcher_ref` | Where `launcher/` and `tools/release/` come from. Empty means the same commit as the game. |
+
+| Job | Runner | Makes |
+|---|---|---|
+| `kit-linux` | ubuntu-22.04 | `giantsrecomp-kit-<version>-linux-x64.tar.gz` |
+| `kit-windows` | windows-latest, Git Bash, Visual Studio | `giantsrecomp-kit-<version>-windows-x64.zip` |
+| `launcher-linux` | ubuntu-22.04 | `GiantsRecomp-Launcher-x86_64.AppImage` (glibc 2.35 and newer) |
+| `launcher-windows` | windows-latest | `GiantsRecomp-Launcher.exe` |
+| `publish` | ubuntu-24.04 | `release.json` and `SHA256SUMS` (`write_manifest.sh`), then the release |
+
+- Both kit jobs install the pinned clang, CMake and Ninja with `tools/release/ci_toolchain.sh`, so kits and players use one compiler.
+- A rolling tag (`nightly`, `main-latest`) is deleted and made again at the new commit on each run. `release.json` is uploaded last, so the launcher never reads a manifest whose files are not there yet.
+- The workflow uses only `GITHUB_TOKEN`. It creates no tag for Stable: GitHub makes the tag when you publish the draft.
+
+### Channels
+
+- **Stable** is the newest published release that is not a prerelease and has a `release.json` asset. The launcher lists the releases through the GitHub API; it does not use `releases/latest`, which is 404 while only prereleases exist. Never publish a rolling tag as a full release.
+- **Nightly** reads tag `nightly`, **Main** reads tag `main-latest`.
+
+### By hand (Linux only)
 
 ```sh
 tools/release/make_kit.sh <version> out/release      # giantsrecomp-kit-<version>-linux-x64.tar.gz
@@ -43,10 +82,10 @@ tools/release/make_appimage.sh out/release           # GiantsRecomp-Launcher-x86
 tools/release/write_manifest.sh <version> out/release
 ```
 
-Upload every file in `out/release` (kit, AppImage, `release.json`, `SHA256SUMS`) to the release tag. Stable is the newest non-prerelease release; Nightly reads tag `nightly`, Main reads tag `main-latest`.
+`make_kit.sh` builds the checkout it is in, or `KIT_SRC=<dir>`. It uses `clang` and `clang++` from `PATH` (or `CC` and `CXX`) and `ccache` when it is installed. On Windows it runs in Git Bash with Visual Studio Build Tools installed and makes the `.zip` kit.
 
 > [!WARNING]
-> Build release kits and the AppImage on an old Linux baseline (for example a Debian 12 container). The kit's libraries and the launcher link the build machine's glibc and libstdc++, and a player's system must be at least as new.
+> The kit's SDK libraries and the AppImage link the build machine's glibc and libstdc++, so a player's system must be at least as new: Ubuntu 22.04 when the workflow builds them. The player's own compiler also needs libstdc++ 12 or newer (the SDK headers use `<expected>`); the PC check tests for it.
 
 ## Test without a release
 
@@ -168,8 +207,10 @@ sudo udevadm trigger --action=change --subsystem-match=usb --subsystem-match=hid
 
 ## Windows
 
-The launcher code has Windows paths (folders, Start menu entry, `HKCU` uninstall entry, replacing the running `.exe`), but none of it has run. A Windows release still needs:
+The workflow builds the Windows launcher and kit, but neither has run on a Windows PC yet. Check these on the first test:
 
-- a Windows kit (`make_kit.sh` runs only on Linux),
-- the MSVC STL and Windows SDK on the player's PC for clang: Visual Studio Build Tools with "Desktop development with C++",
-- a Windows build of the launcher (cross-compiling needs the same Microsoft headers).
+- the player's PC needs Visual Studio Build Tools with "Desktop development with C++" (MSVC STL and Windows SDK, about 6 GB); the PC check step names it when the test compile fails;
+- the kit is built with the newest Visual Studio on `windows-latest`, and its libraries need an MSVC STL at least that new on the player's PC;
+- folders, ISO import, the toolchain unpack, the build, Stop, Play, the self-update, the Start menu entry and uninstall;
+- **Copy saves** from `Documents\giantsrecomp`;
+- SmartScreen warns about the unsigned `.exe`.

@@ -89,11 +89,16 @@ def wait_page(title, secs=20):
 
 
 def open_grid(pad="input"):
-    g.cmd(f"{pad} start 6")
-    time.sleep(3)
-    seek(lambda: focus() in OURS, pad, ("right",), 8)
-    g.cmd(f"{pad} a 6")
-    took = wait_page("Sky2CollectionMenu_Title")
+    """A prompt opens the grid by itself; elsewhere START opens the pause menu, whose item opens it."""
+    took = wait_page("Sky2CollectionMenu_Title", 4)
+    for _ in range(2 if took < 0 else 0):
+        if m.name(m.path(root, ["current menu", "menu def", "title"])) != "Game Paused":
+            g.cmd(f"{pad} start 6")
+            time.sleep(3)
+        seek(lambda: focus() in OURS, pad, ("right", "left"), 8)
+        g.cmd(f"{pad} a 6")
+        if (took := wait_page("Sky2CollectionMenu_Title")) >= 0:
+            break
     time.sleep(2)
     say(f"grid shown {took:.1f}s after A")
 
@@ -141,7 +146,6 @@ if os.environ["PICKER_FLOW"] == "back":
 else:
     pick("Fire", "Collection_MinionIcon_009")
     shot("after_pick_grid")
-    press("b", 4)
     state("B after the pick")
     play()
     state("play")
@@ -173,7 +177,6 @@ else:
     state("P2 grid")
     shot("p2_grid")
     pick("Magic", "Collection_MinionIcon_016", "input2")
-    g.cmd("input2 b 6")
     time.sleep(4)
     state("P2 B after the pick")
     play()

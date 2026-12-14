@@ -142,10 +142,12 @@ class Game:
         self.config = os.path.join(os.path.dirname(self.binary), "giantsrecomp.toml")
         self.config_before = read_bytes(self.config)
         self.log = open(log_path, "w")
+        # A second --portal_mode breaks the game's option parsing, so a caller's own value replaces this one.
+        portal = [] if any(str(a).startswith("--portal_mode") for a in args) else ["--portal_mode=software"]
         self.proc = subprocess.Popen(
             ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G",
              "gamescope", "--backend", "headless", "-W", str(size[0]), "-H", str(size[1]), "--",
-             self.binary, "--audio_mute", "--physical_input=false", "--portal_mode=software", *args],
+             self.binary, "--audio_mute", "--physical_input=false", *portal, *args],
             cwd=ROOT, env=env, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
 
     def game_pid(self):

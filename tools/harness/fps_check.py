@@ -7,7 +7,7 @@ fade and the First Vista cutscene, all against wall time.
 
 Keys: res=1280x720, scale=1 (resolution_scale), fix=true (game_step_floor_fix), motion=true
 (frame_rate_motion_fix), step=1 (game_step_scale: emulates rate/step FPS in slow motion; all times are then
-game seconds). Run it from the repository root under
+game seconds), extra="--name=value ..." (more game options). Run it from the repository root under
 `gamelock.sh --timing`. The cutscene plays once per launch, so it comes last. The game log holds the
 frame-time percentiles (game_clock_log) for the run.
 """
@@ -50,7 +50,7 @@ def launch(exe_dir, rate, opts, work, out):
             "--frame_rate_limit", str(rate), f"--game_step_floor_fix={opts.get('fix', 'true')}",
             f"--frame_rate_motion_fix={opts.get('motion', 'true')}", "--audio_mute", "--physical_input=false", "--portal_mode=software", "--skip_intro", "--game_clock_log", "true", "--harness_socket", str(sock),
             "--user_data_root", str(ROOT / "out/userdata" / Path(out).stem),
-            "--portal_figure", str(fig), "--log_file", str(log)]
+            "--portal_mode=software", "--portal_figure", str(fig), "--log_file", str(log), *opts.get("extra", "").split()]
     proc = subprocess.Popen(["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", *args], cwd=ROOT,
                             stdout=open(work / f"run-{os.getpid()}.log", "w"), stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=True)

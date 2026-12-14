@@ -65,6 +65,7 @@ inline const Setting kSettings[] = {
     {Group::kGeneral, u"Skip intro movies", "skip_intro", kOnOff, false},
     {Group::kGeneral, u"Skip opening movie", "skip_opening_movie", kOnOff, false},
     {Group::kGeneral, u"Faster startup", "fast_boot", kOnOff, false},
+    {Group::kGeneral, u"Faster loading screens", "fast_loading_screens", kOnOff, false},
     {Group::kGeneral, u"Nightmare from start", "nightmare_from_start", kOnOff, false},
     {Group::kGeneral, u"Fix speed at high FPS", "game_step_floor_fix", kOnOff, false},
     {Group::kGeneral, u"Fix motion at high FPS", "frame_rate_motion_fix", kOnOff, false},
@@ -93,6 +94,7 @@ inline const Setting kSettings[] = {
     {Group::kGraphics, u"Wide view", "ultrawide_fov", kOnOff, false},
     {Group::kGraphics, u"Wide HUD", "ultrawide_hud", kOnOff, false},
     {Group::kGraphics, u"Colour", "color_grade", kColour, false},
+    {Group::kGraphics, u"Ambient occlusion (experimental)", "ambient_occlusion", kOnOff, false},
 };
 
 }  // namespace giantsrecomp::game_ui::settings_table
