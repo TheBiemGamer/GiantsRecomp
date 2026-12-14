@@ -10,10 +10,10 @@ Change settings in the game's own menus under **Settings > PC Settings** (on the
 
 | Page | Items (setting) |
 | --- | --- |
-| Display | Render scale (`resolution_scale`, 1x to 4x), FPS limit (`frame_rate_limit`, 30 to 240 or Off), Fix speed at high FPS (`game_step_floor_fix`), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`) |
-| Graphics | Filtering (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`) |
+| Display | Render scale (`resolution_scale`, 1x to 4x), 3D res. (`scene_resolution`, Native or Console), FPS limit (`frame_rate_limit`, 30 to 240 or Off), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`) |
+| Graphics | Filtering (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`), Colour (`color_grade`, Off, Vivid, Warm, Cool or Custom) |
 | Controls | Keyboard as controller (`mnk_mode`), Movie skip button (`movie_skip_button`, Off, Start, A or Both), A skips story movies (`movie_skip_with_a`), Skip any cutscene (`cutscene_skip_always`) |
-| Game | Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Faster startup (`fast_boot`), Nightmare from start (`nightmare_from_start`) |
+| Game | Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Faster startup (`fast_boot`), Nightmare from start (`nightmare_from_start`), Fix speed at high FPS (`game_step_floor_fix`) |
 
 A value in the file that is not one of the menu's choices shows as the nearest choice, and stays in the file until you change it in the menu.
 
@@ -33,6 +33,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | --- | --- | --- | --- |
 | `resolution` | `""` | `"1920x1080"` | The window size at startup, like `"1920x1080"`, `"1440p"` or `"4k"`. The installer asks for this one. |
 | `resolution_scale` | `1` | `2` | Renders at 1x to 8x the resolution, then scales down to your window. Sharper, but harder on your GPU. The installer asks for this one. |
+| `scene_resolution` | `"native"` | | 3D resolution. `"native"` draws the 3D scene at your window's size divided by `resolution_scale`, with square pixels, up to about 1520x856 (the most the emulated EDRAM holds). `resolution_scale` then draws that scene at 2x, 3x or 4x the pixels. `"console"` draws it at the Xbox 360's 1000x600 and stretches it. A size such as `"1280x720"` also works. Needs a restart. |
 | `frame_rate_limit` | `0` | `60` | The frame rate the game runs and draws at, from `1` to `1000`. `0` means 30 FPS, the speed of the console. `1000` never limits the frame rate; the menu shows it as Off. With `game_step_floor_fix` on, the game keeps its normal speed from 20 FPS up; below 20 FPS it runs in slow motion, as on the console. |
 | `ultrawide_fov` | `true` | | On a screen wider than 16:9, shows more of the scene at the sides instead of stretching the picture. Follows the window when you resize it. |
 | `ultrawide_hud` | `true` | | On a screen wider than 16:9, moves the HUD to the screen edges and keeps menus in proportion. |
@@ -42,6 +43,8 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | `anisotropic_override` | `5` | `5` | Texture sharpness at a shallow angle: `5` = 16x, `4` = 8x, `2` = 2x, `1` = 1x, `0` = off, `-1` = what the game asks for. |
 | `gpu_allow_invalid_fetch_constants` | `false` | `true` | Fixes parts of the scene, or the whole screen, showing up blank. Keep it on. |
 | `bloom_strength` | `1.0` | | Strength of the glow around bright areas, from `0.0` (off) to `3.0`. `1.0` is the game's own. |
+| `color_grade` | `"off"` | | Colour grading: the colour look of the 3D scene. The HUD and menus keep their colours. `"vivid"`: more colour and contrast. `"warm"`: golden light. `"cool"`: blue daylight. `"custom"`: the file in `color_grade_file`. **Vulkan only.** |
+| `color_grade_file` | `""` | | The colour lookup file `"custom"` uses: a 3D `.cube` file (the format photo and video editors export), up to 64x64x64. A full path, or a file name in the `data/color_grading` folder next to the game. Grade for the picture as it looks on screen. |
 | `vulkan_device` | `-1` | | **Linux only.** The GPU to use, by number. `-1` picks one for you. On a laptop, set your discrete GPU if the game runs slowly. |
 
 ## Controls and overlays
@@ -49,9 +52,10 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
 | `mnk_mode` | `false` | `true` | Lets the keyboard act as a controller. Set to `false` to use only a real controller. |
-| `mnk_mouse` | `false` | | Uses the mouse for the right stick. Off means the right stick uses the arrow keys only. The game's camera is fixed, so this has no effect in play. |
-| `mnk_sensitivity` | `1.0` | | Mouse speed for the right stick, from `0.01` to `10.0`. |
-| `keybind_*` | see [Controls](../README.md#playing-with-keyboard-and-mouse) | | The key or keys for one controller button, for example `keybind_a = "Semicolon,Space"`. |
+| `keybind_*` | see [Controls](../README.md#playing-with-keyboard-and-mouse) | | The key or keys for one controller button, for example `keybind_a = "LMB,Space"`. |
+| `stick_deadzone` | `0.10` | | How far a stick must move from the centre before the game sees it, from `0.0` to `0.5` of full travel. The zone is round, so diagonals keep their direction, and movement starts smoothly at its edge. Raise it if your character creeps on an idle controller. |
+| `pad_bind_*` | the same button | | The button the game sees when you press a controller button: `pad_bind_a`, `_b`, `_x`, `_y`, `_lb`, `_rb`, `_back`, `_start`, `_ls`, `_rs`, `_up`, `_down`, `_left`, `_right`. Values are those names, or `"none"` to turn a button off. For example `pad_bind_x = "a"` makes X act as A. The keyboard has its own `keybind_*` settings. |
+| `rumble_strength` | `100` | | Controller rumble strength in percent. `0` turns rumble off. |
 | `ui_scale` | `1.0` | | The size of the F3, F4 and F7 overlays. Try `1.5` or higher on a big or high-resolution screen. Takes effect after a restart. |
 
 ## Game

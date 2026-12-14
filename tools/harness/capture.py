@@ -62,6 +62,7 @@ def parse_args(argv=None):
                    help="Leave the game's RNG alone during boot and the level load.")
     p.add_argument("--no-state", action="store_true", help="Skip the script clock and player reads.")
     p.add_argument("--extra", default="", help="Extra game options, space separated.")
+    p.add_argument("--size", default="1280x720", help="Window size, WxH.")
     return p.parse_args(argv)
 
 
@@ -129,13 +130,16 @@ def main(argv=None):
     if a.front_end:
         args.append(f"--game_data_root={common.front_end_rom()}")
     args += a.extra.split()
+    if a.size != "1280x720":
+        args.append(f"--resolution={a.size}")
 
     rows, ppms, timing = [], [], {}
     # A plain SIGTERM would skip the finally below and leave the game running.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     asked = time.time()
     with common.lock():
-        game = common.Game(args, os.path.join(out, "log.txt"), a.bin)
+        game = common.Game(args, os.path.join(out, "log.txt"), a.bin,
+                           size=tuple(map(int, a.size.split("x"))))
         start = time.time()
         timing["slot_wait_s"] = round(start - asked, 1)
         try:

@@ -11,12 +11,15 @@
 //     337 camera speed change per run (Scratch G1): x n
 //     353 the eye anchor moves toward its target by its speed per run, or within 5 ft by a fraction
 //         k of the distance (actor set-position): moved fraction 1 - (1 - k)^n, about k x n when far
-//   016_Spyro.bld Action 2 (the X attack), op 1849: calls movementUpdate.ai "Movement - Displace
-//     Velocity", whose ops 691/704 add "Action 2 displace speed" (5 or 10 ft/s) to the velocity per
-//     run: length x n. Other callers of that macro push once, so only this call is scaled. Other
-//     characters' attacks are not checked yet.
+//   movementUpdate.ai "Movement - Displace Velocity" (ops 686-711): adds a fixed speed to the mover's
+//     velocity. Many attacks call it on every run while they last (Spyro's X lunge, Bash's roll). A
+//     call site that runs again on the next frame gets the full push on every 30 Hz tick of game time
+//     instead of a scaled push per frame: the console adds it at the start of each 1/30 s frame, and a
+//     push spread over the frame travels less (Spyro's lunge: 8 % less at 240 FPS). A single push is
+//     left as it is, and so is mode 1, which sets the velocity instead of adding to it.
 // The same op classes also place things at fixed offsets elsewhere, so only these instances change.
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -37,18 +40,21 @@ constexpr uint32_t kScriptInfo = 0x82671B1C;  // the running script (tfbScriptIn
 constexpr uint32_t kPc = 0x82671E24;          // index of the next op, so the running op is PC - 1
 constexpr uint32_t kFrameStep = 0x826F8B94;   // this frame's clamped step, before time scale
 constexpr uint32_t kLengthField = 0x24;       // OpDisplace length operand
+constexpr uint32_t kModeField = 0x20;         // OpDisplace: 0 add, 1 set, 2 add in the actor's own frame
 constexpr uint32_t kTargetField = 0x1C;       // OpSetValue target
 constexpr uint32_t kActorPos = 0x3C;
-constexpr uint32_t kMacroCall = 0x826AE584;  // the macro-call op whose body is running
+constexpr uint32_t kMacro = 0x826AE584;       // the macro definition whose body is running
+constexpr uint32_t kBlockCount = 0x826AE594, kBlocks = 0x826AE59C;  // block stack: (op list, start PC, op)
 
 constexpr int kRateOp = 65, kStepOp = 71, kLerpOp = 75, kDistOp = 289, kAccelOp = 337, kMoveOp = 353;
-constexpr int kPushOps[] = {691, 704};               // movementUpdate.ai, inside "Movement - Displace Velocity"
-constexpr int kSpeedOps[] = {1843, 1845};  // Spyro: set the push speed, then call it at 1849
+constexpr uint32_t kSelf = 0x826AE57C;      // +0x1C: the actor whose script runs
+constexpr int kPushFirst = 686, kPushLast = 711;  // movementUpdate.ai "Movement - Displace Velocity" body
 constexpr double kLerp = 0.1;
 
 uint32_t g_camera = 0, g_movement = 0;  // the two scripts, once found
-uint32_t g_push_call = 0;               // Spyro's op 1849, as last seen
-bool g_push_armed = false;              // Spyro just set its push speed: the next push is its call
+uint32_t g_frame = 0;
+struct Push { uint32_t call, actor, frame; double due, factor; };
+Push g_pushes[64] = {};
 uint32_t g_rejected[64] = {};
 int g_rejected_count = 0;
 
@@ -82,6 +88,15 @@ bool MacroIs(uint8_t* base, uint32_t script, int index, const char* name) {
   return macro && NameIs(base, macro + 8, name);
 }
 
+// The macro-call op that entered the running macro: the block under the macro's own block.
+uint32_t CallSite(uint8_t* base) {
+  const uint32_t macro = U32(base, kMacro), blocks = U32(base, kBlocks);
+  for (uint32_t i = std::min(U32(base, kBlockCount), 64u); i-- > 1;) {
+    if (Readable(base, blocks + 12 * i, 12) && U32(base, blocks + 12 * i + 8) == macro) return U32(base, blocks + 12 * (i - 1) + 8);
+  }
+  return 0;
+}
+
 // Runs for an OpDisplace at one of the fixed indices, in a script not looked at yet.
 void Identify(uint8_t* base, uint32_t script) {
   for (int i = 0; i < g_rejected_count; ++i)
@@ -104,18 +119,35 @@ REX_HOOK_RAW(sub_821CD6B8) {
   if (On()) {
     const int pc = RunningOp(base);
     const bool camera_op = pc == kStepOp || pc == kLerpOp;
-    bool force_op = false;
-    if (pc == kPushOps[0] || pc == kPushOps[1]) {
-      const uint32_t call = U32(base, kMacroCall);
-      if (g_push_armed) g_push_call = call, g_push_armed = false;
-      force_op = call == g_push_call;
-    }
-    if (camera_op || force_op) {
+    const bool push_op = pc >= kPushFirst && pc <= kPushLast && U32(base, ctx.r3.u32 + kModeField) != 1;
+    if (camera_op || push_op) {
       const uint32_t script = U32(base, kScriptInfo);
-      if ((!g_camera && camera_op) || (!g_movement && force_op)) Identify(base, script);
-      if ((camera_op && script == g_camera) || (force_op && script == g_movement)) {
+      if ((!g_camera && camera_op) || (!g_movement && push_op)) Identify(base, script);
+      if (camera_op && script == g_camera) {
         const double n = Ticks(base);
         g_factor = pc == kLerpOp ? (1.0 - std::pow(1.0 - kLerp, n)) / kLerp : n;
+        g_scaling_length = U32(base, ctx.r3.u32 + kLengthField);
+      } else if (push_op && script == g_movement) {
+        const uint32_t call = CallSite(base), actor = U32(base, U32(base, kSelf) + 0x1C);
+        Push* slot = &g_pushes[0];
+        for (Push& p : g_pushes) {
+          if (p.call == call && p.actor == actor) { slot = &p; break; }
+          if (p.frame < slot->frame) slot = &p;
+        }
+        if (slot->call != call || slot->actor != actor) *slot = {call, actor, g_frame - 2, 0.0, 1.0};
+        const double n = Ticks(base);
+        if (slot->frame + 1 != g_frame && slot->frame != g_frame) {
+          slot->due = 0.0, slot->factor = 1.0;  // a push's first run, or a single push: as on console
+        } else if (slot->frame + 1 == g_frame && n > 0.9) {
+          slot->factor = n;
+        } else if (slot->frame + 1 == g_frame) {
+          // shortcut: the 0.02 tolerance absorbs frame-step jitter; a push that ends on a tick edge may gain or lose one tick.
+          slot->due += n;
+          slot->factor = std::floor(slot->due + 0.02);
+          slot->due -= slot->factor;
+        }
+        slot->frame = g_frame;
+        g_factor = slot->factor;
         g_scaling_length = U32(base, ctx.r3.u32 + kLengthField);
       }
     }
@@ -143,15 +175,6 @@ REX_HOOK_RAW(sub_821E4358) {
 // OpSetValue execute (r3 = op).
 REX_EXTERN(__imp__sub_821E1168);
 REX_HOOK_RAW(sub_821E1168) {
-  // Learnt again on every push: the call op moves when the character's script loads again. The op
-  // list's entry 1849 is not the op that runs, so the call is taken from the first push after 1843/1845.
-  if (On()) {
-    const int pc = RunningOp(base);
-    if (pc == kSpeedOps[0] || pc == kSpeedOps[1]) {
-      const uint32_t var = LastItem(base, ctx.r3.u32 + kTargetField);
-      if (var && NameIs(base, var + 0x1C, "Action 2 displace speed")) g_push_armed = true;
-    }
-  }
   const int pc = g_camera && On() && U32(base, kScriptInfo) == g_camera ? RunningOp(base) : -1;
   if (pc == kMoveOp) {
     const uint32_t value = StackItem(base, Op(base, g_camera, kDistOp) + kTargetField, 0) + 0x20;
@@ -202,4 +225,11 @@ REX_HOOK_RAW(sub_821AF4C8) {
       rex::memory::store_and_swap<float>(base + out, float(scale / n));
     }
   }
+}
+
+// Game clock step, once per frame.
+REX_EXTERN(__imp__sub_822F18D8);
+REX_HOOK_RAW(sub_822F18D8) {
+  ++g_frame;
+  __imp__sub_822F18D8(ctx, base);
 }

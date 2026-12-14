@@ -21,6 +21,7 @@ WizardStyle=modern
 [Files]
 Source: "staging\giantsrecompiled.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "staging\*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "staging\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs
 Source: "staging\giantsrecomp_xexcheck.exe"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "..\giantsrecomp.toml.example"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "extract-xiso.exe"; DestDir: "{tmp}"; Flags: dontcopy
@@ -286,7 +287,7 @@ begin
   // These must match the default lines in giantsrecomp.toml.example exactly.
   Contents := ReplaceAll(Contents, 'portal_mode = "hybrid"', 'portal_mode = "' + PortalModeTomlValue + '"');
   Contents := ReplaceAll(Contents, 'resolution = "1920x1080"', 'resolution = "' + ResolutionCombo.Items[ResolutionCombo.ItemIndex] + '"');
-  Contents := ReplaceAll(Contents, 'resolution_scale = 2', 'resolution_scale = ' + ResolutionScale);
+  Contents := ReplaceAll(Contents, 'resolution_scale = 1', 'resolution_scale = ' + ResolutionScale);
 
   SaveStringToFile(DestPath, Contents, False);
 end;

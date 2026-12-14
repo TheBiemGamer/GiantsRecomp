@@ -33,19 +33,11 @@ python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.jso
 - `uw1_shots.sh bin w h prefix times [options]`: runs the game headless at a window size and saves the game frame and the presented window at the given game times.
 - `uw1_resize.sh bin prefix w h new_w new_h`: `uw1_shots.sh` at 20, 45 and 60 s with the game windowed, resized from w x h to new_w x new_h after the 45 s frame.
 - `uw1_compare.py a.ppm b.ppm ...`: mean pixel difference between frames of different sizes, after scaling both to the smaller size.
-- `levels.py [level or glob ...] --figure fig.dump [--jobs 2]`: boots each level of `rom/level` on its own (a copy-on-write `rom/` with `startLevel` changed), waits until the player walks under the stick, walks, attacks and turns the camera, and writes `out/compat/<run>/results.json` (reached gameplay, crash with log line, hang, frames, FPS, warning bursts) and contact sheets of 4 frames per level. It taps A every few seconds while no player is in yet (after 30 s) or the game is paused (after 40 s), to accept the figure and move dialogue on. It runs on the host clock (its waits and taps are in seconds) and leaves its slot between levels while a timing run waits.
+- `levels.py [level or glob ...] --figure fig.dump [--jobs 2]`: boots each level of `rom/level` on its own (a copy-on-write `rom/` with `startLevel` changed; an arena challenge also loads its `Arena_Mesh_*` level, as the arena menu does), waits until the player walks under the stick, walks, attacks and turns the camera, and writes `out/compat/<run>/results.json` (reached gameplay, crash with log line, hang, frames, FPS, warning bursts) and contact sheets of 4 frames per level. It taps A every few seconds while no player is in yet (after 30 s) or the game is paused (after 40 s), to accept the figure and move dialogue on. It runs on the host clock (its waits and taps are in seconds) and leaves its slot between levels while a timing run waits.
 - `input_latency.sh figure.dump out-dir fps [button ...]`: runs Level 213 at a frame rate with a control socket and calls `input_latency.py`. Its own save folder; a functional run.
 - `input_latency.py socket out-dir wait-frame [button ...]`: at gameplay, pauses, injects each pad input (default `cright a`, or axis values such as `rx=0.3`) and steps one guest frame at a time, printing the frame-to-frame pixel difference; the first frame above the idle noise is the response frame.
+- `input2_probe.py figure.dump out-dir watch|move|rumble [buttons=x,a] [options]`: Level 213 checks through the control socket. `watch` write-watches the game's stick deadzones from boot through 150 s of gameplay; `move` holds stick and button inputs for 30 frames each and prints the player's displacement and direction; `rumble` plays `level213_walk_attack.txt` with debug logging so `game.log` lists each rumble call.
 - `input_trace_patch.py`: patches the SDK sources (uncommitted) so a run with `INPUT1_TRACE=1` prints a line per pad poll, rumble call and frame swap, with time and thread. Undo with the `git checkout` line in the script.
-- `run.sh [game options...]`: runs the game headless and muted in a game slot with its own save folder; `GIANTS_BIN` picks another binary (libraries load from its folder), `GIANTS_TIMING=1` makes it a timing run.
-- `gameplay.sh <figure.dump> <out-dir>`: Level 213 with the figure on the portal; walks and attacks for 3 minutes (`walk_attack.txt`), frames every 15 harness seconds.
-- `perf.sh <figure.dump> <out-dir>`: Level 213 with no frame cap; average and 1% low frame time over 60 s of gameplay (`frametimes.py`). A timing run.
-- `frontend.sh <out-dir>`: boots a copy of `rom/` at the title screen with the intro movies on, for 60 harness seconds.
-- `socket_check.sh <figure.dump> <out-dir>`: Level 213 with the control socket; checks pause, step, shot, peek, poke, resume and quit (`socket_check.py`).
-- `figure_time.sh <figure.dump> <out-dir>`: Level 213; guest frame and seconds until the game first writes the figure (reads it in). A timing run.
-- `frametimes.py <socket> <start-frame> <seconds>`: guest frame times through the control socket.
-- `imgdiff.py <dir-a> <dir-b> [diff-dir]`: mean pixel difference between frames of the same name in two folders.
-- `sheet.py <dir> <out.png>`: contact sheet of the frames in a folder.
 - `tsap1_run.sh <log> [game options...]`: runs the game headless and muted in a game slot; `GIANTS_BIN` picks a baseline binary.
 - `tsap1_sock.py <socket> <command...>`: sends one command to a running game's `--harness_socket`.
 - `tsap1_fe_newgame.sh <out-dir> [game options...]`: front end to a new game on a fresh save (needs `out/fe/rom`), with shots of the title, the difficulty menu and 10 s and 20 s after it.
@@ -56,6 +48,8 @@ python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.jso
 - `fps_judder.py <exe-dir> <rate> <out.json> <frames> [key=value ...]`: samples each frame while the player walks and prints how far the camera eye and the player moved per frame, to show camera judder.
 - `fps_follow.py <exe-dir> <rate> <out.json> [key=value ...]`: walks 2 s and stops, twice, and prints per 0.1 s how far the player, each camera follow actor (`Generic_FollowActor`) and the eye are from where they settle.
 - `fps_lunge_watch.py <exe-dir> <rate> <out.json> [key=value ...]`: write-watches the player's ground-controller velocity during two X taps and prints each writer (host function and guest lr). `dump=<hex addr> <hex len> <path>` also saves guest memory once the player has control.
+- `fps_push.py run <exe-dir> <out.json> fig=<dump> [moves=...] [modes=...] [reps=3]`: how far each attack (and a walk and a jump) moves one figure at several frame rates, with `frame_rate_motion_fix` off and on, in one launch; `report` prints each distance against 30 FPS with the fix off.
+- `blank_figure.py <toy-id> <out.dump> [variant]`: writes a blank figure dump for any character (toy id = the number of its file in `character/`), for runs that need a figure other than Spyro.
 - `fps_pace_probe.patch`: temporary SDK patch (apply in `thirdparty/rexglue-sdk`, never commit) that logs the frame limiter every 5 s: how late frames reach it, sleep overshoot and frame-interval percentiles.
 - `fps_writers.py <exe-dir> <out.json> <button> <ticks> <spec>...`: steps the game one tick at a time around a button tap and lists which recompiled functions write the given guest ranges (player offsets, a struct the player points to, or absolute) on each tick. Symbolise the rips with `nm` on the executable.
 - `fps_lunge_velocity.py <exe-dir> <out.json> <rates> [fix=true] [step_scale=1]`: samples the player's movement controller (velocity at +0x58) and position during an X tap at each rate, in one launch.
@@ -83,6 +77,17 @@ Scripts that drive the recomp headless and muted under the machine-wide game loc
 
 Pass game options as `--name=value`. The `--name value` form is not parsed for cvars that register late (the GPU plugin and presenter ones).
 
+
+## GFX2 3D resolution tools
+
+| Script | Does |
+|---|---|
+| `gfx2_matrix.sh WxH out [configs] [frames]` | Captures the same idle Level 213 frames (lockstep, level timeline 4500 and 4650) under A console 1x, B console 2x, C native 1x and D native 2x (`scene_resolution`, `resolution_scale`). Two functional runs at a time are fine. |
+| `gfx2_sheet.py out WxH [--frame f004500] [--zoom 2]` | Crop sheet of a `gfx2_matrix.sh` run: each frame scaled to the window as the presenter does, four regions side by side. |
+| `gfx2_walk.txt` | `gfx1_walk.txt` with a 330 s wait and the walk three times, for `perf.py --frames 11000:12300` on builds where the figure is read late. |
+
+`capture.py --size WxH` and `levels.py --size WxH` set the window size (default 1280x720); `capture.py` also passes `--resolution`.
+
 ## GFXP probe tools
 
 | Script | Does |
@@ -92,6 +97,7 @@ Pass game options as `--name=value`. The `--name value` form is not parsed for c
 | `gfxp_frame.py <draw_log> [swap]` | One frame of an extended draw log as passes: target, depth state, shaders, textures and every copy with its destination. |
 | `gfxp_draw.py <draw_log> <ps hash> [n] [p\|v\|pv]` | Every draw of one pixel shader with state, textures and constants. |
 | `gfxp_consts.py <consts.txt> <ps hash>` | Non-zero constants of one shader from a `--capture_shader_constants` file. |
+| `gfx3_sheet.py <out.png> <capture dir>...` | One column per `capture.py` run of the same frames, for example colour grading presets side by side. |
 
 ## Repeatable runs
 

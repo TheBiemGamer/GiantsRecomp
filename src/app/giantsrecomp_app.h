@@ -7,11 +7,17 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 
 #include <rex/rex_app.h>
+
+namespace giantsrecomp {
+// EDRAM tiles the scene_resolution scene needs in this window (0: the console's scene).
+uint32_t SceneEdramTilesNeeded(uint32_t window_w, uint32_t window_h);
+}  // namespace giantsrecomp
 
 class GiantsrecompApp : public rex::ReXApp {
  public:
@@ -29,11 +35,14 @@ class GiantsrecompApp : public rex::ReXApp {
 
   void OnPreSetup(rex::RuntimeConfig& config) override;
   void OnPostSetup() override;
+  std::optional<rex::PathConfig> OnFinalizePaths(const rex::PathConfig& defaults,
+                                                 std::function<void(rex::PathConfig)> resume) override;
   void OnConfigureFonts(ImFontAtlas* atlas) override;
   void OnConfigureStyle(ImGuiStyle& imgui_style, rex::ui::Style& ui_style) override;
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override;
   void OnConfigurePaths(rex::PathConfig& paths) override;
   void OnPostInitLogging() override;
+  void OnPostLoadXexImage() override;
 
  private:
   [[noreturn]] static void Fatal(const std::string& message);

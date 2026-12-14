@@ -98,13 +98,19 @@ class Slot:
         self.files = []
 
 
+def load_string(level):
+    # The arena menu (UI_ArenaSelect) loads the arena's floor and backdrop as a second level: "Arena_Mesh_200+Arena_Challenge_200_001".
+    m = re.match(r"Arena_Challenge_(\d+)_", level)
+    return f"Arena_Mesh_{m[1]}+{level}" if m else level
+
+
 def rom_farm(level, base):
     # The game's file system does not follow symlinked folders, so each level gets a copy-on-write copy.
     farm = base / f"rom-{level}"
     if not farm.exists():
         subprocess.run(["cp", "-a", "--reflink=always", str(ROOT / "rom"), str(farm)], check=True)
     xml = (ROOT / "rom/alchemy.xml").read_text()
-    (farm / "alchemy.xml").write_text(re.sub(r'startLevel = "[^"]*"', f'startLevel = "{level}"', xml))
+    (farm / "alchemy.xml").write_text(re.sub(r'startLevel = "[^"]*"', f'startLevel = "{load_string(level)}"', xml))
     return farm
 
 
@@ -195,7 +201,7 @@ def run_level(level, a, out):
     b = Path(a.bin).resolve()
     cmd = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G",
            "env", "SDL_VIDEODRIVER=x11", f"LD_LIBRARY_PATH={b.parent}:{ROOT}/thirdparty/rexglue-sdk/out/linux-amd64",
-           "gamescope", "--backend", "headless", "-W", "1280", "-H", "720", "--", str(b),
+           "gamescope", "--backend", "headless", "-W", a.size.split("x")[0], "-H", a.size.split("x")[1], "--", str(b),
            "--game_data_root", str(farm), "--user_data_root", str(userdata),
            "--audio_mute",
            "--harness_socket", str(sock), "--log_file", str(log), *portal, *a.game_args]
@@ -351,15 +357,18 @@ def main():
     ap.add_argument("--bin", default=str(ROOT / "out/build/rel/giantsrecompiled"))
     ap.add_argument("--figure", default=os.environ.get("GIANTS_FIGURE"),
                     help="figure dump to place (copied per level); default: the all-zero test figure")
+    ap.add_argument("--size", default="1280x720", help="window size, WxH")
     ap.add_argument("--wait", type=float, default=150, help="seconds to wait for a player in the level")
     ap.add_argument("--hang", type=float, default=20, help="seconds without a new frame that count as a stall")
     ap.add_argument("--out", type=Path, default=ROOT / "out/compat" / time.strftime("run-%Y%m%d-%H%M%S"))
     ap.add_argument("--hold", type=float, default=360,
                     help="start another level on the same game slot only within this many seconds of taking it")
     ap.add_argument("--resume", action="store_true", help="keep the levels already in <out>/results.json")
-    ap.add_argument("game_args", nargs=argparse.REMAINDER, help="after --: extra game options")
-    a = ap.parse_args()
-    a.game_args = [x for x in a.game_args if x != "--"]
+    argv = sys.argv[1:]
+    # Split at "--" by hand: argparse gives the game options to the levels list otherwise.
+    cut = argv.index("--") if "--" in argv else len(argv)
+    a = ap.parse_args(argv[:cut])
+    a.game_args = argv[cut + 1:]
     names = sorted(p.stem for p in (ROOT / "rom/level").glob("*.bld"))
     if a.levels:
         names = [n for n in names if any(fnmatch.fnmatch(n, g) for g in a.levels)]
@@ -417,6 +426,8 @@ def selftest():
         r = scan_log(log)
         assert r["warnings"] == 83 and r["warning_spikes"] == [{"t": 20, "count": 80}], r
         assert r["fatal"][0]["kind"] == "unregistered_function" and r["fatal"][0]["addr"] == "0x821D73AC", r
+    assert load_string("Arena_Challenge_215_003") == "Arena_Mesh_215+Arena_Challenge_215_003"
+    assert load_string("Challenge_Level_000") == "Challenge_Level_000"
     assert kind("Challenge_Level_000") == "heroic challenge" and kind("Level_Hub_2_Stage_1") == "hub"
     print("selftest ok")
 
