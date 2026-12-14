@@ -71,6 +71,9 @@ pub fn stfs_file(d: &[u8], name: &str) -> Option<Vec<u8>> {
                 return None;
             }
             let (start, size) = (le(d, e + 0x2F, 3)?, be32(d, e + 0x34)? as usize);
+            if size > d.len() {
+                return None;
+            }
             let mut out = Vec::with_capacity(size);
             let mut block = start;
             while out.len() < size {
@@ -130,5 +133,8 @@ mod tests {
         let mut d = package(&file);
         d[0xB000 + 0x28] = 9;
         assert_eq!(stfs_file(&d, "nxebg.jpg"), None, "blocks not consecutive");
+        let mut d = package(&file);
+        d[0xB000 + 0x34..0xB000 + 0x38].copy_from_slice(&0xFFFF_FFF0u32.to_be_bytes());
+        assert_eq!(stfs_file(&d, "nxebg.jpg"), None, "size larger than the package");
     }
 }

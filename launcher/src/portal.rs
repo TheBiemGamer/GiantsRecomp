@@ -20,7 +20,7 @@ pub const RULE_PATH: &str = "/etc/udev/rules.d/70-skylanders-portal.rules";
 const IDS: [(&str, &str); 2] = [("1430", "0150"), ("1430", "1f17")];
 
 /// Runs as root through pkexec. A fixed string: no player input goes into it. The rule comes on stdin.
-pub const SCRIPT: &str = "umask 022 && f=/etc/udev/rules.d/70-skylanders-portal.rules && cat > \"$f.new\" && mv -f \"$f.new\" \"$f\" && udevadm control --reload && udevadm trigger --action=change --subsystem-match=usb --subsystem-match=hidraw";
+pub const SCRIPT: &str = "umask 022 && f=/etc/udev/rules.d/70-skylanders-portal.rules && cat > \"$f.new\" && mv -f \"$f.new\" \"$f\" && udevadm control --reload && udevadm trigger --action=change --subsystem-match=usb --subsystem-match=hidraw && udevadm settle --timeout=10";
 
 /// The device node of the first plugged-in portal, from a sysfs folder such as /sys/bus/usb/devices.
 pub fn find_node(sys: &Path) -> Option<PathBuf> {

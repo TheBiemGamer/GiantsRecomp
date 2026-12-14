@@ -562,8 +562,10 @@ impl App {
             Message::DeleteProfiles(b) => self.delete_profiles = b,
             Message::Uninstall => self.confirm_uninstall = true,
             Message::CancelUninstall => self.confirm_uninstall = false,
+            // A running vgmstream conversion would keep files open in data/music.
+            Message::ConfirmUninstall if self.music_busy => {}
             Message::ConfirmUninstall => {
-                self.music.stop();
+                self.music.stop_and_wait();
                 self.music_playing = false;
                 match crate::install::uninstall(&self.paths, self.delete_profiles) {
                     // The detached removal can only delete the launcher's own file once this window is gone.
@@ -1127,6 +1129,7 @@ impl App {
             body = body.push(container(lines).padding(14).width(Length::Fill).style(move |_| look::inset(p)));
             body = body.push(row![
                 second_btn(p, "Copy commands", ic::COPY, Some(Message::Copy(cmds))),
+                second_btn(p, "Check again", ic::REFRESH, Some(Message::Recheck)),
                 second_btn(p, "Show the rule file", ic::FILE, Some(Message::Open(self.paths.cache()))),
             ].spacing(10));
         }
@@ -1607,7 +1610,7 @@ impl App {
             .spacing(14)
             .into()
         } else {
-            setting(p, "Uninstall", "Profiles stay unless you choose to delete them.", second_btn(p, "Uninstall…", ic::TRASH, self.job.is_none().then_some(Message::Uninstall)).into())
+            setting(p, "Uninstall", "Profiles stay unless you choose to delete them.", second_btn(p, "Uninstall…", ic::TRASH, (self.job.is_none() && !self.music_busy).then_some(Message::Uninstall)).into())
         };
         // scrollable stretches its direct child to the viewport; the column keeps the panel at its own height.
         column![container(body).padding(16).width(Length::Fill).style(move |_| look::panel_rim(p, p.bad))].into()

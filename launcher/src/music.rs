@@ -82,7 +82,10 @@ pub fn convert(paths: &Paths, progress: &Progress) -> Result<(), String> {
         std::fs::write(&src, fsb).map_err(|e| e.to_string())?;
         // vgmstream picks the output format from the extension, so the temporary name ends in .wav too.
         let tmp = work.join(format!("{}.part.wav", t.sound));
-        let out = std::process::Command::new(&cli).arg("-o").arg(&tmp).arg(&src).output().map_err(|e| format!("Could not run vgmstream: {e}"))?;
+        let mut cmd = std::process::Command::new(&cli);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // CREATE_NO_WINDOW
+        let out = cmd.arg("-o").arg(&tmp).arg(&src).output().map_err(|e| format!("Could not run vgmstream: {e}"))?;
         let _ = std::fs::remove_file(&src);
         if !out.status.success() {
             return Err(format!("vgmstream could not convert {}: {}", t.sound, String::from_utf8_lossy(&out.stderr).trim()));
@@ -97,6 +100,8 @@ enum Cmd {
     Play(PathBuf),
     Volume(f32),
     Stop,
+    /// Stops and answers once the WAV file is closed.
+    StopAndWait(Sender<()>),
 }
 
 /// Plays on its own thread, so opening the sound device never holds up the window.
@@ -133,6 +138,10 @@ impl Music {
                         }
                     }
                     Cmd::Stop => player = None,
+                    Cmd::StopAndWait(done) => {
+                        player = None;
+                        let _ = done.send(());
+                    }
                 }
             }
         });
@@ -147,6 +156,13 @@ impl Music {
     }
     pub fn stop(&self) {
         let _ = self.0.send(Cmd::Stop);
+    }
+    /// For uninstall: Windows can't delete a WAV file that is still open.
+    pub fn stop_and_wait(&self) {
+        let (tx, rx) = channel();
+        if self.0.send(Cmd::StopAndWait(tx)).is_ok() {
+            let _ = rx.recv_timeout(std::time::Duration::from_secs(3));
+        }
     }
 }
 
