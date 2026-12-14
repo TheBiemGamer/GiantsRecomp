@@ -37,14 +37,24 @@ fn channel_base(channel: Channel) -> Result<String, String> {
     }
     let tag = match channel {
         Channel::Stable => {
-            let json = crate::net::get_text(&format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest"))?;
-            let v: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
-            v["tag_name"].as_str().ok_or("GitHub returned no stable release")?.to_string()
+            let json = crate::net::get_text(&format!("https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=50"))?;
+            newest_stable_tag(&json)?
         }
         Channel::Nightly => "nightly".into(),
         Channel::Main => "main-latest".into(),
     };
     Ok(format!("https://github.com/{GITHUB_REPO}/releases/download/{tag}"))
+}
+
+/// The newest published, non-prerelease release that has a release.json. releases/latest is not used:
+/// it is 404 while only prereleases exist, and it can point at an old installer release without a release.json.
+fn newest_stable_tag(json: &str) -> Result<String, String> {
+    let list: Vec<serde_json::Value> = serde_json::from_str(json).map_err(|e| format!("GitHub releases: {e}"))?;
+    list.iter()
+        .filter(|r| r["draft"] == false && r["prerelease"] == false)
+        .filter(|r| r["assets"].as_array().is_some_and(|a| a.iter().any(|x| x["name"] == "release.json")))
+        .find_map(|r| r["tag_name"].as_str().map(str::to_string))
+        .ok_or_else(|| "There is no Stable release yet. Choose the Nightly or Main channel in Settings › Updates.".into())
 }
 
 impl Release {
@@ -143,7 +153,28 @@ pub fn is_newer(candidate: &str, installed: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::safe_name;
+    use super::{newest_stable_tag, safe_name};
+
+    #[test]
+    fn stable_tag() {
+        let rel = |tag: &str, draft: bool, pre: bool, asset: &str| {
+            format!(r#"{{"tag_name":"{tag}","draft":{draft},"prerelease":{pre},"assets":[{{"name":"{asset}"}}]}}"#)
+        };
+        let list = |items: &[String]| format!("[{}]", items.join(","));
+        // Newest first, as GitHub lists them.
+        let json = list(&[
+            rel("v0.3.0", true, false, "release.json"),
+            rel("nightly", false, true, "release.json"),
+            rel("v0.1-installer", false, false, "Setup.exe"),
+            rel("v0.2.0", false, false, "release.json"),
+            rel("v0.1.0", false, false, "release.json"),
+        ]);
+        assert_eq!(newest_stable_tag(&json).unwrap(), "v0.2.0");
+        // Today's state: only the installer prerelease.
+        assert!(newest_stable_tag(&list(&[rel("0.1", false, true, "GiantsRecomp-Setup.exe")])).unwrap_err().contains("no Stable release"));
+        assert!(newest_stable_tag("[]").is_err());
+        assert!(newest_stable_tag("{\"message\":\"Not Found\"}").is_err());
+    }
 
     #[test]
     fn release_names() {
