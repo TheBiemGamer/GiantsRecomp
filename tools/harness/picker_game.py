@@ -22,6 +22,8 @@ def boot(run, extra, exit_after, rom=None, figures=None):
     if figures:
         for f in glob.glob(os.path.join(figures, "*.dump")):
             shutil.copy(f, os.path.join(ud, "figures"))
+    if os.environ.get("PICKER_SAVE"):  # a save folder (profile dirs) copied in, for unlocked chapters
+        shutil.copytree(os.environ["PICKER_SAVE"], ud, dirs_exist_ok=True)
     os.environ["UI_RUN_NAME"] = run
     os.environ["UI_NO_SKIP_INTRO_FLAG"] = "1"
     ui1_game.make_fe_rom = lambda: rom or os.path.join(ROOT, "rom")

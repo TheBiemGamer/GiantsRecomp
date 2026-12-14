@@ -8,7 +8,7 @@ T_START = time.time()
 FRAMES = os.path.join(out, "frametimes.txt")
 if flow == "hitch":
     extra = [*extra, f"--harness_frametimes={FRAMES}"]
-g = boot(run, extra, 560 if os.environ.get("PICKER_SWAP2") else 420, figures=os.environ.get("PICKER_FIGURES"))
+g = boot(run, extra, 560 if os.environ.get("PICKER_SWAP2") or flow == "level" else 420, figures=os.environ.get("PICKER_FIGURES"))
 m = Mem(g)
 res = []
 OURS = ("Choose a Skylander", "Swap Skylander")
@@ -110,7 +110,42 @@ else:
         time.sleep(3)
         say(f"+33s: page {page()[0]} | {portal()}")
         png(g, out, "6_gameplay")
-        if flow == "hitch":
+        if flow == "level":
+            # Level change: Game Paused > Chapter Select, then PICKER_LEVEL_KEYS (comma list), then pick and swap there.
+            press("start", 3)
+            for _ in range(8):
+                if focus() == "Chapter Select":
+                    break
+                press("left", 1.0)
+            press("a", 3)
+            say(f"chapter select: page {page()} focus '{focus()}'")
+            png(g, out, "7_chapters")
+            for i, k in enumerate(filter(None, os.environ.get("PICKER_LEVEL_KEYS", "").split(","))):
+                press(k, 2.5)
+                say(f"key {k}: status {g.cmd('status')}")
+                say(f"key {k}: page {page()} focus '{focus()}'")
+                png(g, out, f"8_key{i}")
+            t1 = time.time()
+            time.sleep(20)  # the old level is still "In Game" until the load starts
+            while time.time() - t1 < 150 and "In Game" not in portal():
+                say(f"loading: frame {g.cmd('status')['frame']}")
+                time.sleep(5)
+            time.sleep(8)
+            say(f"new level after {time.time() - t1:.0f}s: page {page()[0]} | {portal()}")
+            png(g, out, "9_new_level")
+            for n, (shot, right) in enumerate([("10_picker", 2), ("12_picker_swap", 1)]):
+                press("start", 3)
+                say(f"to ours: {to_ours()} focus '{focus()}'")
+                press("a", 3)
+                say(f"after A: page {page()} focus '{focus()}'")
+                png(g, out, shot)
+                say(f"picked '{pick(right)}'")
+                time.sleep(25)
+                g.cmd("input lx=0.0,ly=1.0 60")
+                time.sleep(3)
+                say(f"+28s: page {page()[0]} | {portal()}")
+                png(g, out, f"{11 + 2 * n}_played")
+        elif flow == "hitch":
             presses = []
             for i in range(5):
                 presses.append(g.cmd("status")["frame"])
@@ -125,7 +160,7 @@ else:
             say(f"gameplay before pauses: p50 {base[len(base) // 2]:.1f} ms, worst {base[-1]:.1f} ms")
             for i, f in enumerate(presses):
                 say(f"pause {i} (frame {f}): worst frame in the 120 after Start {max(ft[f - 1:f + 120]):.1f} ms")
-        else:
+        if flow == "full":
             press("start", 3)
             say(f"start in game: page {page()} focus '{focus()}'")
             say(f"to ours: {to_ours()} focus '{focus()}'")

@@ -384,6 +384,12 @@ void AddPauseItem(GuestCalls& g, uint32_t defs) {
   const uint32_t source = ByTitle(options, "UI_Paused_Collection");
   if (!source) return;
   const int old = IndexOf(defs, g_page);
+  if (g_page && old < 0) {
+    // A level load resets "menu page definitions"; its archives are freed and may load again at the same addresses.
+    g_art = {};
+    g_art_tries = 3;
+    REXLOG_INFO("portal picker: page definitions were reset (level load); heap scan cache cleared");
+  }
   const bool keep = old >= 0 && FigurePaths() == g_paths;
   REXLOG_INFO("portal picker: new Game Paused {:08X} (was {:08X}), page {}", pause, g_pause,
               keep ? "kept" : old >= 0 ? "rebuilt, figure files changed" : "built");
