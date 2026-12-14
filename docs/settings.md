@@ -41,7 +41,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | `ultrawide_fov` | `true` | | On a screen wider than 16:9, shows more of the scene at the sides instead of stretching the picture. Follows the window when you resize it. |
 | `ultrawide_hud` | `true` | | On a screen wider than 16:9, moves the HUD to the screen edges and keeps menus in proportion. |
 | `present_use_actual_aspect` | `true` | | On a screen wider than 16:9, shows the picture at the window's shape, so the ultrawide picture is not squeezed. |
-| `present_effect` | `"bilinear"` | | How the picture is scaled to your window. `"cas"` and `"fsr"` give a sharper image, but only the Windows build has them. |
+| `present_effect` | `"bilinear"` | | How the picture is scaled to your window: `"bilinear"` (smooth), `"cas"` (sharpened) or `"fsr"` (AMD FSR 1, a sharper upscale when the window is larger than the picture the game draws; it shows colour banding in the sky for now). |
 | `present_cas_additional_sharpness` | `0.0` | | Extra sharpness with `"cas"`, from `0.0` to `1.0`. |
 | `anisotropic_override` | `5` | `5` | Texture sharpness at a shallow angle: `5` = 16x, `4` = 8x, `2` = 2x, `1` = 1x, `0` = off, `-1` = what the game asks for. |
 | `gpu_allow_invalid_fetch_constants` | `true` | | Draws textures whose GPU fetch constant has the "invalid" type, as the console does. With it off, those textures are skipped and the log warns once per texture. Keep it on. |
