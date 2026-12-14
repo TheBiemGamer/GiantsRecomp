@@ -121,6 +121,7 @@ enum Message {
 type El<'a> = Element<'a, Message>;
 
 const REPO_URL: &str = "https://github.com/TheBiemGamer/GiantsRecomp";
+const TSAPZ_URL: &str = "https://github.com/tsapZ/GiantsRecomp";
 
 /// A menu track for the picker: saved by id, shown by name.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1582,7 +1583,12 @@ impl App {
             section(p, "Credits"),
             line("Made by TheBiemGamer. MIT License. A fan project, not official."),
             line("Built on the ReXGlue SDK by Tom Clay, which grew out of Xenia and XenonRecomp."),
-            line("A few portal and figure fixes were ported back from tsapZ's fork. DimensionsRecomp inspired the project."),
+            row![
+                button(text("tsapZ").font(BOLD).size(15)).padding(0).on_press(Message::Open(PathBuf::from(TSAPZ_URL))).style(look::quiet(p, p.link)),
+                text(": several portal and figure fixes from their fork of this project.").size(15).color(p.text),
+            ]
+            .align_y(Alignment::Center),
+            line("DimensionsRecomp inspired the project."),
             line("The launcher uses vgmstream for the menu music, the Lilita One and Nunito fonts, and Lucide icons."),
         ]
         .spacing(12)
