@@ -63,6 +63,8 @@ Without options it opens the launcher window.
   --headless status                   print folders, channel and installed version";
 
 fn run_window(uninstall: bool) -> std::process::ExitCode {
+    #[cfg(unix)]
+    progress::kill_build_on_signals();
     match ui::run(uninstall) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
@@ -128,7 +130,7 @@ fn headless(args: &[String]) -> Result<(), String> {
         Some("install") => install::install_per_user(&paths).map(|p| println!("installed {}", p.display())),
         Some("portable") => install::make_portable().map(|p| println!("data goes to {}", p.display())),
         Some("uninstall") => {
-            for kept in install::uninstall(&paths, args.iter().any(|a| a == "--delete-profiles"))? {
+            for kept in install::uninstall(&paths, args.iter().any(|a| a == "--delete-profiles"))?.0 {
                 println!("kept {}", kept.display());
             }
             Ok(())
