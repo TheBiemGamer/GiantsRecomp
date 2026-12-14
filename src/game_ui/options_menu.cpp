@@ -45,6 +45,8 @@ constexpr Choice kAniso[] = {{u"Game", "-1"}, {u"Off", "0"}, {u"2x", "2"},
                              {u"4x", "3"},    {u"8x", "4"},  {u"16x", "5"}};
 constexpr Choice kBloom[] = {{u"Off", "0"}, {u"0.5", "0.5"}, {u"1.0", "1"}, {u"1.5", "1.5"},
                              {u"2.0", "2"}, {u"2.5", "2.5"}, {u"3.0", "3"}};
+constexpr Choice kButtonIcons[] = {{u"Auto", "auto"}, {u"Xbox", "xbox"}, {u"PlayStation", "playstation"},
+                                   {u"Nintendo", "nintendo"}};
 constexpr Choice kScene[] = {{u"Native", "native"}, {u"Console", "console"}};
 constexpr Choice kColour[] = {{u"Off", "off"},   {u"Vivid", "vivid"},  {u"Warm", "warm"},
                               {u"Cool", "cool"}, {u"Custom", "custom"}};
@@ -73,6 +75,7 @@ const Setting kSettings[] = {
     {PageId::kControls, u"Movie skip button", "movie_skip_button", kSkipButton, false},
     {PageId::kControls, u"A skips story movies", "movie_skip_with_a", kOnOff, false},
     {PageId::kControls, u"Skip any cutscene", "cutscene_skip_always", kOnOff, false},
+    {PageId::kControls, u"Button icons", "button_prompts", kButtonIcons, false},
     {PageId::kGame, u"Skip intro movies", "skip_intro", kOnOff, false},
     {PageId::kGame, u"Skip opening movie", "skip_opening_movie", kOnOff, false},
     {PageId::kGame, u"Faster startup", "fast_boot", kOnOff, false},

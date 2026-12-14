@@ -74,7 +74,7 @@ def run(exe_dir, rates, out, reps=3, res="1280x720", scale=1.0):
     args = ["gamescope", "--backend", "headless", "-W", "1280", "-H", "720", "--", "env",
             f"LD_LIBRARY_PATH={lib}", "SDL_VIDEODRIVER=x11", str(exe_dir / "giantsrecompiled"),
             "--resolution", res, "--resolution_scale", "1", "--frame_rate_limit", str(max(rates)),
-            "--audio_mute", "--skip_intro", "--game_clock_log", "true", "--harness_socket", str(sock),
+            "--audio_mute", "--physical_input=false", "--skip_intro", "--game_clock_log", "true", "--harness_socket", str(sock),
             "--user_data_root", str(ROOT / "out/userdata" / Path(out).stem),
             "--portal_figure", str(fig), "--log_file", str(work / f"game-{os.getpid()}.log"),
             *os.environ.get("GAME_ARGS", "").split()]
