@@ -40,12 +40,33 @@ pub fn copy(old: &Path, userdata: &Path) -> Result<u64, String> {
             let ft = e.file_type()?;
             if ft.is_dir() {
                 walk(&e.path(), &dst, false, n)?;
-            } else if ft.is_file() && !dst.exists() {
-                std::fs::copy(e.path(), &dst)?;
-                *n += 1;
+            } else if ft.is_file() {
+                // create_new never follows a link at the destination and never replaces a file.
+                match std::fs::OpenOptions::new().write(true).create_new(true).open(&dst) {
+                    Ok(mut out) => {
+                        std::io::copy(&mut std::fs::File::open(e.path())?, &mut out)?;
+                        *n += 1;
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(err) => return Err(err),
+                }
             }
         }
         Ok(())
+    }
+    // userdata may not exist yet: resolve its deepest existing folder, then add the rest.
+    let mut base = userdata.to_path_buf();
+    let mut rest = vec![];
+    while !base.exists() {
+        let Some(name) = base.file_name().map(|n| n.to_owned()) else { break };
+        rest.push(name);
+        base.pop();
+    }
+    let resolved = base.canonicalize().map(|b| rest.iter().rev().fold(b, |p, n| p.join(n)));
+    if let (Ok(o), Ok(u)) = (old.canonicalize(), resolved) {
+        if u.starts_with(&o) {
+            return Err(format!("The profile folder {} is inside {}; nothing was copied.", userdata.display(), old.display()));
+        }
     }
     let mut n = 0;
     walk(old, userdata, true, &mut n).map_err(|e| format!("Could not copy {}: {e}", old.display()))?;
@@ -86,6 +107,28 @@ mod tests {
         std::fs::create_dir_all(only_cache.join("cache")).unwrap();
         assert_eq!(offer(Some(only_cache), &t.join("empty")), None);
         assert_eq!(offer(Some(t.join("missing")), &t.join("empty")), None);
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn refuses_unsafe_targets() {
+        let t = std::env::temp_dir().join(format!("gr-migrate-unsafe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let old = t.join("giantsrecomp");
+        std::fs::create_dir_all(old.join("figures")).unwrap();
+        std::fs::write(old.join("figures/Spyro.sky"), b"fig").unwrap();
+        // A profile inside the old folder would copy into itself; nothing is created there.
+        assert!(copy(&old, &old.join("profiles/default/userdata")).unwrap_err().contains("inside"));
+        assert!(!old.join("profiles").exists());
+        #[cfg(unix)]
+        {
+            // A dangling link at the destination is not followed.
+            let user = t.join("userdata");
+            std::fs::create_dir_all(user.join("figures")).unwrap();
+            std::os::unix::fs::symlink(t.join("outside.sky"), user.join("figures/Spyro.sky")).unwrap();
+            assert_eq!(copy(&old, &user).unwrap(), 0);
+            assert!(!t.join("outside.sky").exists());
+        }
         std::fs::remove_dir_all(&t).unwrap();
     }
 }

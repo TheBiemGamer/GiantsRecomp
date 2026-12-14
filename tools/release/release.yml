@@ -54,17 +54,21 @@ jobs:
           fi
           resolve() {
             if printf '%s' "$1" | grep -Eq '^[0-9a-f]{40}$'; then echo "$1"; return; fi
-            sha="$(git ls-remote "$REPO" "refs/heads/$1" "refs/tags/$1" | head -n1 | cut -f1)"
+            # An annotated tag also lists its commit as refs/tags/<tag>^{}; that line wins.
+            out="$(git ls-remote "$REPO" "refs/heads/$1" "refs/tags/$1" "refs/tags/$1^{}")"
+            sha="$(printf '%s\n' "$out" | awk '/\^\{\}$/ { print $1; exit }')"
+            [ -n "$sha" ] || sha="$(printf '%s\n' "$out" | head -n1 | cut -f1)"
             [ -n "$sha" ] || { echo "::error::Unknown ref $1"; exit 1; }
             echo "$sha"
           }
           sha="$(resolve "$REF")"
           rel_sha="$sha"
           [ -z "$LAUNCHER_REF" ] || rel_sha="$(resolve "$LAUNCHER_REF")"
+          if [ -n "$VERSION" ] || [ "$CHANNEL" = stable ]; then
+            printf '%s' "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+)*$' || { echo "::error::Version must look like 0.2.0"; exit 1; }
+          fi
           case "$CHANNEL" in
-            stable)
-              printf '%s' "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+)*$' || { echo "::error::Stable needs a version such as 0.2.0"; exit 1; }
-              tag="v$VERSION" ;;
+            stable) tag="v$VERSION" ;;
             nightly) tag=nightly ;;
             main) tag=main-latest ;;
           esac
@@ -81,17 +85,17 @@ jobs:
 
   kit-linux:
     needs: prepare
-    # Kits are compiled against this libstdc++; players build with their own, which must not be older.
-    runs-on: ubuntu-24.04
+    # The kit's SDK .so files link this glibc and libstdc++, so players need Ubuntu 22.04 or newer, as for the AppImage.
+    runs-on: ubuntu-22.04
     steps:
       - name: Free disk space
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           path: game
           submodules: recursive
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.prepare.outputs.rel_sha }}
           path: rel
@@ -99,7 +103,7 @@ jobs:
         # SDL3 is built into the kit; its X11, Wayland and audio backends need these headers.
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config zstd libusb-1.0-0-dev libudev-dev \
+          sudo apt-get install -y --no-install-recommends pkg-config zstd g++-12 libusb-1.0-0-dev libudev-dev \
             libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
             libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev libdbus-1-dev \
             libasound2-dev libpulse-dev libpipewire-0.3-dev
@@ -111,7 +115,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           JOBS: "4"
         run: rel/tools/release/make_kit.sh "$VERSION" "$GITHUB_WORKSPACE/out"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kit-linux
           path: out/*.tar.gz
@@ -124,16 +128,16 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           path: game
           submodules: recursive
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.prepare.outputs.rel_sha }}
           path: rel
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
       - name: Pinned toolchain
@@ -147,7 +151,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           JOBS: "4"
         run: rel/tools/release/make_kit.sh "$VERSION" "$GITHUB_WORKSPACE/out"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kit-windows
           path: out/*.zip
@@ -158,13 +162,13 @@ jobs:
     # The AppImage runs on glibc 2.35 (Ubuntu 22.04) and newer.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.prepare.outputs.rel_sha }}
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: tools/release/make_appimage.sh out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: launcher-linux
           path: out/GiantsRecomp-Launcher-x86_64.AppImage
@@ -176,13 +180,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.prepare.outputs.rel_sha }}
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo build --release --manifest-path launcher/Cargo.toml
       - run: mkdir -p out && cp launcher/target/release/giantsrecomp-launcher.exe out/GiantsRecomp-Launcher.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: launcher-windows
           path: out/GiantsRecomp-Launcher.exe
@@ -200,11 +204,11 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       TAG: ${{ needs.prepare.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.prepare.outputs.rel_sha }}
           sparse-checkout: tools/release
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: out
           merge-multiple: true

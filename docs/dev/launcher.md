@@ -59,7 +59,7 @@ The **release** workflow builds everything and publishes it. Its file is `tools/
 
 | Job | Runner | Makes |
 |---|---|---|
-| `kit-linux` | ubuntu-24.04 | `giantsrecomp-kit-<version>-linux-x64.tar.gz` |
+| `kit-linux` | ubuntu-22.04 | `giantsrecomp-kit-<version>-linux-x64.tar.gz` |
 | `kit-windows` | windows-latest, Git Bash, Visual Studio | `giantsrecomp-kit-<version>-windows-x64.zip` |
 | `launcher-linux` | ubuntu-22.04 | `GiantsRecomp-Launcher-x86_64.AppImage` (glibc 2.35 and newer) |
 | `launcher-windows` | windows-latest | `GiantsRecomp-Launcher.exe` |
@@ -85,7 +85,7 @@ tools/release/write_manifest.sh <version> out/release
 `make_kit.sh` builds the checkout it is in, or `KIT_SRC=<dir>`. It uses `clang` and `clang++` from `PATH` (or `CC` and `CXX`) and `ccache` when it is installed. On Windows it runs in Git Bash with Visual Studio Build Tools installed and makes the `.zip` kit.
 
 > [!WARNING]
-> Kit libraries are compiled against the build machine's libstdc++ headers, and the AppImage links its glibc. A player's system must be at least as new: Ubuntu 24.04 for the kit, Ubuntu 22.04 for the AppImage when the workflow builds them.
+> The kit's SDK libraries and the AppImage link the build machine's glibc and libstdc++, so a player's system must be at least as new: Ubuntu 22.04 when the workflow builds them. The player's own compiler also needs libstdc++ 12 or newer (the SDK headers use `<expected>`); the PC check tests for it.
 
 ## Test without a release
 

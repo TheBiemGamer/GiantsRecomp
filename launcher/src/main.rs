@@ -142,6 +142,9 @@ fn headless(args: &[String]) -> Result<(), String> {
             for kept in install::uninstall(&paths, args.iter().any(|a| a == "--delete-profiles"))?.0 {
                 println!("kept {}", kept.display());
             }
+            if let Some(note) = install::portal_rule_note() {
+                println!("{note}");
+            }
             Ok(())
         }
         Some("status") => {

@@ -86,6 +86,12 @@ fn remove_menu_entry() {
     }
 }
 
+/// The command that removes the portal access rule, when it is installed. Root owns the rule, so uninstall leaves it.
+pub fn portal_rule_note() -> Option<String> {
+    let installed = cfg!(target_os = "linux") && Path::new(crate::portal::RULE_PATH).exists();
+    installed.then(|| format!("The portal access rule stays. To remove it: sudo rm {}", crate::portal::RULE_PATH))
+}
+
 /// Removes everything the launcher made. Profiles (saves and settings) stay unless `delete_profiles`.
 /// Returns what stayed behind, and true when the launcher must exit now so its own file can go.
 pub fn uninstall(paths: &Paths, delete_profiles: bool) -> Result<(Vec<PathBuf>, bool), String> {
