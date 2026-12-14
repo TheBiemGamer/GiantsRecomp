@@ -95,13 +95,19 @@ class Slot:
         self.files = []
 
 
+def load_string(level):
+    # The arena menu (UI_ArenaSelect) loads the arena's floor and backdrop as a second level: "Arena_Mesh_200+Arena_Challenge_200_001".
+    m = re.match(r"Arena_Challenge_(\d+)_", level)
+    return f"Arena_Mesh_{m[1]}+{level}" if m else level
+
+
 def rom_farm(level, base):
     # The game's file system does not follow symlinked folders, so each level gets a copy-on-write copy.
     farm = base / f"rom-{level}"
     if not farm.exists():
         subprocess.run(["cp", "-a", "--reflink=always", str(ROOT / "rom"), str(farm)], check=True)
     xml = (ROOT / "rom/alchemy.xml").read_text()
-    (farm / "alchemy.xml").write_text(re.sub(r'startLevel = "[^"]*"', f'startLevel = "{level}"', xml))
+    (farm / "alchemy.xml").write_text(re.sub(r'startLevel = "[^"]*"', f'startLevel = "{load_string(level)}"', xml))
     return farm
 
 
@@ -413,6 +419,8 @@ def selftest():
         r = scan_log(log)
         assert r["warnings"] == 83 and r["warning_spikes"] == [{"t": 20, "count": 80}], r
         assert r["fatal"][0]["kind"] == "unregistered_function" and r["fatal"][0]["addr"] == "0x821D73AC", r
+    assert load_string("Arena_Challenge_215_003") == "Arena_Mesh_215+Arena_Challenge_215_003"
+    assert load_string("Challenge_Level_000") == "Challenge_Level_000"
     assert kind("Challenge_Level_000") == "heroic challenge" and kind("Level_Hub_2_Stage_1") == "hub"
     print("selftest ok")
 
