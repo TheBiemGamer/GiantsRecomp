@@ -473,6 +473,7 @@ struct Hit {
   uint32_t guest;
   uint64_t frame;
   uintptr_t rdi;  // Recompiled functions take the guest PPCContext here, at least on entry.
+  uintptr_t stack[24];  // Host return addresses on it name the guest callers when RDI is no longer the context.
 };
 
 Range ranges[kMaxRanges];
@@ -514,7 +515,8 @@ void OnSegv(int sig, siginfo_t* info, void* ctx) {
       const int n = hit_count.fetch_add(1);
       if (n < kMaxHits) {
         hits[n] = {uintptr_t(uc->uc_mcontext.gregs[REG_RIP]), uint32_t(r.guest + (addr - r.host)),
-                   g ? g->frames : 0, uintptr_t(uc->uc_mcontext.gregs[REG_RDI])};
+                   g ? g->frames : 0, uintptr_t(uc->uc_mcontext.gregs[REG_RDI]), {}};
+        std::memcpy(hits[n].stack, reinterpret_cast<const void*>(uc->uc_mcontext.gregs[REG_RSP]), sizeof(hits[n].stack));
       }
     }
     mprotect(reinterpret_cast<void*>(PageOf(addr)), 0x1000, PROT_READ | PROT_WRITE);
@@ -796,9 +798,14 @@ std::string Handle(const std::string& line) {
       PPCContext ctx;
       iovec local{&ctx, sizeof(ctx)}, remote{reinterpret_cast<void*>(h.rdi), sizeof(ctx)};
       const bool ok = process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == ssize_t(sizeof(ctx));
-      out += fmt::format(R"({}{{"rip":"{:x}","addr":"{:08x}","frame":{},"lr":"{:08x}","sp":"{:08x}"}})",
+      // Stack words within 64 MiB of the writer are taken as code addresses; look them up with nm.
+      std::string callers;
+      for (uintptr_t v : h.stack) {
+        if (v > base && v < h.rip + 0x4000000 && v + 0x4000000 > h.rip) callers += fmt::format("{}{:x}", callers.empty() ? "" : " ", v - base);
+      }
+      out += fmt::format(R"({}{{"rip":"{:x}","addr":"{:08x}","frame":{},"lr":"{:08x}","sp":"{:08x}","callers":"{}"}})",
                          i ? "," : "", h.rip - base, h.guest, h.frame, ok ? uint32_t(ctx.lr) : 0,
-                         ok ? ctx.r1.u32 : 0);
+                         ok ? ctx.r1.u32 : 0, callers);
     }
     watch::hit_count = 0;
     return out + "]}";
