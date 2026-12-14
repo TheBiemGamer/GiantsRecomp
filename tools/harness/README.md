@@ -18,6 +18,12 @@ python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.jso
 - `check.py` runs at 1280x720 and `resolution_scale` 1, whatever the binary's toml says, and holds one slot for both runs. The level run plays at 30 Hz on the host clock: in uncapped lockstep the dialogue after the figure read (which follows host time) covered the idle frames in 2 of 3 runs. The front-end run is in uncapped lockstep (title frame after 9 s instead of 22 s; the logo scores 0.4 to 0.8 against the host-clock reference); `--front-end-clock host` runs it at 30 Hz on the host clock. `--make-ref` always uses the host clock. The idle frames must be within 2.5 of the reference: two runs of one binary differ by 0.4 to 2.0 (waterfall, plants, idle animation), `--anisotropic_override=0` scores 3.1 to 3.5, so a change smaller than that can pass. The title background moves, so only the logo is compared (tolerance 8). On a failure, sheets land in `out/check/<label>/cmp-*`.
 - `perf.py` runs on the host clock, uncapped, as a player does; lockstep would cap the frame rate. The default window, guest frames 8500 to 9800 with `gfx1_walk.txt` as input, is Spyro walking in the courtyard with the HUD up (the GFX1 window). `--frames first:last` picks another window (guest frames from boot), `--extra` passes more options. GPU busy comes from the card the game has open, so a machine with an iGPU reports the GPU the game renders on. With `--limit 30` the guest thread sleeps between frames, so CPU% x 33.3 ms is its work per frame (the GFX1 method). `--harness_frametimes=<file>` is the game option behind it (host ns per guest frame, written when the harness exits).
 
+## Input isolation
+
+Every script here starts the game with `--physical_input=false`: it opens no controller, keyboard or mouse device, so a pad plugged into the machine cannot drive a test run while someone plays. Only `--harness_script`, `--harness_socket` and `--harness_pad2` press buttons. A new launcher must pass the option too; `common.Game` already does.
+
+- `no_pads_check.sh [seconds]`: in one game slot, runs the game with physical input on and off and lists every `/dev/input`, `/dev/hidraw` and `/dev/uinput` device it opens (an `LD_PRELOAD` shim, built with gcc). The `false` run must list none. Writes `out/no_pads/`.
+
 ## Other scripts
 
 - `frame_diff.py a.ppm b.ppm ...`: mean pixel difference between pairs of `--harness_shots` frames.
