@@ -37,16 +37,21 @@ def title(s):
     return g.cstr(g.u32(t + 8)) if t else ""
 
 
-logs = sorted(glob.glob(os.path.join(ROOT, "out/build/rel/logs/*.log")), key=os.path.getmtime)
+# Newest log first; a busy run rotates the line out of the newest file.
+logs = sorted(glob.glob(os.path.join(ROOT, "out/build/rel/logs/*.log")), key=os.path.getmtime, reverse=True)
 root = 0
-for line in open(logs[-1], errors="replace"):
-    m = re.search(r"(?:ui1: menu control data ref \w+ -> struct|game_ui: menu control data \w+ ->) (\w+)", line)
-    if m:
-        root = int(m[1], 16)
+for f in logs[:30]:
+    for line in open(f, errors="replace"):
+        m = re.search(r"(?:ui1: menu control data ref \w+ -> struct|game_ui: menu control data \w+ ->) (\w+)", line)
+        if m:
+            root = int(m[1], 16)
+    if root:
+        break
 if not root:
     result = "no root yet"
 else:
     page = target(member(root, "current menu"))
     sel = target(member(target(member(root, "input scratch")), "selection cur"))
-    result = {"page": title(target(member(page, "menu def"))), "focus": title(target(member(sel, "item def"))),
+    result = {"page": title(target(member(page, "menu def"))), "page_text": text(target(member(page, "menu def"))),
+              "focus": title(target(member(sel, "item def"))),
               "focus_text": text(target(member(sel, "item def")))}

@@ -1,9 +1,14 @@
-// Adds our settings to the game's own menu pages as native clones of the page's own toggles, so
-// they look, sound and change (left/right) like the game's. The value goes to the cvar and giantsrecomp.toml.
+// Adds "PC Settings" to the game's Settings page and builds our own pages from the game's General
+// page, so they look, sound and change (left/right) like the game's. Values go to the cvars and
+// giantsrecomp.toml.
 
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <map>
+#include <span>
 #include <string>
 #include <unordered_map>
 
@@ -17,41 +22,75 @@
 #include "game_ui/portal_picker.h"
 #include "game_ui/script_menu.h"
 #include "game_ui/settings_file.h"
-#include "game_ui/strings.h"
 
 namespace giantsrecomp::game_ui {
 namespace {
 
 constexpr uint32_t kCurrentMacro = 0x826AE584;  // OpUseMacro stores the macro it enters here
 
-// A cvar shown as a No/Yes toggle in the game's menus.
-struct ToggleSetting {
-  TextId text;
-  const char* cvar;
-  const char* category;  // its table in giantsrecomp.toml
+enum class PageId { kTop, kDisplay, kGraphics, kControls, kGame };
+
+constexpr const char16_t* kPageText[] = {u"PC Settings", u"Display", u"Graphics", u"Controls", u"Game"};
+constexpr PageId kGroups[] = {PageId::kDisplay, PageId::kGraphics, PageId::kControls, PageId::kGame};
+
+struct Choice {
+  const char16_t* text;
+  const char* value;
 };
-constexpr ToggleSetting kToggles[] = {
-    {TextId::kSkipIntro, "skip_intro", "Game"},
-    {TextId::kPerfOverlay, "perf_overlay", "Game"},
+constexpr Choice kOnOff[] = {{u"No", "false"}, {u"Yes", "true"}};  // shown with the game's own No/Yes
+constexpr Choice kScale[] = {{u"1x", "1"}, {u"2x", "2"}, {u"3x", "3"}, {u"4x", "4"}};
+constexpr Choice kFps[] = {{u"30", "0"},    {u"60", "60"},   {u"120", "120"},
+                           {u"144", "144"}, {u"165", "165"}, {u"240", "240"}};
+constexpr Choice kAniso[] = {{u"Game", "-1"}, {u"Off", "0"}, {u"2x", "2"},
+                             {u"4x", "3"},    {u"8x", "4"},  {u"16x", "5"}};
+constexpr Choice kBloom[] = {{u"Off", "0"}, {u"0.5", "0.5"}, {u"1.0", "1"}, {u"1.5", "1.5"},
+                             {u"2.0", "2"}, {u"2.5", "2.5"}, {u"3.0", "3"}};
+constexpr Choice kMouse[] = {{u"0.25", "0.25"}, {u"0.5", "0.5"}, {u"0.75", "0.75"}, {u"1.0", "1"},
+                             {u"1.5", "1.5"},   {u"2.0", "2"},   {u"3.0", "3"}};
+constexpr Choice kSkipButton[] = {{u"Off", "off"}, {u"Start", "start"}, {u"A", "a"}, {u"Start or A", "start_or_a"}};
+
+// One row on one of our pages. A page holds at most 4 rows: more would run into the prompt bar.
+struct Setting {
+  PageId page;
+  const char16_t* label;
+  const char* cvar;
+  std::span<const Choice> choices;
+  bool restart;  // saved now, used after a restart; the cvar keeps its value until then
+};
+const Setting kSettings[] = {
+    {PageId::kDisplay, u"Render scale (restart)", "resolution_scale", kScale, true},
+    {PageId::kDisplay, u"Frame rate limit (restart)", "frame_rate_limit", kFps, true},
+    {PageId::kDisplay, u"Fit picture to window", "present_use_actual_aspect", kOnOff, false},
+    {PageId::kDisplay, u"Show performance", "perf_overlay", kOnOff, false},
+    {PageId::kGraphics, u"Texture filter (restart)", "anisotropic_override", kAniso, true},
+    {PageId::kGraphics, u"Glow strength", "bloom_strength", kBloom, false},
+    {PageId::kGraphics, u"Wide view", "ultrawide_fov", kOnOff, false},
+    {PageId::kGraphics, u"Wide HUD", "ultrawide_hud", kOnOff, false},
+    {PageId::kControls, u"Keyboard as controller", "mnk_mode", kOnOff, false},
+    {PageId::kControls, u"Mouse moves camera", "mnk_mouse", kOnOff, false},
+    {PageId::kControls, u"Mouse speed", "mnk_sensitivity", kMouse, false},
+    {PageId::kGame, u"Skip intro movies", "skip_intro", kOnOff, false},
+    {PageId::kGame, u"Skip opening movie", "skip_opening_movie", kOnOff, false},
+    {PageId::kGame, u"Movie skip button", "movie_skip_button", kSkipButton, false},
+    {PageId::kGame, u"Nightmare from start", "nightmare_from_start", kOnOff, false},
 };
 
-// Pages that get every toggle, by the key of their title; the template is one of the page's own
-// toggles that ours are cloned from. The pause menu's Settings and the title screen's Settings both
-// build a page titled Options_Item_General ("General").
-struct PageItems {
-  const char* page_title;
-  const char* toggle_template;
-};
-constexpr PageItems kPages[] = {
-    {"Options_Item_General", "Options_General_ShowForeign"},  // "Visiting Nicknames"
-};
+// Rows of the General page in the pause menu: 49 high, 8 apart. The title screen's page has one
+// taller row, so our pages use these sizes in both menus. Four rows from the game's first row
+// position run into the prompt bar, so ours start higher.
+constexpr float kRowHeight = 49.0f, kRowStep = 57.0f, kFirstRow = -8.0f;
+constexpr uint32_t kBarSize = (400u * 16) << 16 | 49u * 16;  // 2D size, 12.4 fixed point per axis
 
 std::filesystem::path g_config_path;
 bool g_installed = false;
-uint32_t g_titles[std::size(kToggles)] = {};  // our StringInfos, shared by every clone of an item
+uint32_t g_page_titles[std::size(kPageText)] = {};  // our StringInfos; we keep one reference each
+uint32_t g_page_heads[std::size(kPageText)] = {};  // our page defs' title objects
+uint32_t g_labels[std::size(kSettings)] = {};
+std::map<const char16_t*, uint32_t> g_choice_texts;
+std::map<std::string, std::string> g_pending;  // restart settings changed this session
 uint32_t g_item_info = 0;  // our item's Menu Item Info after a left/right, until the value is read
 
-uint32_t TitleString(uint32_t item_def) { return Target(Member(item_def, "title")); }
+uint32_t TitleString(uint32_t obj) { return Target(Member(obj, "title")); }
 
 enum class Action { kOther, kAccept, kDpad, kBack };
 
@@ -93,6 +132,26 @@ int FindWithMember(uint32_t set, const char* member) {
   return -1;
 }
 
+uint32_t WithMember(uint32_t set, const char* member) {
+  const int i = FindWithMember(set, member);
+  return i < 0 ? 0 : SetAt(set, i);
+}
+
+// Set entry whose title StringInfo has this key, or 0.
+uint32_t ByTitle(uint32_t set, std::string_view key) {
+  for (uint32_t i = 0; i < SetCount(set); ++i) {
+    if (Name(TitleString(SetAt(set, i))) == key) return SetAt(set, i);
+  }
+  return 0;
+}
+
+uint32_t ByTitleString(uint32_t set, uint32_t title) {
+  for (uint32_t i = 0; i < SetCount(set); ++i) {
+    if (title && TitleString(SetAt(set, i)) == title) return SetAt(set, i);
+  }
+  return 0;
+}
+
 int FindEntry(uint32_t set, uint32_t obj) {
   for (uint32_t i = 0; i < SetCount(set); ++i) {
     if (SetAt(set, i) == obj) return int(i);
@@ -102,136 +161,292 @@ int FindEntry(uint32_t set, uint32_t obj) {
 
 void SetEntry(uint32_t set, int index, uint32_t obj) { W32(U32(U32(set + 0x18) + 0x14) + 4 * index, obj); }
 
-float F32(uint32_t value_info) {
-  const uint32_t bits = U32(value_info + 0x20);
-  float f;
-  std::memcpy(&f, &bits, 4);
-  return f;
-}
-
 void SetF32(uint32_t value_info, float f) {
   uint32_t bits;
   std::memcpy(&bits, &f, 4);
   W32(value_info + 0x20, bits);
 }
 
-int ToggleIndex(uint32_t item_def) {
+// A clone's sets hold their own reference on each entry (measured: 1 -> 2), so entries are released.
+void Clear(GuestCalls& g, uint32_t set) {
+  for (uint32_t n = SetCount(set); n > 0; --n) g.RemoveAt(set, n - 1);
+}
+
+// Swaps a shared set entry for our own clone of it, so changes stay on our copy.
+uint32_t OwnEntry(GuestCalls& g, uint32_t set, const char* member) {
+  const int i = FindWithMember(set, member);
+  if (i < 0) return 0;
+  const uint32_t old = SetAt(set, i), own = g.Clone(old);
+  if (!own) return 0;
+  SetEntry(set, i, own);  // the set takes over our reference to the clone
+  g.Release(old);
+  return own;
+}
+
+// Our own StringInfo with a fixed text, kept for the whole run.
+uint32_t OwnString(GuestCalls& g, uint32_t like, const char16_t* text) {
+  const uint32_t s = g.Clone(like);
+  if (!s || U32(s) != kVtStringInfo) return 0;
+  SetStringText(s, text);
+  return s;
+}
+
+int SettingIndex(uint32_t item_def) {
   const uint32_t title = TitleString(item_def);
-  for (size_t i = 0; i < std::size(kToggles); ++i) {
-    if (title && g_titles[i] == title) return int(i);
+  for (size_t i = 0; i < std::size(kSettings); ++i) {
+    if (title && g_labels[i] == title) return int(i);
   }
   return -1;
 }
 
-// "Menu Layout - Image Grid Layout" places items by the rows "Menu - Define Menu Item" builds in the
-// page's image grid desc; an item in no row is drawn over the first one. A clone of the template's
-// row, holding our item, goes below the last row.
-void AddGridRow(GuestCalls& g, uint32_t page, uint32_t template_def, uint32_t item) {
-  const uint32_t page_extra = Member(page, "extra def data");
-  const int grid_index = FindWithMember(page_extra, "rows");
-  const uint32_t rows = grid_index < 0 ? 0 : Member(SetAt(page_extra, grid_index), "rows");
-  uint32_t source = 0, last_y = 0, prev_y = 0;
-  float max_y = -1e9f;
-  for (uint32_t i = 0; i < SetCount(rows); ++i) {
-    const uint32_t row = SetAt(rows, i);
-    if (FindEntry(Member(row, "items"), template_def) >= 0) source = row;
-    const uint32_t y = Member(row, "row y offset");
-    if (F32(y) > max_y) {
-      prev_y = last_y;
-      last_y = y;
-      max_y = F32(y);
-    }
-  }
-  const uint32_t row = source ? g.Clone(source) : 0;
-  if (!row) {
-    REXLOG_WARN("game_ui: no grid row for the template item on page {:08X}", page);
-    return;
-  }
-  const uint32_t items = Member(row, "items");
-  SetEntry(items, 0, item);
-  W32(U32(items + 0x18) + 8, 1);
-  // Same spacing as the last two rows; with one row, one row height further down.
-  const float step = prev_y ? F32(last_y) - F32(prev_y) : F32(Member(source, "row total height"));
-  SetF32(Member(row, "row y offset"), max_y + step);
-  g.Append(rows, row);
+bool IsOnOff(const Setting& s) { return s.choices.data() == kOnOff; }
+
+std::string CurrentValue(const Setting& s) {
+  auto it = g_pending.find(s.cvar);
+  return it != g_pending.end() ? it->second : rex::cvar::GetFlagByName(s.cvar);
 }
 
-void AddToggle(GuestCalls& g, uint32_t page, uint32_t template_def, size_t index) {
-  const ToggleSetting& setting = kToggles[index];
-  const uint32_t item = g.Clone(template_def);  // deep: own members, sets and lists
+// The choice that matches the current value; numbers match by value, so "1.000000" is "1".
+size_t CurrentChoice(const Setting& s) {
+  const std::string v = CurrentValue(s);
+  char* end = nullptr;
+  const double num = std::strtod(v.c_str(), &end);
+  const bool is_num = end != v.c_str() && *end == '\0';
+  size_t best = 0;
+  double best_d = 1e300;
+  for (size_t i = 0; i < s.choices.size(); ++i) {
+    if (v == s.choices[i].value) return i;
+    if (is_num) {
+      const double d = std::fabs(std::strtod(s.choices[i].value, nullptr) - num);
+      if (d < best_d) best_d = d, best = i;
+    }
+  }
+  return best;
+}
+
+// "Menu - Open Menu" shows the page def whose title is the object in the item's "open menu" desc.
+// Our page defs are clones of the General page def, each with its own title object.
+void SetBarSize(uint32_t item, uint32_t size, float width) {
+  W32(Member(item, "button size") + 0x18, size);
+  SetF32(Member(WithMember(Member(item, "extra def data"), "grid x size"), "grid x size"), width);
+}
+
+void PointAt(GuestCalls& g, uint32_t item, PageId target) {
+  g.SetRef(Member(item, "title"), g_page_titles[size_t(target)]);
+  const uint32_t open = OwnEntry(g, Member(item, "extra def data"), "open menu");
+  g.SetRef(Member(open, "open menu"), g_page_heads[size_t(target)]);
+}
+
+// A plain button that opens one of our pages, made from our PC Settings button (the title
+// screen's General page has no plain button to copy).
+uint32_t NewLink(GuestCalls& g, uint32_t like, PageId target) {
+  const uint32_t item = g.Clone(like);
+  if (!item) return 0;
+  PointAt(g, item, target);
   const uint32_t extra = Member(item, "extra def data");
-  const int desc_index = FindWithMember(extra, "toggled to option");
-  const uint32_t desc = desc_index < 0 ? 0 : g.Clone(SetAt(extra, desc_index));
-  uint32_t& title = g_titles[index];
-  if (!title) {
-    title = g.Clone(TitleString(template_def));
-    if (title && U32(title) == kVtStringInfo) SetStringText(title, Text(setting.text));
+  OwnEntry(g, extra, "grid x size");
+  SetF32(Member(WithMember(extra, "grid x position"), "grid x position"), 0.0f);
+  SetBarSize(item, kBarSize, 400.0f);
+  return item;
+}
+
+// A left/right item for one setting, made from the General page's Visiting Nicknames toggle.
+uint32_t NewChoiceItem(GuestCalls& g, uint32_t like, size_t index) {
+  const Setting& s = kSettings[index];
+  const uint32_t item = g.Clone(like);
+  if (!item) return 0;
+  uint32_t& label = g_labels[index];
+  if (!label) label = OwnString(g, TitleString(like), s.label);
+  g.SetRef(Member(item, "title"), label);
+  const uint32_t extra = Member(item, "extra def data");
+  OwnEntry(g, extra, "grid x size");
+  const uint32_t desc = OwnEntry(g, extra, "toggled to option");
+  if (!desc) return item;
+  // The template's toggle action changes its own game flag; our value is read back instead.
+  Clear(g, Member(desc, "toggle action macros"));
+  const uint32_t options = Member(desc, "options");  // {string, set val to}; No = 0, Yes = 1
+  if (!IsOnOff(s)) {
+    const uint32_t first = SetAt(options, 0);
+    uint32_t built[16] = {};
+    for (size_t i = 0; i < s.choices.size() && i < std::size(built); ++i) built[i] = g.Clone(first);
+    Clear(g, options);
+    for (size_t i = 0; i < s.choices.size() && i < std::size(built); ++i) {
+      if (!built[i]) continue;
+      uint32_t& text = g_choice_texts[s.choices[i].text];
+      if (!text) text = OwnString(g, Target(Member(built[i], "string")), s.choices[i].text);
+      g.SetRef(Member(built[i], "string"), text);
+      W32(Member(built[i], "set val to") + 0x20, uint32_t(i));
+      g.Append(options, built[i]);
+      g.Release(built[i]);
+    }
   }
-  if (!item || !desc || !title) {
-    REXLOG_WARN("game_ui: could not clone the toggle item (item {:08X} desc {:08X} title {:08X})", item, desc, title);
+  g.SetRef(Member(desc, "toggled to option"), SetAt(options, uint32_t(CurrentChoice(s))));
+  SetBarSize(item, kBarSize, 400.0f);
+  return item;
+}
+
+// "Menu Layout - Image Grid Layout" places items by the rows of the page's image grid desc; each
+// row holds one item at `y`. Rows are clones of `like`.
+uint32_t NewRow(GuestCalls& g, uint32_t like, uint32_t item, float y, float height) {
+  const uint32_t row = g.Clone(like);
+  if (!row) return 0;
+  const uint32_t items = Member(row, "items");
+  Clear(g, items);
+  g.Append(items, item);
+  SetF32(Member(row, "row y offset"), y);
+  SetF32(Member(row, "row total height"), height);
+  return row;
+}
+
+// One of our pages: a clone of the General page with our title, items and grid rows.
+void BuildPage(GuestCalls& g, uint32_t defs, uint32_t general, uint32_t pc_item, PageId id) {
+  const uint32_t toggle = ByTitle(Member(general, "menu options"), "Options_General_ShowForeign");
+  const uint32_t template_rows = Member(WithMember(Member(general, "extra def data"), "rows"), "rows");
+  if (!toggle || !SetCount(template_rows)) {
+    REXLOG_WARN("game_ui: General page {:08X} lacks the toggle or rows our pages are made from", general);
     return;
   }
-  g.SetRef(Member(item, "title"), title);
-  // shortcut: the replaced desc and our clones keep one extra reference (a few hundred bytes per
-  // menu open); release them once the clone's initial refcount is known.
-  SetEntry(extra, desc_index, desc);
-  // The template's toggle action changes its own game flag; our value is read back instead.
-  W32(U32(Member(desc, "toggle action macros") + 0x18) + 8, 0);
-  const bool on = rex::cvar::Query<bool>(setting.cvar);
-  const uint32_t choices = Member(desc, "options");  // option 0 "No" (set val to 0), option 1 "Yes"
-  g.SetRef(Member(desc, "toggled to option"), SetAt(choices, on ? 1 : 0));
-  AddGridRow(g, page, template_def, item);
-  g.Append(Member(page, "menu options"), item);
-  REXLOG_INFO("game_ui: added '{}' to page {:08X} (item {:08X}, {})", setting.cvar, page, item, on ? "on" : "off");
+  const uint32_t page = g.Clone(general);
+  if (!page) return;
+  g.SetRef(Member(page, "title"), g_page_heads[size_t(id)]);
+  const uint32_t grid = OwnEntry(g, Member(page, "extra def data"), "rows");
+  const uint32_t rows = Member(grid, "rows"), options = Member(page, "menu options");
+  W32(Member(grid, "was finalized") + 0x20, 0);
+  SetF32(Member(grid, "row base height"), kRowHeight);
+  Clear(g, rows);
+  Clear(g, options);
+  auto add = [&](uint32_t item) {
+    if (!item) return;
+    const uint32_t row = NewRow(g, SetAt(template_rows, 0), item, kFirstRow + kRowStep * SetCount(options), kRowHeight);
+    if (row) {
+      g.Append(rows, row);
+      g.Release(row);
+      g.Append(options, item);
+    }
+    g.Release(item);
+  };
+  if (id == PageId::kTop) {
+    for (PageId group : kGroups) add(NewLink(g, pc_item, group));
+  } else {
+    for (size_t i = 0; i < std::size(kSettings); ++i) {
+      if (kSettings[i].page == id) add(NewChoiceItem(g, toggle, i));
+    }
+  }
+  g.SetRef(Member(page, "default menu option"), SetAt(options, 0));
+  g.Append(defs, page);
+  g.Release(page);
+  REXLOG_INFO("game_ui: built page {} ({:08X}, {} items)", int(id), page, SetCount(options));
 }
 
-void AddItems(GuestCalls& g, uint32_t page) {
-  const std::string page_title = Name(TitleString(page));
-  for (const PageItems& p : kPages) {
-    if (page_title != p.page_title) continue;
-    const uint32_t options = Member(page, "menu options");
-    uint32_t template_def = 0;
-    bool present[std::size(kToggles)] = {};
-    for (uint32_t i = 0; i < SetCount(options); ++i) {
-      const uint32_t def = SetAt(options, i);
-      const int t = ToggleIndex(def);
-      if (t >= 0) present[t] = true;
-      else if (Name(TitleString(def)) == p.toggle_template) template_def = def;
-    }
-    if (!template_def) continue;  // the game has not defined its items yet
-    for (size_t t = 0; t < std::size(kToggles); ++t) {
-      if (!present[t]) AddToggle(g, page, template_def, t);
-    }
+// The "PC Settings" button on the game's Settings page, a clone of its General picture tile
+// without the picture, so it is a plain button like the ones on the General page. The tiles are
+// columns (General | Audio over Controls), 251 high around y 0; the button goes below them in a
+// column of its own.
+uint32_t AddPcItem(GuestCalls& g, uint32_t settings_page) {
+  const uint32_t options = Member(settings_page, "menu options");
+  const uint32_t tile = ByTitle(options, "Options_Item_General");
+  const uint32_t grid = WithMember(Member(settings_page, "extra def data"), "rows");
+  const uint32_t rows = Member(grid, "rows");
+  if (!tile || SetCount(rows) < 2) return 0;
+  const uint32_t item = g.Clone(tile);
+  if (!item) return 0;
+  PointAt(g, item, PageId::kTop);
+  const uint32_t extra = Member(item, "extra def data");
+  OwnEntry(g, extra, "grid x size");
+  const uint32_t look = OwnEntry(g, extra, "image sprite");
+  W32(Member(item, "image") + 0x1C, 0);
+  W32(Member(look, "image sprite") + 0x1C, 0);
+  W32(Member(look, "flags") + 0x20, 0x04001440);  // the General page buttons' flags
+  // The grid is scaled to fit and centred on its items; the tiles move up by half the button's
+  // share so the whole grid stays centred and clear of the prompt bar.
+  constexpr float kBarHeight = 34.0f, kGap = 6.0f, kShift = (kGap + kBarHeight) / 2;
+  for (uint32_t i = 0; i < SetCount(options); ++i) {
+    const uint32_t pos = Member(WithMember(Member(SetAt(options, i), "extra def data"), "grid x position"), "grid x position");
+    float y;
+    const uint32_t bits = U32(pos + 0x20);
+    std::memcpy(&y, &bits, 4);
+    SetF32(pos, y - kShift);
+  }
+  SetBarSize(item, (359u * 16) << 16 | uint32_t(kBarHeight * 16), 359.0f);
+  SetF32(Member(WithMember(extra, "grid x position"), "grid x position"), 125.5f - kShift + kGap + kBarHeight / 2);
+  if (const uint32_t row = NewRow(g, SetAt(rows, 1), item, 179.5f, 359.0f)) {
+    g.Append(rows, row);
+    g.Release(row);
+  }
+  g.Append(options, item);
+  g.Release(item);
+  // Every item def of ours holds the label; a count that stays flat over visits means no leak.
+  REXLOG_INFO("game_ui: added PC Settings to the Settings page {:08X} (first label held {} times)", settings_page,
+              g_labels[0] ? U32(g_labels[0] + 4) & 0x3FFFFF : 0);
+  return item;
+}
+
+bool IsOurPage(uint32_t def) {
+  const uint32_t title = TitleString(def);
+  for (uint32_t h : g_page_heads) {
+    if (title && h == title) return true;
+  }
+  return false;
+}
+
+void Update(GuestCalls& g, uint32_t root) {
+  const uint32_t defs = Member(root, "menu page definitions");
+  const uint32_t settings_page = ByTitle(defs, "Options_PlayMenu_Title");
+  uint32_t general = 0;
+  for (uint32_t i = 0; i < SetCount(defs); ++i) {
+    const uint32_t def = SetAt(defs, i);
+    if (Name(TitleString(def)) == "Options_Item_General" && !IsOurPage(def)) general = def;
+  }
+  if (!settings_page || !general) return;
+  for (size_t i = 0; i < std::size(kPageText); ++i) {
+    // Labels are cloned from a key no page has ("Loading_Text"); headings from the General title.
+    if (!g_page_titles[i]) g_page_titles[i] = OwnString(g, SetAt(Member(settings_page, "exclude from stacks"), 0), kPageText[i]);
+    if (!g_page_heads[i]) g_page_heads[i] = OwnString(g, TitleString(general), kPageText[i]);
+    if (!g_page_titles[i] || !g_page_heads[i]) return;
+  }
+  uint32_t pc_item = ByTitleString(Member(settings_page, "menu options"), g_page_titles[0]);
+  const bool fresh = !pc_item;
+  if (fresh && !(pc_item = AddPcItem(g, settings_page))) return;
+  for (size_t i = 0; i < std::size(kPageText); ++i) {
+    const uint32_t old = ByTitleString(defs, g_page_heads[i]);
+    // A new Settings page is a new visit: our pages from the last one show old values.
+    if (old && fresh) g.RemoveAt(defs, uint32_t(FindEntry(defs, old)));
+    if (!old || fresh) BuildPage(g, defs, general, pc_item, PageId(i));
   }
 }
 
-// The toggle's shown option, from its Menu Item Info: extra data / toggle info / cur option.
-int ToggleValue(uint32_t info) {
-  const uint32_t extra = Member(info, "extra data");
-  const int i = FindWithMember(extra, "cur option");
-  if (i < 0) return -1;
-  const uint32_t option = Path(SetAt(extra, i), {"cur option", "option"});
+// The shown option, from the item's Menu Item Info: extra data / toggle info / cur option.
+int ShownChoice(uint32_t info) {
+  const uint32_t option = Path(WithMember(Member(info, "extra data"), "cur option"), {"cur option", "option"});
   const uint32_t val = Member(option, "set val to");
   return val ? int(U32(val + 0x20)) : -1;
 }
 
-void ReadToggle() {
-  const int t = Target(Member(Path(MenuRoot(), {"current menu"}), "menu def"))
-                    ? ToggleIndex(Target(Member(g_item_info, "item def")))
-                    : -1;
-  if (t < 0) {
+void ReadChoice(GuestCalls& g) {
+  const uint32_t def = Target(Member(g_item_info, "item def"));
+  const int index = Target(Member(Path(MenuRoot(false), {"current menu"}), "menu def")) ? SettingIndex(def) : -1;
+  if (index < 0) {
     g_item_info = 0;  // page closed; the info is gone
     return;
   }
-  const ToggleSetting& setting = kToggles[t];
-  const int value = ToggleValue(g_item_info);
-  if (value < 0 || bool(value) == rex::cvar::Query<bool>(setting.cvar)) return;
+  const Setting& s = kSettings[index];
+  const int shown = ShownChoice(g_item_info);
+  if (shown < 0 || size_t(shown) >= s.choices.size() || size_t(shown) == CurrentChoice(s)) return;
   g_item_info = 0;
-  const char* text = value ? "true" : "false";
-  rex::cvar::SetFlagByName(setting.cvar, text);
-  const bool saved = SaveSetting(g_config_path, setting.category, setting.cvar, text);
-  REXLOG_INFO("game_ui: {} = {} ({} {})", setting.cvar, text, saved ? "saved to" : "could not save",
-              g_config_path.string());
+  const std::string value = s.choices[shown].value;
+  // The page def outlives this visit; reopening it shows the new value.
+  const uint32_t desc = WithMember(Member(def, "extra def data"), "toggled to option");
+  g.SetRef(Member(desc, "toggled to option"), SetAt(Member(desc, "options"), uint32_t(shown)));
+  if (s.restart) {
+    g_pending[s.cvar] = value;
+  } else {
+    rex::cvar::SetFlagByName(s.cvar, value);
+  }
+  const rex::cvar::FlagEntry* info = rex::cvar::GetFlagInfo(s.cvar);
+  const bool is_string = info && info->type == rex::cvar::FlagType::String;
+  const bool saved = info && SaveSetting(g_config_path, info->category, s.cvar, is_string ? "\"" + value + "\"" : value);
+  REXLOG_INFO("game_ui: {} = {}{} ({} {})", s.cvar, value, s.restart ? " after a restart" : "",
+              saved ? "saved to" : "could not save", g_config_path.string());
 }
 
 }  // namespace
@@ -250,7 +465,10 @@ REX_HOOK_RAW(ScriptOpUseMacro) {
   const uint32_t op = ctx.r3.u32;
   __imp__ScriptOpUseMacro(ctx, base);
   if (!g_installed) return;
-  if (g_item_info) ReadToggle();
+  if (g_item_info) {
+    GuestCalls g(ctx, base);
+    ReadChoice(g);
+  }
   static uint32_t last = 0;
   const uint32_t cur = rex::memory::load_and_swap<uint32_t>(base + kCurrentMacro);
   const Action action = Classify(op);
@@ -264,12 +482,10 @@ REX_HOOK_RAW(ScriptOpUseMacro) {
   PortalPickerOnMacro(ctx, base, root, cur, action == Action::kAccept);
   if (action == Action::kDpad) {
     const uint32_t info = Path(root, {"input scratch", "selection cur"});
-    if (ToggleIndex(Target(Member(info, "item def"))) >= 0) g_item_info = info;  // read once the macro has run
+    if (SettingIndex(Target(Member(info, "item def"))) >= 0) g_item_info = info;  // read once the macro has run
   }
   if (page_macro) {
-    // Page defs are rebuilt on every menu open, so every new page gets the items again.
     GuestCalls g(ctx, base);
-    const uint32_t defs = Member(root, "menu page definitions");
-    for (uint32_t i = 0; i < SetCount(defs); ++i) AddItems(g, SetAt(defs, i));
+    Update(g, root);
   }
 }

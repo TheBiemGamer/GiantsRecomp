@@ -2,7 +2,20 @@
 
 This page lists every setting a player can change, with its default and what it does.
 
-Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-line flag such as `--portal_mode usb`. A flag overrides the file. The installer and a source build both create `giantsrecomp.toml` from [`giantsrecomp.toml.example`](../giantsrecomp.toml.example). Some settings in that file differ from the built-in default; the **Settings file** column shows those values.
+Change settings in the game's own menus under **Settings > PC Settings** (on the title screen and in the pause menu), with **F4**, in `giantsrecomp.toml`, or as a command-line flag such as `--portal_mode usb`. A flag overrides the file. The installer and a source build both create `giantsrecomp.toml` from [`giantsrecomp.toml.example`](../giantsrecomp.toml.example). Some settings in that file differ from the built-in default; the **Settings file** column shows those values.
+
+## PC Settings in the game's menus
+
+**Settings > PC Settings** has four pages. Left and right change a value; the change is saved to `giantsrecomp.toml` at once. Items marked "(restart)" are used after the next start.
+
+| Page | Items (setting) |
+| --- | --- |
+| Display | Render scale (`resolution_scale`, 1x to 4x), Frame rate limit (`frame_rate_limit`, 30 to 240), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`) |
+| Graphics | Texture filter (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`) |
+| Controls | Keyboard as controller (`mnk_mode`), Mouse moves camera (`mnk_mouse`), Mouse speed (`mnk_sensitivity`, 0.25 to 3.0) |
+| Game | Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Movie skip button (`movie_skip_button`), Nightmare from start (`nightmare_from_start`) |
+
+A value in the file that is not one of the menu's choices shows as the nearest choice, and stays in the file until you change it in the menu.
 
 ## Portal of Power
 
@@ -45,12 +58,12 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
-| `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. Also in the game's Settings > General as "Skip intro movies", on the title screen and in the pause menu; a change there is saved to `giantsrecomp.toml`. |
+| `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. |
 | `fast_boot` | `true` | | Faster startup: the copyright screen closes as soon as the title screen is loaded, instead of staying for 6 seconds. |
 | `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
 | `game_step_floor_fix` | `true` | | Keeps the game at its normal speed above 120 FPS. The console game never moves time forward by less than 1/120 s per frame, so at a higher frame rate it runs too fast. Turn it off only to get the console behavior back. |
 | `movie_skip_button` | `"off"` | | The controller button that ends the movie that is playing: `"off"`, `"start"`, `"a"` or `"start_or_a"`. |
-| `perf_overlay` | `false` | | Shows the frame rate, frame time and 1% low frame rate in the top-left corner, in the game's own font. Also in the game's Settings > General as "Show performance"; a change there takes effect at once and is saved to `giantsrecomp.toml`. |
+| `perf_overlay` | `false` | | Shows the frame rate, frame time and 1% low frame rate in the top-left corner, in the game's own font. Also in the game's Settings > PC Settings > Display as "Show performance"; a change there takes effect at once and is saved to `giantsrecomp.toml`. |
 | `movie_skip_with_a` | `true` | | **A** skips a story movie, as **Start** does. The Skylander movies in the menus are not affected. |
 | `cutscene_skip_always` | `false` | | Lets **Y**, the game's cutscene skip button, also skip the cutscenes the game marks as unskippable or skippable on a replay only, such as boss-phase scenes. Their skip was not tested by the developers, so a level can break. |
 | `nightmare_from_start` | `false` | | Offers Nightmare difficulty for a new game without finishing Story Mode first. Your save is not changed. |

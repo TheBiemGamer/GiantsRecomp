@@ -125,15 +125,19 @@ $G stop
 - `ui1_session.py <seconds> [game args]`: starts one game run and keeps it open; runs one command per line from `out/ui1/cmd.fifo` and writes the reply to `out/ui1/session.out`.
 - `ui1_send.sh '<command>'`: sends one command to a running session and prints the reply. Commands: harness socket commands, `sleep <s>`, `exec <file.py>`, `png <name>`, `end`.
 - `ui1_to_general.sh`: drives a fresh session from the title screen to the in-game pause menu > Settings > General page.
-- `ui1_page.py`: `exec` script: returns the title of the current menu page and the focused item. Needs a build with game_ui or `--ui1_probe=true`.
+- `ui1_page.py`: `exec` script: returns the current menu page and the focused item (key and shown text). Needs a build with game_ui or `--ui1_probe=true`.
 - `ui1_game.py`: the `Game` class the scripts above use: lock, launch, socket client.
 - `ui1_igz.py`: lists objects, script ops and their variable paths in an extracted `.bld` (uses `grtool at`).
 - `ui1_mem.py`: reads guest memory dumps saved by the harness: values, strings, references, objects by name.
-- `ui2_settings.sh`: on a fresh `ui1_session` run, toggles "Skip intro movies" on the title screen and in the pause menu Settings > General, uses the game's own items and plays a minute; shots in `out/ui2/`. Start the session with `UI_NO_SKIP_INTRO_FLAG=1`.
+- `ui3_check.sh`: on a fresh `ui1_session` run, opens Settings > PC Settings on the title screen, changes one item of each kind, turns Show performance on and opens the game's own General page; shots in `out/ui3/`. Start the session with `UI_NO_SKIP_INTRO_FLAG=1`.
+- `ui3_pause.sh`: on a fresh `ui1_session` run (story save in slot 1), opens PC Settings in the pause menu, turns the glow off and to full in play, uses the game's own General items and plays a minute.
+- `ui3_restart.sh`: on a fresh `ui1_session` run, shows the title screen's PC Settings pages, to check that a restart shows the saved values.
+- `ui3_lib.sh`: shell steps the `ui3_*` checks share (state, press, shot, open a page, focus an item, reach the title or pause Settings page).
+- `ui3_dump.py`: `exec` script: appends the open page's item defs, grid rows and item infos to `out/ui3/dump.txt`.
 - `ui2_intro.sh`: boots the title screen with the current `giantsrecomp.toml` and prints `skip_intro` and the logo movies cut, and saves the frame at 8 s.
 - `ui2_dump.py`: `exec` script: appends the open menu page, its item infos and their members as a tree to `out/ui2/dump.txt`.
 - `perfhud_run.py <name> <seconds> [--from s] [--every s] [--shots s,...] [--timing] [game options]`: Level 213 run that reads the perf readout text from guest memory and the harness frame count every few seconds and compares their FPS; writes `out/perfhud/<name>/result.json` and shots. Readout on with `--perf_overlay=true`.
-- `perfhud_menu.sh`: on a fresh `ui1_session` run with `--perf_overlay=true`, turns "Show performance" off and on in the title screen's Settings > General; shots in `out/perfhud/menu/`.
+- `perfhud_menu.sh`: on a fresh `ui1_session` run with `--perf_overlay=true`, turns "Show performance" off and on in the title screen's Settings > PC Settings > Display; shots in `out/perfhud/menu/`.
 - `ppm2png.py <in.ppm>...`: converts harness frames to PNG next to them.
 
 The `ui1_*` scripts take the machine-wide game lock (or none with `GAME_SLOT_HELD=1`, when started under `gamelock.sh`); `UI_NO_SKIP_INTRO_FLAG=1` leaves out `--skip_intro=false` so `giantsrecomp.toml` decides. They use a reflinked copy of `rom/` in `out/fe/rom` that starts at the title screen.

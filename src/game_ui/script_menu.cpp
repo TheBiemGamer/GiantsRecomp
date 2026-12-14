@@ -22,6 +22,8 @@ constexpr uint32_t kFnCreate = 0x82273470;     // (out, meta, pool): new object 
 constexpr uint32_t kFnCopyFields = 0x82275F00;  // (dst, src)
 constexpr uint32_t kFnSetRef = 0x82187250;      // (field, obj)
 constexpr uint32_t kFnListAppend = 0x822592A0;  // (list, obj)
+constexpr uint32_t kFnListRemove = 0x822593D0;  // (list, index)
+constexpr uint32_t kFnRelease = 0x82275078;     // (obj)
 
 uint8_t* Base() { return rex::system::kernel_state()->memory()->virtual_membase(); }
 
@@ -133,11 +135,13 @@ uint32_t GuestCalls::Clone(uint32_t obj) {
     REXLOG_WARN("game_ui: clone of {:08X} ({}) failed, meta {:08X}", obj, Name(obj), meta);
     return 0;
   }
-  REXLOG_DEBUG("game_ui: clone {:08X} -> {:08X} refs {}", obj, clone, U32(clone + 4) & 0x3FFFFF);
   Call(kFnCopyFields, clone, obj);
-  W32(clone + 4, U32(clone + 4) + 1);  // our own reference: page defs drop theirs on every rebuild
-  return clone;
+  return clone;  // a new object holds one reference (measured), which the caller owns
 }
+
+void GuestCalls::Release(uint32_t obj) { Call(kFnRelease, obj); }
+
+void GuestCalls::RemoveAt(uint32_t set, uint32_t index) { Call(kFnListRemove, U32(set + 0x18), index); }
 
 void GuestCalls::SetRef(uint32_t ref, uint32_t obj) { Call(kFnSetRef, ref + 0x1C, obj); }
 
