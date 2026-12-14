@@ -16,6 +16,7 @@ enum Screen {
     Welcome,
     Disc,
     Check,
+    CheckReady,
     Download,
     Build,
     Done,
@@ -24,13 +25,16 @@ enum Screen {
     HomeUpdate,
     SettingsGame,
     SettingsLauncher,
+    SettingsPortal,
+    SettingsPortalFailed,
     Profiles,
 }
 
-const ORDER: [(Screen, &str); 12] = [
+const ORDER: [(Screen, &str); 15] = [
     (Screen::Welcome, "01-welcome"),
     (Screen::Disc, "02-disc"),
     (Screen::Check, "03-pc-check"),
+    (Screen::CheckReady, "03b-pc-check-portal-ready"),
     (Screen::Download, "04-download"),
     (Screen::Build, "05-build"),
     (Screen::Done, "06-done"),
@@ -39,6 +43,8 @@ const ORDER: [(Screen, &str); 12] = [
     (Screen::HomeUpdate, "09-home-update-disc-art"),
     (Screen::SettingsGame, "10-settings-game"),
     (Screen::SettingsLauncher, "11-settings-launcher"),
+    (Screen::SettingsPortal, "13-settings-portal-none"),
+    (Screen::SettingsPortalFailed, "14-settings-portal-failed"),
     (Screen::Profiles, "12-profiles"),
 ];
 
@@ -137,7 +143,8 @@ impl Mock {
         let body = match screen {
             Screen::Welcome => welcome(p),
             Screen::Disc => disc(p),
-            Screen::Check => check(p),
+            Screen::Check => check(p, Portal::NeedsAccess),
+            Screen::CheckReady => check(p, Portal::Ready),
             Screen::Download => download(p),
             Screen::Build => build(p),
             Screen::Done => done(p),
@@ -146,6 +153,8 @@ impl Mock {
             Screen::HomeUpdate => home(p, Some(self.art.clone())),
             Screen::SettingsGame => settings_game(p),
             Screen::SettingsLauncher => settings_launcher(p),
+            Screen::SettingsPortal => settings_portal(p, Portal::NotPlugged),
+            Screen::SettingsPortalFailed => settings_portal(p, Portal::Failed),
             Screen::Profiles => profiles(p),
         };
         let wizard = (screen as usize) <= Screen::Failed as usize;
@@ -205,7 +214,7 @@ fn top_bar(p: Pal, screen: Screen, wizard: bool) -> El<'static> {
             row![
                 tab("Play", ic::PLAY, on(&[Screen::Home, Screen::HomeUpdate])),
                 tab("Profiles", ic::USERS, on(&[Screen::Profiles])),
-                tab("Settings", ic::SETTINGS, on(&[Screen::SettingsGame, Screen::SettingsLauncher])),
+                tab("Settings", ic::SETTINGS, on(&[Screen::SettingsGame, Screen::SettingsLauncher, Screen::SettingsPortal, Screen::SettingsPortalFailed])),
             ]
             .spacing(6),
         );
@@ -394,7 +403,7 @@ fn welcome(p: Pal) -> El<'static> {
         card(p, column![
             section(p, "How it works"),
             how("1", "Pick your disc", "An ISO file or a folder with the game files."),
-            how("2", "Let your PC build it", "About 15 minutes. You can keep using your PC."),
+            how("2", "Let your PC build it", "A few minutes. You can keep using your PC."),
             how("3", "Play", "Saves and settings stay safe across updates."),
         ].spacing(16)),
         row![
@@ -438,7 +447,7 @@ fn welcome(p: Pal) -> El<'static> {
             section(p, "You need"),
             need(ic::DISC, "Your Skylanders Giants disc, as ISO or folder"),
             need(ic::DRIVE, "About 14 GB of free space"),
-            need(ic::CLOUD_DOWN, "Internet once, for 480 MB of tools"),
+            need(ic::CLOUD_DOWN, "Internet once, for 1.3 GB of build tools"),
             Space::new().height(Length::Fill),
             gold_btn(p, "Get started", ic::ARROW, 20.0, true),
             container(link(p, "I already have it set up")).center_x(Length::Fill),
@@ -509,65 +518,146 @@ fn disc(p: Pal) -> El<'static> {
     wizard(p, 1, false, left.into(), right)
 }
 
-fn check(p: Pal) -> El<'static> {
+fn check(p: Pal, portal: Portal) -> El<'static> {
     let item = |ico: char, t: &'static str, v: &'static str, note: &'static str, st: St| -> El<'static> {
-        let (c, mark, word) = match st {
-            St::Ok => (p.ok, ic::CHECK, "Ready"),
-            St::Wait => (p.muted, ic::INFO, "Not needed"),
-            St::Bad => (p.bad, ic::ALERT, "Problem"),
-            St::Busy => (p.warn, ic::WARN, "Works, but slow"),
+        let (c, word) = match st {
+            St::Ok => (p.ok, "Ready"),
+            St::Wait => (p.muted, "Not needed"),
+            St::Bad => (p.bad, "Problem"),
+            St::Busy => (p.warn, "Slow"),
         };
         container(
-            column![
-                row![
-                    container(icon(ico, 22, p.text)).center(44).style(move |_| look::fill(p.inset, 14.0)),
-                    text(t).font(XBOLD).size(18).width(Length::Fill),
-                    row![icon(mark, 16, c), text(word).font(BOLD).size(14).color(c)].spacing(6).align_y(Alignment::Center),
+            row![
+                container(icon(ico, 22, p.text)).center(44).style(move |_| look::fill(p.inset, 14.0)),
+                column![
+                    row![text(t).font(XBOLD).size(17).width(Length::Fill), chip(p, c, word)].align_y(Alignment::Center),
+                    text(v).font(BOLD).size(15),
+                    text(note).size(13).color(p.muted),
                 ]
-                .spacing(12)
-                .align_y(Alignment::Center),
-                text(v).font(BOLD).size(16),
-                text(note).size(14).color(p.muted),
+                .spacing(2),
             ]
-            .spacing(6),
+            .spacing(14),
         )
-        .padding(18)
+        .padding(16)
         .width(Length::Fill)
         .style(move |_| look::panel(p))
         .into()
     };
     let left = column![
-        heading(p, "Checking your PC.", "The launcher checks again before each build, so a later update never fails halfway for lack of space."),
+        heading(p, "Checking your PC.", "Checked again before each build, so an update never stops halfway for lack of space."),
         row![
-            item(ic::CPU, "Processor", "AMD Ryzen 5 5600X · 12 threads", "x86-64-v2 needed. The build uses 11 threads.", St::Ok),
-            item(ic::MEMORY, "Memory", "16 GB", "8 GB needed, 16 GB builds faster.", St::Ok)
+            item(ic::CPU, "Processor", "AMD Ryzen 5 7600 · 12 threads", "Builds in about 2½ minutes here.", St::Ok),
+            item(ic::MEMORY, "Memory", "32 GB", "8 GB needed.", St::Ok)
         ]
-        .spacing(20),
+        .spacing(16),
         row![
-            item(ic::MONITOR, "Graphics", "AMD Radeon RX 6700 XT · Vulkan 1.3", "Vulkan 1.2 or newer needed.", St::Ok),
+            item(ic::MONITOR, "Graphics", "AMD Radeon RX 7600 · Vulkan 1.3", "Vulkan 1.2 or newer needed.", St::Ok),
             item(ic::DRIVE, "Disk space", "959 GB free on /home", "14 GB for the game, tools and build.", St::Ok)
         ]
-        .spacing(20),
+        .spacing(16),
         row![
             item(ic::WRENCH, "Build helper", "Not needed on Linux", "On Windows: Visual Studio Build Tools.", St::Wait),
             item(ic::CLOUD_DOWN, "Internet", "github.com reachable", "Only for tools and updates.", St::Ok)
         ]
-        .spacing(20),
+        .spacing(16),
+        portal_card(p, portal),
     ]
-    .spacing(20);
+    .spacing(16);
     let right = side(
         p,
         [
             (ic::DISC, "Game disc", "Skylanders Giants · verified", St::Ok),
             (ic::CPU, "This PC", "Ready to build", St::Ok),
             (ic::DRIVE, "Disk space", "959 GB free, 14 GB needed", St::Ok),
-            (ic::DOWNLOAD, "Build tools", "480 MB to download", St::Wait),
+            (ic::DOWNLOAD, "Build tools", "1.3 GB to download", St::Wait),
             (ic::HAMMER, "Game build", "Waiting", St::Wait),
         ],
         gold_btn(p, "Next: download tools", ic::ARROW, 18.0, true),
         link(p, "Check again"),
     );
     wizard(p, 2, false, left.into(), right)
+}
+
+/// What the launcher knows about a Portal of Power on Linux. Windows needs no rule, so it shows none of this.
+#[derive(Clone, Copy, PartialEq)]
+enum Portal {
+    NotPlugged,
+    NeedsAccess,
+    Ready,
+    Failed,
+}
+
+fn chip<'a>(p: Pal, c: Color, word: &'a str) -> El<'a> {
+    container(text(word).font(XBOLD).size(13).color(c))
+        .padding([2, 10])
+        .style(move |_| container::Style { background: Some(p.panel.into()), border: Border { radius: 10.0.into(), width: 2.0, color: c }, ..Default::default() })
+        .into()
+}
+
+fn portal_card(p: Pal, st: Portal) -> El<'static> {
+    let (c, word, title, note) = match st {
+        Portal::NeedsAccess => (p.warn, "Needs access", "Portal found, but the game can't use it yet", "Linux needs a permission rule once. You type your password one time."),
+        Portal::Ready => (p.ok, "Ready", "Xbox 360 portal is ready", "The access rule is installed and the game can open the portal."),
+        Portal::NotPlugged => (p.muted, "Not plugged in", "No portal plugged in", "Set it up now, so a portal works as soon as you plug it in."),
+        Portal::Failed => (p.bad, "Failed", "Portal access was not set up", "The password window did not open: no polkit agent is running."),
+    };
+    let action: El = match st {
+        Portal::NeedsAccess => button(row![icon(ic::SHIELD, 17, p.on_gold), text("Allow portal access").font(XBOLD).size(16)].spacing(8).align_y(Alignment::Center))
+            .padding([12, 20])
+            .on_press(Msg::Nop)
+            .style(look::gold(p))
+            .into(),
+        Portal::NotPlugged => second_btn(p, "Allow portal access", ic::SHIELD).into(),
+        Portal::Ready => link(p, "Check again"),
+        Portal::Failed => button(row![icon(ic::REFRESH, 17, p.on_gold), text("Try again").font(XBOLD).size(16)].spacing(8).align_y(Alignment::Center))
+            .padding([12, 20])
+            .on_press(Msg::Nop)
+            .style(look::gold(p))
+            .into(),
+    };
+    let head = row![
+        container(icon(ic::DISC, 22, p.text)).center(44).style(move |_| look::fill(p.inset, 14.0)),
+        column![
+            row![text("Portal of Power").font(XBOLD).size(17), chip(p, c, word)].spacing(10).align_y(Alignment::Center),
+            text(title).font(BOLD).size(15),
+            text(note).size(13).color(p.muted),
+        ]
+        .spacing(2)
+        .width(Length::Fill),
+        action,
+    ]
+    .spacing(14)
+    .align_y(Alignment::Center);
+    let mut body = column![head].spacing(12);
+    if st == Portal::Failed {
+        let mono = |t: &'static str| text(t).font(iced::Font::MONOSPACE).size(13);
+        body = body.push(
+            container(column![
+                text("Or run these commands in a terminal:").size(14).color(p.muted),
+                mono("cd ~/.local/share/giantsrecomp-launcher/cache"),
+                mono("sudo install -m 0644 70-skylanders-portal.rules /etc/udev/rules.d/"),
+                mono("sudo udevadm control --reload"),
+                mono("sudo udevadm trigger --action=change --subsystem-match=usb --subsystem-match=hidraw"),
+            ].spacing(5))
+            .padding(14)
+            .width(Length::Fill)
+            .style(move |_| look::inset(p)),
+        );
+        body = body.push(row![second_btn(p, "Copy commands", ic::COPY), second_btn(p, "Show the rule file", ic::FILE)].spacing(10));
+    }
+    let rim = match st {
+        Portal::NeedsAccess => Some(p.gold),
+        Portal::Failed => Some(p.bad),
+        _ => None,
+    };
+    container(body)
+        .padding(16)
+        .width(Length::Fill)
+        .style(move |_| match rim {
+            Some(r) => look::panel_rim(p, r),
+            None => look::panel(p),
+        })
+        .into()
 }
 
 fn download(p: Pal) -> El<'static> {
@@ -597,16 +687,16 @@ fn download(p: Pal) -> El<'static> {
         heading(p, "Getting the build tools.", "Downloaded once and shared by every update. Each file is checked against a fixed checksum before use."),
         card(p, column![
             row![
-                text("212 of 480 MB").font(DISPLAY).size(30).width(Length::Fill),
-                text("18 MB/s · about 15 s left").font(BOLD).size(15).color(p.muted),
+                text("540 of 1 288 MB").font(DISPLAY).size(30).width(Length::Fill),
+                text("24 MB/s · about 30 s left").font(BOLD).size(15).color(p.muted),
             ].align_y(Alignment::Center),
-            bar(p, 0.44, 14.0),
+            bar(p, 0.42, 14.0),
         ].spacing(12)),
         card(p, column![
-            item("Compiler", "clang 19.1.7, with the lld linker", "312 MB", 1.0),
-            item("Build system", "CMake 3.31.6", "54 MB", 0.72),
-            item("Build runner", "Ninja 1.12.1", "0.3 MB", 0.0),
-            item("Game kit", "GiantsRecomp 0.3.0 for Linux: engine and launcher parts", "96 MB", 0.0),
+            item("Game kit", "GiantsRecomp 0.3.0 for Linux: engine and launcher parts", "20 MB", 1.0),
+            item("Compiler", "LLVM 23.1.7: clang and the lld linker", "1 201 MB", 0.45),
+            item("Build system", "CMake 4.5.1", "67 MB", 0.0),
+            item("Build runner", "Ninja 1.13.2", "0.1 MB", 0.0),
         ].spacing(18)),
     ]
     .spacing(22);
@@ -616,7 +706,7 @@ fn download(p: Pal) -> El<'static> {
             (ic::DISC, "Game disc", "Skylanders Giants · verified", St::Ok),
             (ic::CPU, "This PC", "Ready to build", St::Ok),
             (ic::DRIVE, "Disk space", "959 GB free, 14 GB needed", St::Ok),
-            (ic::DOWNLOAD, "Build tools", "Downloading… 44 %", St::Busy),
+            (ic::DOWNLOAD, "Build tools", "Downloading… 42 %", St::Busy),
             (ic::HAMMER, "Game build", "Waiting", St::Wait),
         ],
         gold_btn(p, "Next: build", ic::ARROW, 18.0, false),
@@ -658,11 +748,11 @@ fn stage<'a>(p: Pal, t: &'a str, d: &'a str, st: St) -> El<'a> {
 
 fn build(p: Pal) -> El<'static> {
     let left = column![
-        heading(p, "Building your game.", "About 15 minutes. The build runs at low priority, so you can keep using your PC."),
+        heading(p, "Building your game.", "About 2½ minutes on this PC (12 threads). The build runs at low priority, so you can keep using your PC."),
         card(p, column![
             row![
                 text("61 %").font(DISPLAY).size(56).width(Length::Fill),
-                column![text("About 6 minutes left").font(XBOLD).size(17), text("Started 21:04").size(14).color(p.muted)].align_x(Alignment::End),
+                column![text("About 1 minute left").font(XBOLD).size(17), text("Started 21:04").size(14).color(p.muted)].align_x(Alignment::End),
             ].align_y(Alignment::Center),
             bar(p, 0.61, 16.0),
         ].spacing(12)),
@@ -726,7 +816,7 @@ fn done(p: Pal) -> El<'static> {
             (ic::CPU, "This PC", "Ready", St::Ok),
             (ic::DRIVE, "Disk space", "946 GB free", St::Ok),
             (ic::DOWNLOAD, "Build tools", "Installed", St::Ok),
-            (ic::HAMMER, "Game build", "Version 0.3.0 · 13 min", St::Ok),
+            (ic::HAMMER, "Game build", "Version 0.3.0 · built in 2 min 31 s", St::Ok),
         ],
         gold_btn(p, "Play", ic::PLAY, 26.0, true),
         link(p, "Go to Home"),
@@ -821,6 +911,19 @@ fn home(p: Pal, art: Option<Option<image::Handle>>) -> El<'static> {
         .into()
     };
     let stats = card(p, row![stat(ic::CLOCK, "Last played", "Today, 20:12"), stat(ic::SHIELD, "Saves", "3 slots · backed up"), stat(ic::DISC, "Portal", "Virtual portal")].spacing(16)).padding([16, 20]);
+    let news = card(p, column![
+        section(p, "New in 0.3.0"),
+        text("• The portal works with more USB readers").size(14),
+        text("• Fix for the freeze at the Chapter 8 boss").size(14),
+        text("• Big levels load faster").size(14),
+        link(p, "All changes"),
+    ].spacing(8));
+    let quick = card(p, column![
+        section(p, "Before you play"),
+        row![text("Full screen").font(BOLD).size(15).width(Length::Fill), switch(p, true)].align_y(Alignment::Center),
+        row![text("Portal").font(BOLD).size(15).width(Length::Fill), small_choice(p, &["Both", "Virtual", "Real"], "Both")].align_y(Alignment::Center),
+        row![text("FPS limit").font(BOLD).size(15).width(Length::Fill), small_choice(p, &["30", "60", "120", "Off"], "60")].align_y(Alignment::Center),
+    ].spacing(10));
     let installed = row![icon(ic::CHECK, 16, p.on_sky_muted), text("Installed · version 0.3.0 · Stable").font(BOLD).size(15).color(p.on_sky_muted)].spacing(8).align_y(Alignment::Center);
     let actions = row![play, column![text("PROFILE").font(XBOLD).size(13).color(p.on_sky_muted), profile].spacing(4)].spacing(24).align_y(Alignment::End);
     // With art from the player's disc, the picture is the hero and the title moves into its frame.
@@ -832,7 +935,7 @@ fn home(p: Pal, art: Option<Option<image::Handle>>) -> El<'static> {
                 .style(move |_| look::panel_rim(p, p.gold)),
             Space::new().height(4),
             actions,
-            Space::new().height(Length::Fill),
+            Space::new().height(8),
             stats,
         ]
         .spacing(16),
@@ -842,8 +945,9 @@ fn home(p: Pal, art: Option<Option<image::Handle>>) -> El<'static> {
             text("Ready to play.").font(DISPLAY).size(84).color(p.on_sky).line_height(1.0),
             Space::new().height(8),
             actions,
-            Space::new().height(Length::Fill),
+            Space::new().height(10),
             stats,
+            row![news, quick].spacing(16),
         ]
         .spacing(14),
     };
@@ -856,7 +960,7 @@ fn home(p: Pal, art: Option<Option<image::Handle>>) -> El<'static> {
                 text("• Faster loading of big levels").size(15),
             ].spacing(8)).padding(14).width(Length::Fill).style(move |_| look::inset(p)),
             row![icon(ic::SHIELD, 16, p.ok), text("Your saves are backed up first.").size(14).color(p.muted)].spacing(8).align_y(Alignment::Center),
-            row![icon(ic::CLOCK, 16, p.muted), text("The rebuild takes about 15 minutes.").size(14).color(p.muted)].spacing(8).align_y(Alignment::Center),
+            row![icon(ic::CLOCK, 16, p.muted), text("The rebuild takes a few minutes.").size(14).color(p.muted)].spacing(8).align_y(Alignment::Center),
             Space::new().height(Length::Fill),
             gold_btn(p, "Update now", ic::DOWNLOAD, 18.0, true),
             container(link(p, "Later")).center_x(Length::Fill),
@@ -960,6 +1064,22 @@ fn choice<'a>(p: Pal, opts: &[&'a str], pick: &'a str) -> El<'a> {
         .into()
 }
 
+fn small_choice<'a>(p: Pal, opts: &[&'a str], pick: &'a str) -> El<'a> {
+    pick_list(opts.iter().map(|s| s.to_string()).collect::<Vec<_>>(), Some(pick.to_string()), Msg::Pick)
+        .width(120)
+        .padding([5, 12])
+        .text_size(14)
+        .font(BOLD)
+        .style(move |_, _| pick_list::Style {
+            text_color: p.text,
+            placeholder_color: p.muted,
+            handle_color: p.text,
+            background: p.second.into(),
+            border: Border { radius: 10.0.into(), width: 2.0, color: p.panel_edge },
+        })
+        .into()
+}
+
 fn switch<'a>(p: Pal, on: bool) -> El<'a> {
     toggler(on)
         .on_toggle(Msg::Toggle)
@@ -1033,6 +1153,18 @@ fn settings_launcher(p: Pal) -> El<'static> {
     ]
     .spacing(14);
     settings_shell(p, "Music and look", "Music and look", "Launcher settings are the same for every profile.", rows.into())
+}
+
+fn settings_portal(p: Pal, st: Portal) -> El<'static> {
+    let rows = column![
+        portal_card(p, st),
+        Space::new().height(6),
+        setting(p, "Portal", "Both uses a real portal when one is plugged in, else the virtual one.", choice(p, &["Both", "Virtual", "Real", "Off"], "Both")),
+        setting(p, "Portal sound", "Plays figure sounds through the portal's speaker.", choice(p, &["On", "Off"], "On")),
+        setting(p, "Portal volume", "Volume of the portal's speaker.", choice(p, &["Off", "25", "50", "75", "100"], "75")),
+    ]
+    .spacing(14);
+    settings_shell(p, "Sound and portal", "Sound and portal", "Saved in this profile. Portal access is for this PC and every profile.", rows.into())
 }
 
 fn profiles(p: Pal) -> El<'static> {

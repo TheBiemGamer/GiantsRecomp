@@ -73,6 +73,55 @@ MOCKUP_SHOTS=../out/mock cargo run --release --example mockup
 
 The fonts in `launcher/assets/fonts` are Lilita One and Nunito (SIL Open Font License) and a subset of Lucide icons (ISC). Their licence files are next to them.
 
+## Portal access on Linux (planned)
+
+The game opens a Portal of Power through libusb, so the user needs write access to its USB device node. `packaging/linux/70-skylanders-portal.rules` gives it to the logged-in user (`TAG+="uaccess"`). The PC check step and Settings › Sound and portal offer to install that rule with one password prompt. Windows needs no rule and shows none of this.
+
+### Detection
+
+- **Portal:** a folder in `/sys/bus/usb/devices/` whose `idVendor` is `1430` and `idProduct` is `0150` or `1f17`. Its node is `/dev/bus/usb/<busnum>/<devnum>`, with both numbers padded to three digits.
+- **Access:** `access(node, R_OK | W_OK)` on that node.
+- **Rule:** `/etc/udev/rules.d/70-skylanders-portal.rules` exists and matches the launcher's copy.
+
+| State | When | Shows |
+|---|---|---|
+| Ready | portal plugged in and the node is writable | "Ready", no button |
+| Needs access | portal plugged in, node not writable | "Portal found, but the game can't use it yet" and **Allow portal access** |
+| Not plugged in | no portal, rule missing | "No portal plugged in" and **Allow portal access**, so the player can set it up ahead of time |
+| Set up | no portal, rule installed | "Ready when you plug it in" |
+| Working | the pkexec command runs | "Waiting for your password…" |
+| Failed | pkexec failed, or the node is still not writable after it ran | the error, **Try again**, and the manual commands |
+
+### The command
+
+The launcher builds the rule into its binary (`include_str!("../../packaging/linux/70-skylanders-portal.rules")`), so the rule comes from the same release as the launcher and works before the kit is downloaded. It runs one fixed command and writes the rule text to its stdin:
+
+```sh
+pkexec /bin/sh -c 'umask 022 && f=/etc/udev/rules.d/70-skylanders-portal.rules && cat > "$f.new" && mv -f "$f.new" "$f" && udevadm control --reload && udevadm trigger --action=change --subsystem-match=usb --subsystem-match=hidraw'
+```
+
+This runs as root: `sh`, `cat` (writes the fixed path), `mv`, and `udevadm`. pkexec clears the environment and sets a safe `PATH`. The launcher then runs the detection again. If the node is still not writable, the player must unplug the portal and plug it back in.
+
+### Without polkit
+
+The launcher can't run the command when `pkexec` is missing, when it exits with 127 (no authentication agent, or the password was wrong) or with 126 (the player closed the dialog). It then shows the error and these commands, and writes the rule to `cache/70-skylanders-portal.rules` so they can use it:
+
+```sh
+cd ~/.local/share/giantsrecomp-launcher/cache
+sudo install -m 0644 70-skylanders-portal.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+sudo udevadm trigger --action=change --subsystem-match=usb --subsystem-match=hidraw
+```
+
+### Security
+
+- The root command is a fixed string in the launcher. No path, file name or other player input goes into it.
+- Root reads the rule only from stdin and writes only `/etc/udev/rules.d/70-skylanders-portal.rules`. Root never runs a file from the launcher's folders, which the user can write to.
+- The rule only adds `uaccess` for the two portal IDs. That gives the user at the seat access to the portal, and nothing else.
+- The write goes to a temporary file in the same folder and then a rename, so udev never reads half a file.
+- polkit shows the prompt as "run /bin/sh as the super user". A polkit policy file could show a clearer message, but it needs root to install, so it is left out.
+- `uaccess` works only for a local seat session, not over SSH.
+
 ## Windows
 
 The launcher code has Windows paths (folders, Start menu entry, `HKCU` uninstall entry, replacing the running `.exe`), but none of it has run. A Windows release still needs:
