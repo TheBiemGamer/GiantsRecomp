@@ -10,6 +10,7 @@ extra = sys.argv[4:]
 out = common.fresh_dir(out)
 sock = os.path.join(out, "ctl.sock")
 shutil.copy(capture.DEFAULT_FIGURE, os.path.join(out, "figure.dump"))
+os.makedirs(levels.ROOT / "out/compat", exist_ok=True)
 farm = levels.rom_farm(level, levels.ROOT / "out/compat")
 user = common.user_data("native2-soak-" + os.path.basename(out))
 args = [f"--harness_socket={sock}", f"--user_data_root={user}",
