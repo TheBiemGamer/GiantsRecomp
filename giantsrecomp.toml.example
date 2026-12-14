@@ -26,7 +26,7 @@ anisotropic_override = 5                  # texture filtering: 5 = 16x, 3 = 4x, 
 
 ["UI/Presenter"]
 present_use_actual_aspect = true          # show the frame at the window's real aspect ratio
-# present_effect = "bilinear"            # scaling to the window: bilinear, cas (sharpened) or fsr (AMD FSR 1)
+# present_effect = "bilinear"            # scaling to the window: bilinear, cas (sharpened) or fsr (AMD FSR 1, bands for now)
 
 ["Input"]
 # Lets the keyboard and mouse act as a controller.
