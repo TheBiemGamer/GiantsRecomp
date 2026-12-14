@@ -13,7 +13,7 @@ page "pause menu"; shot pause_menu
 N=0
 focus "UI_Paused_Options" dright || focus "UI_Paused_Options" dleft
 open Options_PlayMenu_Title; shot tiles
-group Controls; focus "'focus_text': 'Rumble" ddown; press dright; page "rumble changed"; shot controls_rumble
+group Controls; focus "'focus_text': 'Rumble" ddown; press dleft; page "rumble changed"; shot controls_rumble
 echo "PRESSES IN: $N"
 N=0
 for k in 1 2 3 4; do state | grep -q "Game Paused" && break; press b 2; done
