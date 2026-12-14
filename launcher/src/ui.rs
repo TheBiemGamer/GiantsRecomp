@@ -1531,7 +1531,8 @@ impl App {
         } else {
             setting(p, "Uninstall", "Profiles stay unless you choose to delete them.", second_btn(p, "Uninstall…", ic::TRASH, self.job.is_none().then_some(Message::Uninstall)).into())
         };
-        container(body).padding(16).width(Length::Fill).height(Length::Shrink).style(move |_| look::panel_rim(p, p.bad)).into()
+        // scrollable stretches its direct child to the viewport; the column keeps the panel at its own height.
+        column![container(body).padding(16).width(Length::Fill).style(move |_| look::panel_rim(p, p.bad))].into()
     }
 }
 
