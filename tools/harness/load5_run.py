@@ -45,6 +45,9 @@ def parse_args():
     p.add_argument("--extra", default="")
     p.add_argument("--figures", default=None, help="Folder of figure dumps for the pause menu's Skylanders page.")
     p.add_argument("--shot-every", type=float, default=0, help="Wall seconds between 320 px shots.")
+    p.add_argument("--burst", type=float, default=0,
+                   help="Seconds of back-to-back 320 px shots after a flow's go, a level file opening and a level's "
+                        "script clock starting.")
     return p.parse_args()
 
 
@@ -269,7 +272,12 @@ def main():
         ev.write("t,kind,detail\n")
         evlock = threading.Lock()
 
+        burst = {"until": 0.0}
+
         def note(kind, detail=""):
+            if a.burst and (kind == "script_clock" or (kind == "flow" and detail == "go") or
+                            (kind == "open" and detail.startswith("level/"))):
+                burst["until"] = time.monotonic() - t0 + a.burst
             with evlock:
                 ev.write(f"{time.monotonic() - t0:.4f},{kind},{detail}\n")
                 ev.flush()
@@ -279,6 +287,7 @@ def main():
             pid = game.game_pid()
             time.sleep(0.01)
         note("pid", str(pid))
+        note("t0", f"{t0:.4f}")
         perf = None
         if a.perf and pid:
             perf = subprocess.Popen(["perf", "record", "-F", "499", "-g", "-p", str(pid), "-o",
@@ -329,7 +338,12 @@ def main():
                     if gs["script_clock"] and gs["script_clock"] < 5:
                         note("script_clock", str(gs["script_clock"]))
                         clock_seen = True
-                if st and a.shot_every and t >= next_shot:
+                if st and t < burst["until"]:
+                    try:
+                        ctl.cmd("shot " + os.path.join(out, "shots", f"{t:07.3f}_{st['frame']}.ppm") + " 320", timeout=5)
+                    except (RuntimeError, OSError, ValueError):
+                        pass
+                elif st and a.shot_every and t >= next_shot:
                     try:
                         ctl.cmd(f"shot {os.path.join(out, 'shots', f'{t:07.2f}.ppm')} 320", timeout=5)
                     except (RuntimeError, OSError, ValueError):
