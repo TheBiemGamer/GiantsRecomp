@@ -77,6 +77,33 @@ target_sources(giantsrecomp_verify PRIVATE "${REXSDK_DIR}/thirdparty/crypto/sha2
 
 target_link_libraries(giantsrecompiled PRIVATE giantsrecomp_verify skylanders_portal_rex)
 
+# The game's logo from the player's disc (rom/nxeart) is the window icon, read when the game
+# starts. On Windows the build also makes it the exe's icon. The picture is never in the repository.
+target_include_directories(giantsrecompiled PRIVATE "${REXSDK_DIR}/thirdparty/stb")
+add_executable(giantsrecomp_icon src/app/game_icon_tool.cpp src/app/game_icon.cpp)
+target_include_directories(giantsrecomp_icon PRIVATE src "${REXSDK_DIR}/thirdparty/stb")
+option(GIANTSRECOMP_EXE_ICON
+       "Builds the logo from rom/nxeart into the Windows exe as its icon. Turn it off for builds you pass on." ON)
+if(WIN32 AND GIANTSRECOMP_EXE_ICON)
+    set(GIANTSRECOMP_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/game_icon")
+    set(GIANTSRECOMP_NXEART "${CMAKE_CURRENT_SOURCE_DIR}/rom/nxeart")
+    set(GIANTSRECOMP_ICON_DEPS giantsrecomp_icon)
+    if(EXISTS "${GIANTSRECOMP_NXEART}")
+        list(APPEND GIANTSRECOMP_ICON_DEPS "${GIANTSRECOMP_NXEART}")
+    endif()
+    # Without a readable nxeart the .rc stays empty and the exe keeps the default icon.
+    add_custom_command(
+        OUTPUT "${GIANTSRECOMP_ICON_DIR}/game_icon.rc"
+        BYPRODUCTS "${GIANTSRECOMP_ICON_DIR}/game.ico"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${GIANTSRECOMP_ICON_DIR}"
+        COMMAND giantsrecomp_icon "${GIANTSRECOMP_NXEART}" "${GIANTSRECOMP_ICON_DIR}/game.ico"
+                "${GIANTSRECOMP_ICON_DIR}/game_icon.rc"
+        DEPENDS ${GIANTSRECOMP_ICON_DEPS}
+        COMMENT "Game icon from the disc's dashboard tile"
+        VERBATIM)
+    target_sources(giantsrecompiled PRIVATE "${GIANTSRECOMP_ICON_DIR}/game_icon.rc")
+endif()
+
 # Colour grading LUTs live in data/color_grading next to the executable.
 add_custom_command(TARGET giantsrecompiled POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/data"
@@ -105,6 +132,10 @@ add_test(NAME xex_check_cli_argv COMMAND xex_check_cli_argv_test)
 add_executable(xex_check_exit_code_test tests/xex_check_exit_code_test.cpp)
 target_include_directories(xex_check_exit_code_test PRIVATE src)
 add_test(NAME xex_check_exit_code COMMAND xex_check_exit_code_test)
+
+add_executable(game_icon_test tests/game_icon_test.cpp src/app/game_icon.cpp)
+target_include_directories(game_icon_test PRIVATE src "${REXSDK_DIR}/thirdparty/stb")
+add_test(NAME game_icon COMMAND game_icon_test)
 
 add_executable(settings_file_test tests/settings_file_test.cpp src/game_ui/settings_file.cpp)
 target_include_directories(settings_file_test PRIVATE src)
