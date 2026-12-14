@@ -116,6 +116,7 @@ uint32_t g_toy_screen = 0;     // "Pause Menu - Toy Collection Screen", the Coll
 uint32_t g_pause_item = 0;     // our item in the current "Game Paused"
 uint32_t g_open_macro = 0, g_open_src = 0;  // the Collections item's open action and its "open menu" data
 uint32_t g_close_menu = 0;
+uint32_t g_close_now = 0;  // "Menu - Close Menu Immediately"
 bool g_library = false;        // our item started the load; rewrite the Collection pages
 auto g_load_t0 = std::chrono::steady_clock::time_point();
 std::map<std::string, uint32_t> g_coll;  // the archive's sprites by name, only while it is loaded
@@ -301,6 +302,21 @@ bool Readable(uint32_t a) {
 bool Still(uint32_t a, uint32_t vtable, const std::string& name) {
   return Readable(a) && U32(a) == vtable && Readable(U32(a + 8)) && Name(a) == name;
 }
+
+bool FindCloseNow() {
+  static auto last_scan = std::chrono::steady_clock::time_point();
+  const auto now = std::chrono::steady_clock::now();
+  // A heap scan costs ~60 ms and CloseAll asks on every macro; a missing spec is looked for again after 5 s.
+  if (!Still(g_close_now, kVtMacroSpec, "Menu - Close Menu Immediately") && now - last_scan > std::chrono::seconds(5)) {
+    last_scan = now;
+    g_close_now = FindNamed(kVtMacroSpec, "Menu - Close Menu Immediately");
+  }
+  return Still(g_close_now, kVtMacroSpec, "Menu - Close Menu Immediately");
+}
+
+// What A on a pick does: "Close Menu Immediately" is "Close Menu" without the page's out-animation, so
+// the pages close at once after a pick. Each still closes as the current page, so the Collection's shutdown runs.
+uint32_t PickClose() { return FindCloseNow() ? g_close_now : g_close_menu; }
 
 bool ArtStill() {
   for (const auto& [key, a] : g_art.strings) {
@@ -666,7 +682,7 @@ bool AddFileButtons(GuestCalls& g, const Source& src, uint32_t page, uint32_t sc
   for (const FileEntry& f : files) {
     Choice c{0, Act::kPlace, slot, f.path, f.id, f.variant};
     if (!(c.item_def = AddButton(g, src, page, scroll, FigureName(art, c, f.display_name)))) return false;
-    SetOnly(g, Member(c.item_def, "button action macros"), src.close_menu);
+    SetOnly(g, Member(c.item_def, "button action macros"), PickClose());
     g_choices.push_back(c);
   }
   return true;
@@ -1082,7 +1098,7 @@ void CreateCarousel(GuestCalls& g, uint32_t page) {
       continue;
     }
     if (const uint32_t owned = Member(slot, "toy is collected")) W32(owned + 0x20, 1);
-    SetOnly(g, Member(item, "button action macros"), g_close_menu);
+    SetOnly(g, Member(item, "button action macros"), PickClose());
     g_coll_choices.push_back({item, Act::kCreate, -1, {}, sky->id, sky->variant});
     ++made;
   }
@@ -1287,7 +1303,7 @@ void RewriteCarousel(GuestCalls& g, uint32_t page) {
       if (const uint32_t v = Member(slot, flag)) W32(v + 0x20, 0);
     }
     ClearSet(g, Member(item, "adds prompts"));
-    SetOnly(g, Member(item, "button action macros"), g_close_menu);
+    SetOnly(g, Member(item, "button action macros"), PickClose());
     g_coll_choices.push_back({item, Act::kPlace, -1, f.path, f.id, f.variant});
     items.push_back(item);
   }
@@ -1340,13 +1356,29 @@ bool Closable(uint32_t def) {
                  title == "Sky2CollectionMenu_Title" || title == "Sky2CollectionMenu_TitleAll");
 }
 
+std::vector<uint32_t> g_fast_backs;  // back-action sets of our pages that close immediately during a close-all
+
+// During a close-all each of our pages and the Collection's closes with "Close Menu Immediately", one per frame.
+void FastBack(GuestCalls& g, uint32_t def) {
+  const uint32_t backs = Member(def, "back actions");
+  if (!g_close_menu || !FindCloseNow() || SetCount(backs) != 1 || SetAt(backs, 0) != g_close_menu) return;
+  SetOnly(g, backs, g_close_now);
+  if (std::find(g_pages.begin(), g_pages.end(), def) != g_pages.end()) g_fast_backs.push_back(backs);
+}
+
+void RestoreBacks(GuestCalls& g) {
+  for (uint32_t backs : g_fast_backs)
+    if (SetCount(backs) == 1 && SetAt(backs, 0) == g_close_now) SetOnly(g, backs, g_close_menu);
+  g_fast_backs.clear();
+}
+
 void StartCloseAll(uint32_t from) {
   g_close_all = true;
   g_close_from = from;
   g_close_t0 = g_back_t = std::chrono::steady_clock::now();
 }
 
-void CloseAll(uint32_t root, const std::string& macro) {
+void CloseAll(PPCContext& ctx, uint8_t* base, uint32_t root, const std::string& macro) {
   if (g_poked) {
     W32(g_poked + kPadNow, g_poked_cur);
     W32(g_poked + kPadLast, g_poked_prev);
@@ -1372,14 +1404,29 @@ void CloseAll(uint32_t root, const std::string& macro) {
     if (closable) REXLOG_WARN("portal picker: the menus did not close");
     REXLOG_INFO("portal picker: close-all ends on '{}'", Name(TitleOf(top)));
     g_close_all = false;
+    GuestCalls g(ctx, base);
+    RestoreBacks(g);
     return;
+  }
+  // Pages that close immediately take a Back every frame; the page coming up need not finish animating in.
+  const bool fast = Closable(top) && PickClose() == g_close_now;
+  // The menus take no input while a page animates in; dropping its animations lets this frame's Back through.
+  if (fast && macro == "Menu - Control Menus") {
+    GuestCalls g(ctx, base);
+    ClearSet(g, Member(root, "current page animations"));
+    ClearSet(g, Member(root, "current blocking menu item animations"));
   }
   // One Back per page: wait until the page under the last one is up and done animating.
   const bool settled = !SetCount(Member(root, "current page animations")) &&
                        !SetCount(Member(root, "current blocking menu item animations"));
-  if (macro != "Input Method - Activate Button - Cancel Button" || !pad || !settled ||
-      (top == g_close_from && now - g_back_t < std::chrono::seconds(1))) {
+  // A START still held when play resumes would pause the game again.
+  if (macro != "Input Method - Activate Button - Cancel Button" || !pad || (U32(pad + kPadNow) & kPadStart) ||
+      (!fast && (!settled || (top == g_close_from && now - g_back_t < std::chrono::seconds(1))))) {
     return;
+  }
+  if (fast) {
+    GuestCalls g(ctx, base);
+    FastBack(g, top);
   }
   g_poked = pad;
   g_poked_cur = U32(pad + kPadNow);
@@ -1699,7 +1746,7 @@ void PortalPickerOnMacro(PPCContext& ctx, uint8_t* base, uint32_t root, uint32_t
     if (auto it = g_grid_elem.find(item); it != g_grid_elem.end() && it->second >= 0) g_open_element = it->second;
   }
   const std::string name = Name(macro);
-  CloseAll(root, name);
+  CloseAll(ctx, base, root, name);
   if (g_unpause) Unpause(root);
   if (g_rename_player >= 0 && !g_unpause) {
     GuestCalls g(ctx, base);
