@@ -141,7 +141,7 @@ The game opens a Portal of Power through libusb, so the user needs write access 
 The launcher builds the rule into its binary (`include_str!("../../packaging/linux/70-skylanders-portal.rules")`), so the rule comes from the same release as the launcher and works before the kit is downloaded. It runs one fixed command and writes the rule text to its stdin:
 
 ```sh
-pkexec /bin/sh -c 'umask 022 && f=/etc/udev/rules.d/70-skylanders-portal.rules && cat > "$f.new" && mv -f "$f.new" "$f" && udevadm control --reload && udevadm trigger --action=change --subsystem-match=usb --subsystem-match=hidraw'
+pkexec /bin/sh -c 'umask 022 && f=/etc/udev/rules.d/70-skylanders-portal.rules && cat > "$f.new" && mv -f "$f.new" "$f" && udevadm control --reload && udevadm trigger --action=change --subsystem-match=usb --subsystem-match=hidraw && udevadm settle --timeout=10'
 ```
 
 This runs as root: `sh`, `cat` (writes the fixed path), `mv`, and `udevadm`. pkexec clears the environment and sets a safe `PATH`. The launcher then runs the detection again. If the node is still not writable, the player must unplug the portal and plug it back in.
