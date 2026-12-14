@@ -5,7 +5,7 @@ Scripts that drive or measure the game through `src/harness/`. Start with these 
 | Command | Answers |
 |---|---|
 | `check.py` | Is this build good? Boots to the title, loads Level 213 with the walk/attack input and checks boot, title time, level load, input, frame rate, crash or hang, and the title and idle frames against references. One PASS/FAIL table; exits 1 on a failure. About 2 minutes of game time in two functional runs, plus the wait for a slot. |
-| `perf.py --label <name> [--scale 2] [--runs 2]` | How fast is it? Frame time avg, p1, p50, p99 over 1300 frames of Level 213 walking, CPU per thread, GPU busy and a GPU- or CPU-bound hint. Writes `out/perf/<name>/perf.json`. A timing run (runs alone). |
+| `perf.py --label <name> [--scale 2] [--runs 2]` | How fast is it? Frame time avg, p1, p50, p99, 1% low (mean of the slowest 1%) over 1300 frames of Level 213 walking, CPU per thread, GPU busy (`GPU_BUSY_FILE=/sys/class/drm/cardN/device/gpu_busy_percent` picks the card) and a GPU- or CPU-bound hint. Writes `out/perf/<name>/perf.json`. A timing run (runs alone). |
 
 ```sh
 python3 tools/harness/check.py --make-ref out/base/giantsrecompiled   # once per reference binary, into out/harness-ref/
