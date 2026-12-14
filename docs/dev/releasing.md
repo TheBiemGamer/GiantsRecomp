@@ -6,7 +6,7 @@ This page helps you publish a release. The launcher release is the main one; the
 
 The **release** workflow builds the launcher and a build kit for Linux and Windows, writes `release.json` and `SHA256SUMS`, and publishes them. A release never holds game data or generated code. Inputs, jobs and the by-hand steps are in [launcher.md](launcher.md#make-a-release).
 
-1. Merge the branch to release into `main` (the workflow file must be on `main` to run).
+1. Merge the branch to release into `main`. Once: copy `tools/release/release.yml` to `.github/workflows/release.yml` on `main` (the push needs a token with the `workflow` permission).
 2. Optional: run `channel=main` first. It publishes the prerelease `main-latest`; test it with the launcher's Main channel.
 3. Run the workflow with `channel=stable` and `version=<x.y.z>`:
 

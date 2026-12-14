@@ -48,7 +48,7 @@ The old installer's game files (`%LOCALAPPDATA%\Programs\Giants Recompiled\rom`)
 
 ## Make a release
 
-`.github/workflows/release.yml` builds everything and publishes it. Start it from the Actions tab (**release** › **Run workflow**) or with `gh workflow run release.yml -f channel=<channel> ...`. It only runs from the default branch (`main`).
+The **release** workflow builds everything and publishes it. Its file is `tools/release/release.yml`; GitHub runs it only as `.github/workflows/release.yml` on the default branch (`main`), and pushing that path needs a token with the `workflow` permission. Start it from the Actions tab (**release** › **Run workflow**) or with `gh workflow run release.yml -f channel=<channel> ...`.
 
 | Input | Does |
 |---|---|
