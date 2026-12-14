@@ -10,9 +10,9 @@ Change settings in the game's own menus under **Settings > PC Settings** (on the
 
 | Page | Items (setting) |
 | --- | --- |
-| Display | Render scale (`resolution_scale`, 1x to 4x), Frame rate limit (`frame_rate_limit`, 30 to 240 or Unlimited), Correct game speed at high frame rates (`game_step_floor_fix`), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`) |
-| Graphics | Texture filter (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`) |
-| Controls | Keyboard as controller (`mnk_mode`), Movie skip button (`movie_skip_button`), A skips story movies (`movie_skip_with_a`), Allow skipping every cutscene (`cutscene_skip_always`) |
+| Display | Render scale (`resolution_scale`, 1x to 4x), FPS limit (`frame_rate_limit`, 30 to 240 or Off), Fix speed at high FPS (`game_step_floor_fix`), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`) |
+| Graphics | Filtering (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`) |
+| Controls | Keyboard as controller (`mnk_mode`), Movie skip button (`movie_skip_button`, Off, Start, A or Both), A skips story movies (`movie_skip_with_a`), Skip any cutscene (`cutscene_skip_always`) |
 | Game | Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Faster startup (`fast_boot`), Nightmare from start (`nightmare_from_start`) |
 
 A value in the file that is not one of the menu's choices shows as the nearest choice, and stays in the file until you change it in the menu.
@@ -33,7 +33,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | --- | --- | --- | --- |
 | `resolution` | `""` | `"1920x1080"` | The window size at startup, like `"1920x1080"`, `"1440p"` or `"4k"`. The installer asks for this one. |
 | `resolution_scale` | `1` | `2` | Renders at 1x to 8x the resolution, then scales down to your window. Sharper, but harder on your GPU. The installer asks for this one. |
-| `frame_rate_limit` | `0` | `60` | The frame rate the game runs and draws at, from `1` to `1000`. `0` means 30 FPS, the speed of the console. `1000` never limits the frame rate; the menu shows it as Unlimited. With `game_step_floor_fix` on, the game keeps its normal speed from 20 FPS up; below 20 FPS it runs in slow motion, as on the console. |
+| `frame_rate_limit` | `0` | `60` | The frame rate the game runs and draws at, from `1` to `1000`. `0` means 30 FPS, the speed of the console. `1000` never limits the frame rate; the menu shows it as Off. With `game_step_floor_fix` on, the game keeps its normal speed from 20 FPS up; below 20 FPS it runs in slow motion, as on the console. |
 | `ultrawide_fov` | `true` | | On a screen wider than 16:9, shows more of the scene at the sides instead of stretching the picture. Follows the window when you resize it. |
 | `ultrawide_hud` | `true` | | On a screen wider than 16:9, moves the HUD to the screen edges and keeps menus in proportion. |
 | `present_use_actual_aspect` | `true` | | On a screen wider than 16:9, shows the picture at the window's shape, so the ultrawide picture is not squeezed. |
