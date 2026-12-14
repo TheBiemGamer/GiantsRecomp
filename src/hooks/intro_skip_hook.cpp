@@ -1,5 +1,5 @@
 // Skips movies: the Activision and Toys for Bob logos at startup, optionally the opening movie of
-// a new game, and optionally any movie with a button press.
+// a new game, optionally any movie with a button press, and the story movies with A.
 //
 // Logo and opening skip: BinkOpen (sub_82153BE8) reads the 44-byte Bink 2 header into r1+96 and
 // then parses it; the midasm hook at 0x82153DB0 (config/default.toml) runs in between. A movie
@@ -30,6 +30,8 @@ REXCVAR_DEFINE_BOOL(skip_opening_movie, false, "Game",
 REXCVAR_DEFINE_STRING(movie_skip_button, "off", "Game",
                       "Controller button that ends the movie that is playing: off, start, a, or "
                       "start_or_a.");
+REXCVAR_DEFINE_BOOL(movie_skip_with_a, true, "Game",
+                    "Skip story movies with A as well as Start.");
 
 namespace {
 
@@ -44,6 +46,10 @@ constexpr Movie kMovies[] = {
     {0x0052AF84, 300, false},  // movies/tfb_logo_640x456.mov
     {0x0DCAA9A0, 7643, true},  // movies/FMV01.mov, the new-game opening movie
 };
+
+// The story movies (FMV01-FMV12) run 842 frames or more; the Skylander movies in the menus run 369
+// or fewer, and A must keep working as the menu button there.
+constexpr uint32_t kStoryMovieFrames = 600;
 
 uint16_t SkipMask() {
   const std::string value = REXCVAR_GET(movie_skip_button);
@@ -82,8 +88,9 @@ void MovieEndCheckHook(PPCRegister& r31) {
   static uint32_t movie = 0, last_frame = 0;
   static uint32_t skipped = 0, skipped_frames = 0;
   static uint16_t held = 0;
-  const uint16_t mask = SkipMask();
-  if (!mask || !r31.u32) return;
+  uint16_t mask = SkipMask();
+  const bool story_a = REXCVAR_GET(movie_skip_with_a);
+  if ((!mask && !story_a) || !r31.u32) return;
   using rex::X_RESULT;  // X_ERROR_SUCCESS expands to an unqualified X_RESULT
   rex::input::X_INPUT_STATE state = {};
   auto* input = static_cast<rex::input::InputSystem*>(rex::Runtime::instance()->input_system());
@@ -102,6 +109,7 @@ void MovieEndCheckHook(PPCRegister& r31) {
   movie = r31.u32;
   last_frame = frame;
   held = buttons;
+  if (story_a && frames >= kStoryMovieFrames) mask |= rex::input::X_INPUT_GAMEPAD_A;
   if (fresh || !(pressed & mask) || frame >= frames) return;
   skipped = r31.u32;
   skipped_frames = frames;

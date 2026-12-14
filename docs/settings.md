@@ -2,14 +2,27 @@
 
 This page lists every setting a player can change, with its default and what it does.
 
-Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-line flag such as `--portal_mode usb`. A flag overrides the file. The installer and a source build both create `giantsrecomp.toml` from [`giantsrecomp.toml.example`](../giantsrecomp.toml.example). Some settings in that file differ from the built-in default; the **Settings file** column shows those values.
+Change settings in the game's own menus under **Settings > PC Settings** (on the title screen and in the pause menu), with **F4**, in `giantsrecomp.toml`, or as a command-line flag such as `--portal_mode usb`. A flag overrides the file. The installer and a source build both create `giantsrecomp.toml` from [`giantsrecomp.toml.example`](../giantsrecomp.toml.example). Some settings in that file differ from the built-in default; the **Settings file** column shows those values.
+
+## PC Settings in the game's menus
+
+**Settings > PC Settings** has four pages. Left and right change a value; the change is saved to `giantsrecomp.toml` at once. Items marked "(restart)" are used after the next start.
+
+| Page | Items (setting) |
+| --- | --- |
+| Display | Render scale (`resolution_scale`, 1x to 4x), FPS limit (`frame_rate_limit`, 30 to 240 or Off), Fix speed at high FPS (`game_step_floor_fix`), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`) |
+| Graphics | Filtering (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`) |
+| Controls | Keyboard as controller (`mnk_mode`), Movie skip button (`movie_skip_button`, Off, Start, A or Both), A skips story movies (`movie_skip_with_a`), Skip any cutscene (`cutscene_skip_always`) |
+| Game | Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Faster startup (`fast_boot`), Nightmare from start (`nightmare_from_start`) |
+
+A value in the file that is not one of the menu's choices shows as the nearest choice, and stays in the file until you change it in the menu.
 
 ## Portal of Power
 
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
-| `portal_mode` | `"hybrid"` | | `"hybrid"`: the virtual portal, plus a real portal over USB as soon as you plug one in; figures on the real portal appear on the virtual one as copies. `"software"`: a virtual portal only, pick figures with **F6**. `"usb"`: a real portal over USB only. `"none"`: no portal. The installer asks for this one. |
-| `portal_figures_dir` | `""` | | The folder the F6 figure picker lists `.dump` files from, including subfolders. Empty means the `figures` folder in your user data folder. |
+| `portal_mode` | `"hybrid"` | | `"hybrid"`: the virtual portal, plus a real portal over USB as soon as you plug one in; figures on the real portal appear on the virtual one as copies, marked "(Real)" in the pause menu's **Skylanders** page. `"software"`: a virtual portal only, pick figures in the pause menu under **Skylanders** or with **F6**, and make new ones under **Create a Skylander**. `"usb"`: a real portal over USB only. `"none"`: no portal. The installer asks for this one. |
+| `portal_figures_dir` | `""` | | The folder the figure pickers (the pause menu's **Skylanders** page and F6) list `.dump` files from, including subfolders. Empty means the `figures` folder in your user data folder. **Create a Skylander** saves new figures here, in a subfolder per game. |
 | `portal_figure` | `""` | | A figure dump to put on the portal at startup. The game saves its changes back to this file. |
 | `portal_audio` | `"auto"` | | Sound from the portal's speaker. `"auto"` plays it on the real portal in `usb` mode and on your PC speakers in `software` and `hybrid` mode. `"off"` mutes it. |
 | `portal_speaker_volume` | `1.0` | | Volume of the portal sound on your PC speakers, from `0.0` to `1.0`. |
@@ -20,7 +33,7 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 | --- | --- | --- | --- |
 | `resolution` | `""` | `"1920x1080"` | The window size at startup, like `"1920x1080"`, `"1440p"` or `"4k"`. The installer asks for this one. |
 | `resolution_scale` | `1` | `2` | Renders at 1x to 8x the resolution, then scales down to your window. Sharper, but harder on your GPU. The installer asks for this one. |
-| `frame_rate_limit` | `0` | `60` | The highest frame rate. `0` means 30 FPS, the speed of the console. |
+| `frame_rate_limit` | `0` | `60` | The frame rate the game runs and draws at, from `1` to `1000`. `0` means 30 FPS, the speed of the console. `1000` never limits the frame rate; the menu shows it as Off. With `game_step_floor_fix` on, the game keeps its normal speed from 20 FPS up; below 20 FPS it runs in slow motion, as on the console. |
 | `ultrawide_fov` | `true` | | On a screen wider than 16:9, shows more of the scene at the sides instead of stretching the picture. Follows the window when you resize it. |
 | `ultrawide_hud` | `true` | | On a screen wider than 16:9, moves the HUD to the screen edges and keeps menus in proportion. |
 | `present_use_actual_aspect` | `true` | | On a screen wider than 16:9, shows the picture at the window's shape, so the ultrawide picture is not squeezed. |
@@ -36,7 +49,7 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
 | `mnk_mode` | `false` | `true` | Lets the keyboard act as a controller. Set to `false` to use only a real controller. |
-| `mnk_mouse` | `false` | | Uses the mouse for the right stick. Off means the right stick uses the arrow keys only. |
+| `mnk_mouse` | `false` | | Uses the mouse for the right stick. Off means the right stick uses the arrow keys only. The game's camera is fixed, so this has no effect in play. |
 | `mnk_sensitivity` | `1.0` | | Mouse speed for the right stick, from `0.01` to `10.0`. |
 | `keybind_*` | see [Controls](../README.md#playing-with-keyboard-and-mouse) | | The key or keys for one controller button, for example `keybind_a = "Semicolon,Space"`. |
 | `ui_scale` | `1.0` | | The size of the F3, F4, F6 and F7 overlays. Try `1.5` or higher on a big or high-resolution screen. Takes effect after a restart. |
@@ -46,8 +59,14 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
 | `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. |
+| `fast_boot` | `true` | | Faster startup: the copyright screen closes as soon as the title screen is loaded, instead of staying for 6 seconds. |
 | `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
+| `game_step_floor_fix` | `true` | | Keeps the game at its normal speed above 120 FPS. The console game never moves time forward by less than 1/120 s per frame, so at a higher frame rate it runs too fast. Turn it off only to get the console behavior back. |
+| `frame_rate_motion_fix` | `true` | | Keeps the camera follow and attack lunges at the console's speed at any frame rate. The game moves them a fixed step per frame, so above 30 FPS the camera catches up too fast and attacks push the player too far. Turn it off only to get the console behavior back. |
 | `movie_skip_button` | `"off"` | | The controller button that ends the movie that is playing: `"off"`, `"start"`, `"a"` or `"start_or_a"`. |
+| `perf_overlay` | `false` | | Shows the frame rate, frame time and 1% low frame rate in the top-left corner, in the game's own font. Also in the game's Settings > PC Settings > Display as "Show performance"; a change there takes effect at once and is saved to `giantsrecomp.toml`. |
+| `movie_skip_with_a` | `true` | | **A** skips a story movie, as **Start** does. The Skylander movies in the menus are not affected. |
+| `cutscene_skip_always` | `false` | | Lets **Y**, the game's cutscene skip button, also skip the cutscenes the game marks as unskippable or skippable on a replay only, such as boss-phase scenes. Their skip was not tested by the developers, so a level can break. |
 | `nightmare_from_start` | `false` | | Offers Nightmare difficulty for a new game without finishing Story Mode first. Your save is not changed. |
 | `language` | `"english"` | | The game's text and voice language: `"english"`, `"french"`, `"german"`, `"italian"`, `"spanish"` (Spain), `"spanish_latam"` (Latin America), `"portuguese"`, `"dutch"`, `"swedish"`, `"norwegian"`, `"danish"` or `"finnish"`. |
 

@@ -32,13 +32,15 @@ Pick how you want to use the portal with `portal_mode`. You can set it in the in
 | Mode | What it does |
 | --- | --- |
 | `"hybrid"` (default) | The virtual portal, plus a real Portal of Power as soon as you plug one in. Without a real portal it works like `"software"`. |
-| `"software"` | A virtual portal with your own figures, up to 16 at once. Press **F6** to pick figures. |
+| `"software"` | A virtual portal with your own figures, up to 16 at once. Pick figures in the pause menu under **Skylanders**, make new ones under **Create a Skylander**, or press **F6**. |
 | `"usb"` | Uses only a real Portal of Power over USB. Just plug it in, no driver changes needed. Tested with a Wii U Traptanium portal. |
 | `"none"` | No portal at all. |
 
 **Want to use your real figures without the toy?** In `"hybrid"` mode, each figure you put on a real portal is copied to the `real` folder in your figures folder, and the game's progress is saved both to the toy and to that copy. Use the copy later from **F6**. In `"usb"` mode, press **F6** and click **Dump to file** instead; dumping only reads the figure.
 
 Before the game first saves over a figure file in a session, and every 30 minutes after that, it keeps a backup (the newest 10 per figure). To restore one, press **F6**, choose the figure's slot, and open **Backups of** that figure.
+
+Game saves survive a crash: if the game stops in the middle of a save, the next start puts the previous save back. The 3 saves before the current one of each slot stay in `Backups/Saves` in your save folder. To restore one, quit the game and copy the files from its `package` folder over the slot's folder (for example `Save_Slot_1`).
 
 ---
 
