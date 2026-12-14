@@ -59,7 +59,7 @@ Game (guest, PowerPC) ── XamInputNonControllerGetRaw/SetRaw (xam.xex ordinal
       │
 rexglue-sdk (fork)            NonControllerHandler hook (rex/kernel/xam/noncontroller.h)
       ▼
-thirdparty/skylanders-portal  skylanders_portal_rex: settings, XAM handler, F6 overlay,
+thirdparty/skylanders-portal  skylanders_portal_rex: settings, XAM handler, save-error banner,
       │                                             UsbPortal (hidapi), Xbox 360 portal (WinUSB),
       │                                             SDL speaker audio
       ▼                       skylanders_portal_core: SoftwarePortal, RealPortalBridge (hybrid),
@@ -101,8 +101,8 @@ app registers, so no game address is hooked for the portal.
 `portal_mode` cvar (`hybrid`, `software`, `usb` or `none`) and registers the handler. The backend lives for
 the whole process, because game threads may still call into it during shutdown. With
 `portal_mode = none`, the game's own "Can't find the Portal of Power"
-path runs unchanged. `skylanders::RegisterPortalOverlay()` (called from `OnCreateDialogs`) binds
-the F6 overlay.
+path runs unchanged. `OnCreateDialogs` shows the library's save-error banner; GiantsRecomp does not
+register the library's F6 overlay (figures are managed in the pause menu, `src/game_ui/portal_picker.cpp`).
 
 ## Settings
 
