@@ -68,7 +68,7 @@ Every script here starts the game with `--physical_input=false`: it opens no con
 - `load2_probe.py --out <dir> [--front-end] --events 400:press:y,460:shot --until <frame>`: a functional run in lockstep with presses and shots at guest frames, so a busy machine cannot move them; writes `frames.csv` (script clock, player position).
 - `load2_batch.sh <warm cache> <runs> [out]`: LOAD1's direct and front-end timelines with LOAD1's presses and with the fast presses (Y skips the Level 213 intro, A skips FMV01), plus FMV01 A-press runs with and without shots.
 - `load3_watch.py --out <dir> --addr <hex> [--front-end] [--from f] [--to f]`: finds the writer of a guest address with the socket write watch. The socket `hits` command reports, per write, the host instruction, the guest frame and the writer's guest LR and stack pointer.
-- `input3_shots.sh`: on a live `ui1_session.py` with a story save, shots of the title screen, PC Settings > Controls, the save slot page, the intro and the pause menu, for checking the button icons (`--button_prompts`). `INPUT3_CYCLE=1` also steps the "Button icons" row through its values.
+- `input3_shots.sh`: on a live `ui1_session.py` with a story save, shots of the title screen, Settings > Controls, the save slot page, the intro and the pause menu, for checking the button icons (`--button_prompts`). `INPUT3_CYCLE=1` also steps the "Button icons" row through its values.
 
 ## GFX1 probe tools
 
@@ -142,7 +142,7 @@ $G stop
 | `run-to frame`, `shot [path]`, `read addr [type] [count]`, `write addr type values...`, `state` | Pause at a frame, PNG of the last frame, typed big-endian reads and writes, script clock and player position. |
 | `menu state` | Open page, focused item and its text. Empty while no menu is open. |
 | `menu items` | Items of the open page. Our native toggles share the key of the item they are cloned from; tell them apart by text. |
-| `menu title`, `story [slot]`, `pause`, `settings`, `general`, `pc` | Title main menu; into gameplay on a save slot (seed a save, or a new game starts); the pause menu; Settings; Settings > General; Settings > PC Settings (returns `present: false` while the game has no such page). |
+| `menu title`, `story [slot]`, `pause`, `settings`, `general`, `graphics` | Title main menu; into gameplay on a save slot (seed a save, or a new game starts); the pause menu; Settings; Settings > General; Settings > Graphics (returns `present: false` while the Settings page has no Graphics tile). |
 | `menu press a\|b\|left\|right\|up\|down\|start`, `menu focus text button` | One press, then 45 guest frames; press until the focused item's key or text contains the text. |
 
 - `gamectl.py mcp` serves the same commands as MCP tools on stdin/stdout; each tool takes an optional `run`. Add it to an agent with `claude mcp add gamectl -- python3 <clone>/tools/harness/gamectl.py mcp`.
@@ -159,18 +159,19 @@ $G stop
 - `ui1_game.py`: the `Game` class the scripts above use: lock, launch, socket client.
 - `ui1_igz.py`: lists objects, script ops and their variable paths in an extracted `.bld` (uses `grtool at`).
 - `ui1_mem.py`: reads guest memory dumps saved by the harness: values, strings, references, objects by name.
-- `ui3_check.sh`: on a fresh `ui1_session` run, opens Settings > PC Settings on the title screen, changes one item of each kind, turns Show performance on and opens the game's own General page; shots in `out/ui3/`. Start the session with `UI_NO_SKIP_INTRO_FLAG=1`.
-- `ui3_pause.sh`: on a fresh `ui1_session` run (story save in slot 1), opens PC Settings in the pause menu, turns the glow off and to full in play, uses the game's own General items and plays a minute.
-- `ui3_restart.sh`: on a fresh `ui1_session` run, shows the title screen's PC Settings pages, to check that a restart shows the saved values.
-- `ui6_pages.sh`: on a fresh `ui1_session` run with the shipped `giantsrecomp.toml`, opens every PC Settings page and its **More** pages, changes each row added by UI6 once, and presses F4 and F3 in the game window (`xdotool`) with a `gamescopectl` window shot after each, to show F4 opens nothing; shots in `out/ui6/` (`UI3_OUT`).
-- `ui5_labels.sh`: on a fresh `ui1_session` run with the shipped `giantsrecomp.toml`, shows every PC Settings page with its first and last row in focus and the longest values, to check that no label or value is squeezed; shots in `out/ui5/` (`UI3_OUT`).
-- `ui3_lib.sh`: shell steps the `ui3_*` checks share (state, press, shot, open a page, focus an item, reach the title or pause Settings page).
+- `ui3_check.sh`: on a fresh `ui1_session` run, opens the Settings tiles on the title screen, changes one item of each kind, turns Show performance on and opens the game's own General page; shots in `out/ui3/`. Start the session with `UI_NO_SKIP_INTRO_FLAG=1`.
+- `ui3_pause.sh`: on a fresh `ui1_session` run (story save in slot 1), opens the Settings tiles in the pause menu, turns the glow off and to full in play, uses the game's own General items and plays a minute.
+- `ui3_restart.sh`: on a fresh `ui1_session` run, shows the title screen's Settings pages, to check that a restart shows the saved values.
+- `ui7_pages.sh`: on a fresh `ui1_session` run with the shipped `giantsrecomp.toml`, opens the four Settings tiles (General, Audio, Controls, Graphics) and every page of each, changes one row per page, checks the page flips (down past the last row, up past the first) and that each **B** goes up one level (`CHECK PASS` / `CHECK FAIL` lines), opens the game's controller picture from Controls, and re-opens Audio to show a volume change was kept; shots in `out/ui7/` (`UI3_OUT`).
+- `ui7_pause.sh`: on a fresh `ui1_session` run with a story save, counts the button presses from the pause menu to change Rumble in Settings > Controls and back to play (`PRESSES IN` / `PRESSES OUT`), and shows the four tiles and the first page of General, Audio and Graphics in the pause menu; shots in `out/ui7/pause/`.
+- `ui5_labels.sh`: on a fresh `ui1_session` run with the shipped `giantsrecomp.toml`, shows every Settings tile page with its first and last row in focus and the longest values, to check that no label or value is squeezed; shots in `out/ui5/` (`UI3_OUT`).
+- `ui3_lib.sh`: shell steps the `ui3_*` checks share (state, press, shot, open a page, focus an item, open a Settings tile with `group`, reach the title or pause Settings page).
 - `ui3_dump.py`: `exec` script: appends the open page's item defs, grid rows and item infos to `out/ui3/dump.txt`.
-- `ui4_check.sh`: on a fresh `ui1_session` run with the shipped `giantsrecomp.toml`, shows the PC Settings tile and the Display page, sets the frame rate limit to Off and changes the new movie and startup rows; shots in `out/ui3/` (`UI3_OUT`). `ui4_restart.sh` on the next run shows the values come back and the frame rate readout.
+- `ui4_check.sh`: on a fresh `ui1_session` run with the shipped `giantsrecomp.toml`, shows the Settings tiles and the Graphics page, sets the frame rate limit to Off and changes the new movie and startup rows; shots in `out/ui3/` (`UI3_OUT`). `ui4_restart.sh` on the next run shows the values come back and the frame rate readout.
 - `ui2_intro.sh`: boots the title screen with the current `giantsrecomp.toml` and prints `skip_intro` and the logo movies cut, and saves the frame at 8 s.
 - `ui2_dump.py`: `exec` script: appends the open menu page, its item infos and their members as a tree to `out/ui2/dump.txt`.
 - `perfhud_run.py <name> <seconds> [--from s] [--every s] [--shots s,...] [--timing] [game options]`: Level 213 run that reads the perf readout text from guest memory and the harness frame count every few seconds and compares their FPS; writes `out/perfhud/<name>/result.json` and shots. Readout on with `--perf_overlay=true`.
-- `perfhud_menu.sh`: on a fresh `ui1_session` run with `--perf_overlay=true`, turns "Show performance" off and on in the title screen's Settings > PC Settings > Display; shots in `out/perfhud/menu/`.
+- `perfhud_menu.sh`: on a fresh `ui1_session` run with `--perf_overlay=true`, turns "Show performance" off and on in the title screen's Settings > Graphics; shots in `out/perfhud/menu/`.
 - `ppm2png.py <in.ppm>...`: converts harness frames to PNG next to them.
 
 The `ui1_*` scripts take the machine-wide game lock (or none with `GAME_SLOT_HELD=1`, when started under `gamelock.sh`); `UI_NO_SKIP_INTRO_FLAG=1` leaves out `--skip_intro=false` so `giantsrecomp.toml` decides. They use a reflinked copy of `rom/` in `out/fe/rom` that starts at the title screen.

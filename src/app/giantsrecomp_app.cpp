@@ -140,7 +140,7 @@ void GiantsrecompApp::OnConfigureStyle(ImGuiStyle& imgui_style, rex::ui::Style& 
 }
 
 void GiantsrecompApp::OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) {
-  // Settings live in the game's own menus (Settings > PC Settings), so the SDK's F4 overlay is off.
+  // Settings live in the game's own Settings menu, so the SDK's F4 overlay is off.
   rex::ui::UnregisterBind("bind_settings");
   // Figures are managed in the pause menu; only the warning that a figure file could not be saved stays.
   // Never freed, like the portals: destroying it during static destruction would touch a drawer that is gone.

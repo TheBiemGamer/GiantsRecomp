@@ -19,7 +19,7 @@ Once you have that:
 3. Choose your Portal of Power mode and display resolution.
 4. Launch **Giants Recompiled** from the Start Menu.
 
-Anything else can be changed later in the game's own menus, under **Settings > PC Settings**.
+Anything else can be changed later in the game's own menus, under **Settings**.
 
 **Linux:** it's possible to build and run it on Linux with a Vulkan 1.x capable GPU, but it's experimental, so use it at your own risk. There's no installer, so you'll need to build it yourself (see [Building from source](#building-from-source)).
 
@@ -27,7 +27,7 @@ Anything else can be changed later in the game's own menus, under **Settings > P
 
 ## Portal of Power
 
-Pick how you want to use the portal with `portal_mode`. You can set it in the installer, in the game under **Settings > PC Settings > Sound and portal**, or in `giantsrecomp.toml`.
+Pick how you want to use the portal with `portal_mode`. You can set it in the installer, in the game under **Settings > Audio**, or in `giantsrecomp.toml`.
 
 | Mode | What it does |
 | --- | --- |
@@ -82,7 +82,7 @@ With `mnk_mode = true` (on in the settings file you get), your keyboard works as
 
 ## Settings
 
-The easiest way to change settings is in the game's own menus, under **Settings > PC Settings** on the title screen or in the pause menu. Everything is saved in `giantsrecomp.toml`, which lives next to `giantsrecompiled.exe`:
+The easiest way to change settings is in the game's own menus, under **Settings** on the title screen or in the pause menu (the General, Audio, Controls and Graphics tiles). Everything is saved in `giantsrecomp.toml`, which lives next to `giantsrecompiled.exe`:
 
 - **If you used the installer:** `%LOCALAPPDATA%\Programs\Giants Recompiled`
 - **If you built from source:** in your build folder (for example `out\build\win-amd64-release`). CMake creates it when you configure the build, as a copy of [`giantsrecomp.toml.example`](giantsrecomp.toml.example), and an existing file is never overwritten.

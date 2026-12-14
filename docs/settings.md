@@ -2,20 +2,22 @@
 
 This page lists every setting a player can change, with its default and what it does.
 
-Change settings in the game's own menus under **Settings > PC Settings** (on the title screen and in the pause menu), in `giantsrecomp.toml`, or as a command-line flag such as `--portal_mode usb`. A flag overrides the file. The installer and a source build both create `giantsrecomp.toml` from [`giantsrecomp.toml.example`](../giantsrecomp.toml.example). Some settings in that file differ from the built-in default; the **Settings file** column shows those values.
+Change settings in the game's own **Settings** menu (on the title screen and in the pause menu), in `giantsrecomp.toml`, or as a command-line flag such as `--portal_mode usb`. A flag overrides the file. The installer and a source build both create `giantsrecomp.toml` from [`giantsrecomp.toml.example`](../giantsrecomp.toml.example). Some settings in that file differ from the built-in default; the **Settings file** column shows those values.
 
-## PC Settings in the game's menus
+## Settings in the game's menus
 
-**Settings > PC Settings** has five groups. Left and right change a value; the change is saved to `giantsrecomp.toml` at once. Items marked "(restart)" are used after the next start. A group with more than five items goes on over more pages: pick **More** at the bottom of the page.
+The game's **Settings** screen has four tiles: **General**, **Audio**, **Controls** and **Graphics**. General and Audio start with the game's own items. Left and right change a value; the change is saved to `giantsrecomp.toml` at once. Items marked "(restart)" are used after the next start.
 
-| Page | Items (setting) |
+A tile with more items than fit on one screen has more pages, shown in the title ("Graphics 1/3"). Press down on the last item to go to the next page, and up on the first item to go back. **B** always returns to the Settings tiles, from any page.
+
+| Tile | Items (setting) |
 | --- | --- |
-| Display | Render scale (`resolution_scale`, 1x to 4x), 3D res. (`scene_resolution`, Native or Console), FPS limit (`frame_rate_limit`, 30 to 240 or Off), Fit picture to window (`present_use_actual_aspect`), then on **More**: Show performance (`perf_overlay`), Window size (`resolution`, Auto, 720p, 1080p, 1440p or 4K), Full screen (`fullscreen`), VSync (`vsync`) |
-| Graphics | Filtering (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`), Colour (`color_grade`, Off, Vivid, Warm, Cool or Custom) |
-| Controls | Keyboard as controller (`mnk_mode`), Movie skip button (`movie_skip_button`, Off, Start, A or Both), A skips story movies (`movie_skip_with_a`), Skip any cutscene (`cutscene_skip_always`), then on **More**: Button icons (`button_prompts`, Auto, Xbox, PlayStation or Nintendo), Rumble (`rumble_strength`, Off to 100%), Stick deadzone (`stick_deadzone`, 0% to 30%), **Buttons** |
-| Controls > Buttons | One item per controller button (`pad_bind_*`): the button the game sees when you press it, or None. Three **More** pages hold all 14 buttons. |
-| Game | Language (`language`), Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Faster startup (`fast_boot`), then on **More**: Nightmare from start (`nightmare_from_start`), Fix speed at high FPS (`game_step_floor_fix`), Fix motion at high FPS (`frame_rate_motion_fix`) |
-| Sound and portal | Surround (`audio_channels`: Auto, or Off for stereo), Portal (`portal_mode`: Both, Virtual, Real or Off), Portal sound (`portal_audio`), Portal volume (`portal_speaker_volume`, Off, 25, 50, 75 or 100) |
+| General | The game's Visiting Nicknames, Language (`language`), Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Faster startup (`fast_boot`), Nightmare from start (`nightmare_from_start`), Fix speed at high FPS (`game_step_floor_fix`), Fix motion at high FPS (`frame_rate_motion_fix`) |
+| Audio | The game's Music, Voice and Effects volume, Surround (`audio_channels`: Auto, or Off for stereo), Portal (`portal_mode`: Both, Virtual, Real or Off), Portal sound (`portal_audio`), Portal volume (`portal_speaker_volume`, Off, 25, 50, 75 or 100) |
+| Controls | Button layout (`pad_bind_*`, see below), Rumble (`rumble_strength`, Off to 100%), Stick deadzone (`stick_deadzone`, 0% to 30%), Button icons (`button_prompts`, Auto, Xbox, PlayStation or Nintendo), Movie skip button (`movie_skip_button`, Off, Start, A or Both), A skips story movies (`movie_skip_with_a`), Skip any cutscene (`cutscene_skip_always`), Keyboard as controller (`mnk_mode`), Show controller (the game's picture of the controller) |
+| Graphics | Render scale (`resolution_scale`, 1x to 4x), 3D res. (`scene_resolution`, Native or Console), FPS limit (`frame_rate_limit`, 30 to 240 or Off), Window size (`resolution`, Auto, 720p, 1080p, 1440p or 4K), Full screen (`fullscreen`), VSync (`vsync`), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`), Filtering (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`), Colour (`color_grade`, Off, Vivid, Warm, Cool or Custom) |
+
+**Button layout** sets all 14 `pad_bind_*` settings at once: **Standard** maps every button to itself, **Swap A-B** swaps A and B. When `giantsrecomp.toml` holds another mapping, the item shows **Custom**; choosing Custom again after a change brings that mapping back. Map single buttons in the file.
 
 A value in the file that is not one of the menu's choices shows as the nearest choice, and stays in the file until you change it in the menu.
 
@@ -59,7 +61,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | `button_prompts` | `"auto"` | | The button icons in menus and hints. `"auto"` matches the first connected controller: PlayStation icons for a PlayStation controller, Nintendo letters for a Switch controller, Xbox icons for anything else. `"xbox"`, `"playstation"` and `"nintendo"` pick one style. Only the A, B, X and Y icons change; the sticks, d-pad, Start and Back icons stay as they are. |
 | `keybind_*` | see [Controls](../README.md#playing-with-keyboard-and-mouse) | | The key or keys for one controller button, for example `keybind_a = "LMB,Space"`. |
 | `stick_deadzone` | `0.10` | | How far a stick must move from the centre before the game sees it, from `0.0` to `0.5` of full travel. The zone is round, so diagonals keep their direction, and movement starts smoothly at its edge. Raise it if your character creeps on an idle controller. |
-| `pad_bind_*` | the same button | | The button the game sees when you press a controller button: `pad_bind_a`, `_b`, `_x`, `_y`, `_lb`, `_rb`, `_back`, `_start`, `_ls`, `_rs`, `_up`, `_down`, `_left`, `_right`. Values are those names, or `"none"` to turn a button off. For example `pad_bind_x = "a"` makes X act as A. The keyboard has its own `keybind_*` settings. |
+| `pad_bind_*` | the same button | | The button the game sees when you press a controller button: `pad_bind_a`, `_b`, `_x`, `_y`, `_lb`, `_rb`, `_back`, `_start`, `_ls`, `_rs`, `_up`, `_down`, `_left`, `_right`. Values are those names, or `"none"` to turn a button off. For example `pad_bind_x = "a"` makes X act as A. The keyboard has its own `keybind_*` settings. The game's Settings > Controls > Button layout sets them all to Standard or Swap A-B. |
 | `physical_input` | `true` | | Reads controllers, the keyboard and the mouse. `false` opens no input device: the game sees one idle controller, and only the test harness (`--harness_script`, `--harness_socket`) presses buttons. Every harness script sets it to `false`, so a test run cannot read a controller someone else is playing with. Command line only. |
 | `rumble_strength` | `100` | | Controller rumble strength in percent. `0` turns rumble off. |
 | `audio_channels` | `"auto"` | | `"auto"` plays 5.1 surround sound on a surround device and stereo on others. `"stereo"` always mixes down to two channels, for example for headphones on a surround output. Takes effect after a restart. |
@@ -75,7 +77,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | `game_step_floor_fix` | `true` | | Keeps the game at its normal speed above 120 FPS. The console game never moves time forward by less than 1/120 s per frame, so at a higher frame rate it runs too fast. Turn it off only to get the console behavior back. |
 | `frame_rate_motion_fix` | `true` | | Keeps the camera follow and attack lunges at the console's speed at any frame rate. The game moves them a fixed step per frame, so above 30 FPS the camera catches up too fast and attacks push the player too far. Turn it off only to get the console behavior back. |
 | `movie_skip_button` | `"off"` | | The controller button that ends the movie that is playing: `"off"`, `"start"`, `"a"` or `"start_or_a"`. |
-| `perf_overlay` | `false` | | Shows the frame rate, frame time and 1% low frame rate in the top-left corner, in the game's own font. Also in the game's Settings > PC Settings > Display as "Show performance"; a change there takes effect at once and is saved to `giantsrecomp.toml`. |
+| `perf_overlay` | `false` | | Shows the frame rate, frame time and 1% low frame rate in the top-left corner, in the game's own font. Also in the game's Settings > Graphics as "Show performance"; a change there takes effect at once and is saved to `giantsrecomp.toml`. |
 | `movie_skip_with_a` | `true` | | **A** skips a story movie, as **Start** does. The Skylander movies in the menus are not affected. |
 | `cutscene_skip_always` | `false` | | Lets **Y**, the game's cutscene skip button, also skip the cutscenes the game marks as unskippable or skippable on a replay only, such as boss-phase scenes. Their skip was not tested by the developers, so a level can break. |
 | `nightmare_from_start` | `false` | | Offers Nightmare difficulty for a new game without finishing Story Mode first. Your save is not changed. |
