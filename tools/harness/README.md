@@ -62,6 +62,7 @@ python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.jso
 - `load2_probe.py --out <dir> [--front-end] --events 400:press:y,460:shot --until <frame>`: a functional run in lockstep with presses and shots at guest frames, so a busy machine cannot move them; writes `frames.csv` (script clock, player position).
 - `load2_batch.sh <warm cache> <runs> [out]`: LOAD1's direct and front-end timelines with LOAD1's presses and with the fast presses (Y skips the Level 213 intro, A skips FMV01), plus FMV01 A-press runs with and without shots.
 - `load3_watch.py --out <dir> --addr <hex> [--front-end] [--from f] [--to f]`: finds the writer of a guest address with the socket write watch. The socket `hits` command reports, per write, the host instruction, the guest frame and the writer's guest LR and stack pointer.
+- `input3_shots.sh`: on a live `ui1_session.py` with a story save, shots of the title screen, PC Settings > Controls, the save slot page, the intro and the pause menu, for checking the button icons (`--button_prompts`). `INPUT3_CYCLE=1` also steps the "Button icons" row through its values.
 
 ## GFX1 probe tools
 

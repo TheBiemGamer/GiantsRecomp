@@ -38,6 +38,9 @@ mnk_mode = true
 # Controller rumble strength in percent; 0 turns rumble off.
 # rumble_strength = 100
 
+# Button icons in menus and hints: auto, xbox, playstation or nintendo.
+# button_prompts = "auto"
+
 ["Input/Controller buttons"]
 # The button the game sees for each controller button, for example pad_bind_x = "a" swaps in A.
 # pad_bind_x = "x"
