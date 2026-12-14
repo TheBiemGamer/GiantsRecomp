@@ -110,6 +110,9 @@ skip_intro = true
 # Closes the copyright screen as soon as the title screen is loaded.
 # fast_boot = true
 
+# Fades the level loading card in and out three times faster.
+# fast_loading_screens = true
+
 # Unpacks the game's data with native code, for faster loading.
 # native_decompress = true
 
