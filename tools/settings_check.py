@@ -74,7 +74,7 @@ def check():
         default, shipped = docs[key]
         want = "" if value == default else value
         if shipped != want:
-            errors.append(f"{key}: docs Settings file column {shipped or '(empty)'} but the example file has {value}")
+            errors.append(f"{key}: docs Settings file column {shipped or '(empty)'} but the example file has {value}" + (", the default, so leave it empty" if not want else ""))
     return errors
 
 
