@@ -142,7 +142,7 @@ class Game:
         self.proc = subprocess.Popen(
             ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G",
              "gamescope", "--backend", "headless", "-W", str(size[0]), "-H", str(size[1]), "--",
-             self.binary, "--audio_mute", "--physical_input=false", *args],
+             self.binary, "--audio_mute", "--physical_input=false", "--portal_mode=software", *args],
             cwd=ROOT, env=env, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
 
     def game_pid(self):
