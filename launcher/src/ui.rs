@@ -45,8 +45,10 @@ enum Step {
 enum Section {
     Game(&'static str),
     Updates,
+    Portal,
     Music,
     Folders,
+    About,
     Remove,
 }
 
@@ -98,6 +100,7 @@ enum Message {
     Theme(ThemeChoice),
     Music(bool),
     Volume(f32),
+    Track(TrackChoice),
     MusicReady(Result<(), String>),
     ConvertMusic,
     InstallUser,
@@ -119,6 +122,18 @@ enum Message {
 }
 
 type El<'a> = Element<'a, Message>;
+
+const REPO_URL: &str = "https://github.com/TheBiemGamer/GiantsRecomp";
+
+/// A menu track for the picker: saved by id, shown by name.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct TrackChoice(&'static str);
+
+impl std::fmt::Display for TrackChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(music::track(self.0).name)
+    }
+}
 
 /// Drives the window through every screen and saves a screenshot of each (for tests and docs).
 struct Autopilot {
@@ -149,6 +164,8 @@ struct App {
     hero: Option<image::Handle>,
     icon: Option<image::Handle>,
     backs: [image::Handle; 2],
+    /// The GitHub mark for the sky (light, dark), then for panels (light, dark).
+    github: [image::Handle; 4],
     tc_ready: bool,
     /// None where no access rule is needed (Windows).
     portal: Option<Portal>,
@@ -196,6 +213,7 @@ impl App {
             hero: None,
             icon: None,
             backs: [look::LIGHT, look::DARK].map(|p| image::Handle::from_rgba(1280, 800, look::backdrop(p, look::Backdrop::Ridges, 1280, 800))),
+            github: [look::LIGHT.on_sky, look::DARK.on_sky, look::LIGHT.text, look::DARK.text].map(|c| image::Handle::from_rgba(40, 40, look::github_mark(c, 40))),
             tc_ready: Toolchain::for_paths(&paths).ready(),
             portal: None,
             music: music::Music::start(),
@@ -272,12 +290,16 @@ impl App {
         )
     }
 
-    /// Plays the title theme when it is on and ready, and stops it while the game runs.
+    fn track_ready(&self) -> bool {
+        music::wav(&self.paths, &self.cfg.music_track).is_file()
+    }
+
+    /// Plays the chosen track when it is on and ready, and stops it while the game runs.
     fn sync_music(&mut self) {
-        let want = self.cfg.music && music::converted(&self.paths) && !self.job.as_ref().is_some_and(|j| j.kind == JobKind::Play);
+        let want = self.cfg.music && self.track_ready() && !self.job.as_ref().is_some_and(|j| j.kind == JobKind::Play);
         if want && !self.music_playing {
             self.music.volume(self.cfg.music_volume);
-            self.music.play(music::title_wav(&self.paths));
+            self.music.play(music::wav(&self.paths, &self.cfg.music_track));
         } else if !want && self.music_playing {
             self.music.stop();
         }
@@ -354,10 +376,10 @@ impl App {
 
     fn finished(&mut self, kind: JobKind, snap: Snapshot, result: Result<(), String>) -> Task<Message> {
         // The job saved its own copy of the config; keep the music choice made meanwhile.
-        let (music, volume, theme) = (self.cfg.music, self.cfg.music_volume, self.cfg.theme);
+        let keep = (self.cfg.music, self.cfg.music_volume, self.cfg.theme, self.cfg.music_track.clone());
         self.cfg = Config::load(&self.paths);
-        if (self.cfg.music, self.cfg.music_volume, self.cfg.theme) != (music, volume, theme) {
-            (self.cfg.music, self.cfg.music_volume, self.cfg.theme) = (music, volume, theme);
+        if (self.cfg.music, self.cfg.music_volume, self.cfg.theme, self.cfg.music_track.clone()) != keep {
+            (self.cfg.music, self.cfg.music_volume, self.cfg.theme, self.cfg.music_track) = keep;
             self.save_cfg();
         }
         self.refresh_checks();
@@ -393,7 +415,7 @@ impl App {
                 if let Screen::Settings(_) = s {
                     self.reload_values();
                 }
-                if matches!(s, Screen::Setup(Step::Check) | Screen::Settings(Section::Game("kAudio"))) {
+                if matches!(s, Screen::Setup(Step::Check) | Screen::Settings(Section::Portal)) {
                     self.refresh_checks();
                 }
                 self.confirm_uninstall = false;
@@ -515,6 +537,13 @@ impl App {
                 self.cfg.music_volume = v;
                 self.music.volume(v);
                 self.save_cfg();
+            }
+            Message::Track(t) => {
+                self.cfg.music_track = t.0.to_string();
+                self.save_cfg();
+                self.music.stop();
+                self.music_playing = false;
+                self.sync_music();
             }
             Message::ConvertMusic => return self.after_import(),
             Message::MusicReady(r) => {
@@ -713,19 +742,24 @@ impl App {
                 return self.shot("10-settings-game");
             }
             14 => {
-                let _ = self.update(Message::Go(Screen::Settings(Section::Game("kAudio"))));
-                return self.shot("11-settings-sound-portal");
+                let _ = self.update(Message::Go(Screen::Settings(Section::Portal)));
+                return self.shot("11-settings-portal");
             }
             15 => {
                 let _ = self.update(Message::Go(Screen::Settings(Section::Music)));
+                let _ = self.update(Message::Track(TrackChoice("ship")));
                 return self.shot("12-settings-music");
             }
             16 => {
+                let _ = self.update(Message::Go(Screen::Settings(Section::About)));
+                return self.shot("13-settings-about");
+            }
+            17 => {
                 let _ = self.update(Message::Go(Screen::Settings(Section::Remove)));
                 let _ = self.update(Message::Uninstall);
-                return self.shot("13-settings-remove");
+                return self.shot("14-settings-remove");
             }
-            17 | 101.. => return iced::exit(),
+            18 | 101.. => return iced::exit(),
             100 => next(self),
             _ => {}
         }
@@ -772,17 +806,17 @@ impl App {
                 .spacing(6),
             );
         }
-        let ready = music::converted(&self.paths);
+        let ready = self.track_ready();
         let (label, on) = if !self.cfg.game_imported {
             ("Music after the disc step", false)
-        } else if self.music_busy {
+        } else if self.music_busy && !ready {
             ("Getting the music ready…", false)
         } else if !ready {
             ("No menu music", false)
         } else if self.running(JobKind::Play).is_some() {
             ("Music paused while you play", false)
         } else if self.cfg.music {
-            ("Title theme", true)
+            (music::track(&self.cfg.music_track).name, true)
         } else {
             ("Music off", false)
         };
@@ -830,9 +864,11 @@ impl App {
             Step::Build => self.build(p),
             Step::Done => self.done(p),
         };
+        // Welcome fits the smallest window and keeps its footer at the bottom, so it does not scroll.
+        let left: El = if step == Step::Welcome { left } else { scrollable(left).spacing(6).into() };
         column![
             steps(p, self.step_index(step), failed),
-            row![container(scrollable(left).spacing(6)).width(Length::Fill).height(Length::Fill), right]
+            row![container(left).width(Length::Fill).height(Length::Fill), right]
                 .spacing(32)
                 .padding(Padding { top: 24.0, right: 32.0, bottom: 32.0, left: 32.0 })
                 .height(Length::Fill),
@@ -855,24 +891,19 @@ impl App {
             .align_y(Alignment::Center)
             .into()
         };
-        let point = |ok: bool, t: &'static str| -> El<'static> {
-            row![icon(if ok { ic::CHECK } else { ic::X }, 17, if ok { p.ok } else { p.bad }), text(t).size(15)].spacing(10).align_y(Alignment::Center).into()
-        };
         let left = column![
-            heading(p, "Let's build your game.", "GiantsRecomp turns your own Skylanders Giants disc into a PC game. Your PC does the build, so no game files are downloaded."),
+            heading(p, "Let's build your game.", "GiantsRecomp turns your own Skylanders Giants disc into a PC game. Your PC builds it, so no game files are downloaded."),
             card(p, column![
                 section(p, "How it works"),
-                how("1", "Pick your disc", "An ISO file or a folder with the game files."),
-                how("2", "Let your PC build it", "A few minutes. You can keep using your PC."),
-                how("3", "Play", "Saves and settings stay safe across updates."),
+                how("1", "Pick your disc", "An ISO file or a folder with the game files. Copying takes about a minute."),
+                how("2", "Let your PC build it", "Usually 2 to 10 minutes. You can keep using your PC."),
+                how("3", "Play", "Your Portal of Power works too. Saves and settings stay safe across updates."),
             ].spacing(16)),
-            row![
-                card(p, column![section(p, "What it is"), point(true, "A PC version of the disc you own"), point(true, "Free and open source"), point(true, "Works with your portal")].spacing(10)),
-                card(p, column![section(p, "What it isn't"), point(false, "The game itself: bring your disc"), point(false, "Official: it is a fan project"), point(false, "A download of game files")].spacing(10)),
-            ]
-            .spacing(20),
+            Space::new().height(Length::Fill),
+            footer(p, self.github[p.dark as usize].clone()),
         ]
-        .spacing(22);
+        .spacing(22)
+        .height(Length::Fill);
         let choice = |title: &'static str, d: &'static str, place: Place| -> El<'static> {
             let on = self.place == Some(place);
             let edge = if on { p.gold_edge } else { p.panel_edge };
@@ -913,7 +944,7 @@ impl App {
         body = body.push(Space::new().height(4)).push(section(p, "You need"))
             .push(need(ic::DISC, "Your Skylanders Giants disc, as ISO or folder"))
             .push(need(ic::DRIVE, "About 14 GB of free space"))
-            .push(need(ic::CLOUD_DOWN, "Internet once, for 1.3 GB of build tools"))
+            .push(need(ic::CLOUD_DOWN, "Internet once, to download about 1.3 GB"))
             .push(Space::new().height(Length::Fill));
         if let Some((ok, m)) = &self.message {
             body = body.push(text(m.clone()).size(14).color(if *ok { p.ok } else { p.bad }));
@@ -928,7 +959,7 @@ impl App {
         let disc = if let Some(j) = self.running(JobKind::Import) {
             (format!("Copying… {}", pct(j)), St::Busy)
         } else if self.cfg.game_imported {
-            ("Skylanders Giants · verified".to_string(), St::Ok)
+            ("Skylanders Giants · checked".to_string(), St::Ok)
         } else if self.failed.as_ref().is_some_and(|f| f.0 == JobKind::Import) {
             ("Not accepted".to_string(), St::Bad)
         } else {
@@ -945,11 +976,11 @@ impl App {
         let disk = self.checks.iter().find(|c| c.name == "Disk space").map(|c| (c.detail.clone(), if c.ok { St::Ok } else { St::Bad })).unwrap_or(("Unknown".into(), St::Wait));
         let build_job = self.running(JobKind::Build);
         let tools = if self.tc_ready {
-            ("Installed".to_string(), St::Ok)
+            ("Downloaded".to_string(), St::Ok)
         } else if let Some(j) = build_job {
             (format!("Downloading… {}", pct(j)), St::Busy)
         } else {
-            ("1.3 GB to download".to_string(), St::Wait)
+            ("About 1.3 GB to download".to_string(), St::Wait)
         };
         let build = if let Some(j) = build_job.filter(|_| self.tc_ready) {
             (format!("Building… {}", pct(j)), St::Busy)
@@ -958,10 +989,10 @@ impl App {
         } else if let Some(v) = &self.cfg.installed_version {
             (format!("Version {v}"), St::Ok)
         } else {
-            ("Waiting".to_string(), St::Wait)
+            ("Not built yet".to_string(), St::Wait)
         };
         let mut list = column![].spacing(16);
-        for (ico, label, (value, st)) in [(ic::DISC, "Game disc", disc), (ic::CPU, "This PC", pc), (ic::DRIVE, "Disk space", disk), (ic::DOWNLOAD, "Build tools", tools), (ic::HAMMER, "Game build", build)] {
+        for (ico, label, (value, st)) in [(ic::DISC, "Game disc", disc), (ic::CPU, "This PC", pc), (ic::DRIVE, "Disk space", disk), (ic::DOWNLOAD, "Tools for the build", tools), (ic::HAMMER, "Your game", build)] {
             list = list.push(status_row(p, ico, label, value, st));
         }
         banner_panel(p, "Your setup", column![list, Space::new().height(Length::Fill), action, under].spacing(14).align_x(Alignment::Center).into())
@@ -1000,7 +1031,7 @@ impl App {
                         .spacing(12)
                         .align_y(Alignment::Center),
                         bar(p, j.snap.fraction, 10.0),
-                        text(j.snap.status.clone()).size(13).color(p.muted),
+                        text(plain(&j.snap.status)).size(13).color(p.muted),
                     ]
                     .spacing(10),
                 )
@@ -1012,8 +1043,13 @@ impl App {
                 Some(Err(e)) => e.clone(),
                 _ => "The import stopped.".into(),
             };
+            let why = if err.contains("SHA-256") {
+                "This is a different version of the game. GiantsRecomp works with one version of Skylanders Giants for Xbox 360."
+            } else {
+                "The game files could not be read or copied. Check the disc image or folder and try again."
+            };
             body = body.push(
-                container(row![icon(ic::ALERT, 20, p.bad), column![text("This disc was not accepted").font(XBOLD).size(16), text(err).size(14)].spacing(4)].spacing(12))
+                container(row![icon(ic::ALERT, 20, p.bad), column![text("This disc was not accepted").font(XBOLD).size(16), text(why).size(14), details(p, err)].spacing(4)].spacing(12))
                     .padding(16)
                     .width(Length::Fill)
                     .style(move |_| look::panel_rim(p, p.bad)),
@@ -1033,7 +1069,7 @@ impl App {
             );
         }
         let left = column![
-            heading(p, "Your copy of the game.", "Pick a disc image (.iso) or a folder with default.xex. It never leaves this PC."),
+            heading(p, "Your copy of the game.", "Choose a disc image (.iso) or a folder with the game files (it holds default.xex). The files stay on this PC."),
             card(p, body),
         ]
         .spacing(22);
@@ -1050,11 +1086,11 @@ impl App {
                 "Graphics" => ic::MONITOR,
                 _ => ic::DRIVE,
             };
-            let (c, word) = if it.ok { (p.ok, "Ready") } else { (p.bad, "Problem") };
+            let (c, word) = if it.ok { (p.ok, "OK") } else { (p.bad, "Problem") };
             container(
                 row![
                     container(icon(ico, 22, p.text)).center(44).style(move |_| look::fill(p.inset, 14.0)),
-                    column![row![text(it.name).font(XBOLD).size(17).width(Length::Fill), chip(p, c, word)].align_y(Alignment::Center), text(it.detail.clone()).font(BOLD).size(15)].spacing(2),
+                    column![row![text(it.name).font(XBOLD).size(17).width(Length::Fill), chip(p, c, word)].align_y(Alignment::Center), text(plain_check(it)).font(BOLD).size(15)].spacing(2),
                 ]
                 .spacing(14),
             )
@@ -1063,7 +1099,7 @@ impl App {
             .style(move |_| look::panel(p))
             .into()
         };
-        let mut left = column![heading(p, "Checking your PC.", "Checked again before each build, so an update never stops halfway for lack of space.")].spacing(16);
+        let mut left = column![heading(p, "Checking your PC.", "This takes a second. It runs again before each update, so an update never stops halfway.")].spacing(16);
         for pair in self.checks.chunks(2) {
             let mut r = row![].spacing(16);
             for it in pair {
@@ -1082,12 +1118,12 @@ impl App {
 
     fn portal_card(&self, p: Pal, st: &Portal) -> El<'static> {
         let (c, word, title, note) = match st {
-            Portal::NeedsAccess => (p.warn, "Needs access", "Portal found, but the game can't use it yet".to_string(), "Linux needs a permission rule once. You type your password one time."),
-            Portal::Ready => (p.ok, "Ready", "Your portal is ready".to_string(), "The game can open the portal."),
-            Portal::SetUp => (p.ok, "Set up", "Ready when you plug it in".to_string(), "The access rule is installed."),
-            Portal::NotPlugged => (p.muted, "Not plugged in", "No portal plugged in".to_string(), "Set it up now, so a portal works as soon as you plug it in."),
-            Portal::Working => (p.link, "Waiting", "Waiting for your password…".to_string(), "Type your password in the window that opened."),
-            Portal::Failed(e) => (p.bad, "Failed", "Portal access was not set up".to_string(), e.as_str()),
+            Portal::NeedsAccess => (p.warn, "Needs access", "Portal connected, but the game can't use it yet", "Your PC needs your permission once. You type your password one time."),
+            Portal::Ready => (p.ok, "Connected", "Portal connected", "The game can use it."),
+            Portal::SetUp => (p.ok, "Access set up", "Access set up: your portal will work when you plug it in", "No portal is plugged in right now."),
+            Portal::NotPlugged => (p.muted, "Not plugged in", "No portal plugged in", "Set up access now, so your portal works as soon as you plug it in. Without one, the game uses a virtual portal."),
+            Portal::Working => (p.link, "Waiting", "Waiting for your password…", "Type your password in the window that opened."),
+            Portal::Failed(_) => (p.bad, "Not set up", "Portal access was not set up", "You can try again, or run the commands below yourself."),
         };
         let note = note.to_string();
         let action: El = match st {
@@ -1101,7 +1137,7 @@ impl App {
             container(icon(ic::DISC, 22, p.text)).center(44).style(move |_| look::fill(p.inset, 14.0)),
             column![
                 row![text("Portal of Power").font(XBOLD).size(17), chip(p, c, word)].spacing(10).align_y(Alignment::Center),
-                text(title).font(BOLD).size(15),
+                text(title.to_string()).font(BOLD).size(15),
                 text(note).size(13).color(p.muted),
             ]
             .spacing(2)
@@ -1111,9 +1147,12 @@ impl App {
         .spacing(14)
         .align_y(Alignment::Center);
         let mut body = column![head].spacing(12);
+        if let Portal::Failed(e) = st {
+            body = body.push(details(p, e.clone()));
+        }
         if matches!(st, Portal::Failed(_)) {
             let cmds = crate::portal::manual_commands(&self.paths.cache());
-            let mut lines = column![text("Or run these commands in a terminal:").size(14).color(p.muted)].spacing(5);
+            let mut lines = column![text("Commands to run in a terminal:").size(14).color(p.muted)].spacing(5);
             for l in cmds.lines() {
                 lines = lines.push(text(l.to_string()).font(iced::Font::MONOSPACE).size(13));
             }
@@ -1140,13 +1179,12 @@ impl App {
 
     fn build(&self, p: Pal) -> (El<'_>, El<'_>) {
         let job = self.running(JobKind::Build);
-        let (frac, status) = job.map(|j| (j.snap.fraction, j.snap.status.clone())).unwrap_or((0.0, "Not started".into()));
+        let (frac, status) = job.map(|j| (j.snap.fraction, plain(&j.snap.status))).unwrap_or((0.0, "Not started".into()));
         let tail = job.map(|j| j.snap.log.iter().rev().take(4).rev().cloned().collect::<Vec<_>>().join("\n")).unwrap_or_default();
-        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
         let (title, sub) = if self.tc_ready {
-            ("Building your game.", format!("A few minutes on this PC ({threads} threads). You can keep using it meanwhile."))
+            ("Building your game.", "Usually 2 to 10 minutes. You can keep using your PC.")
         } else {
-            ("Getting the build tools.", "Downloaded once and shared by every update. Each file is checked against a fixed checksum before use.".to_string())
+            ("Getting what the build needs.", "A one-time download of about 1.3 GB. Updates use it again. With fast internet this takes a few minutes.")
         };
         let left = column![
             heading(p, title, sub),
@@ -1160,7 +1198,7 @@ impl App {
                 bar(p, frac, 16.0),
             ].spacing(12)),
             card(p, column![
-                section(p, "Last lines of the log"),
+                section(p, "Details"),
                 container(text(tail).font(iced::Font::MONOSPACE).size(13).color(p.muted)).padding(12).width(Length::Fill).style(move |_| look::inset(p)),
                 row![
                     link(p, "Open the log folder", Some(Message::Open(self.paths.logs()))),
@@ -1177,7 +1215,7 @@ impl App {
             gold_btn(p, "Start the build", ic::HAMMER, 18.0, Some(Message::Build))
         };
         let step = self.step_index(Step::Build);
-        let right = self.side(p, step, action, text("You can start it again later; downloaded tools are kept.").size(13).color(p.muted).into());
+        let right = self.side(p, step, action, text("If you stop, you can start again later. Downloads are kept.").size(13).color(p.muted).into());
         (left.into(), right)
     }
 
@@ -1190,7 +1228,7 @@ impl App {
         let tail = snap.log.iter().rev().take(8).rev().cloned().collect::<Vec<_>>().join("\n");
         let full = snap.log.join("\n");
         let left = column![
-            heading(p, "The build stopped.", "Nothing is lost: your disc files, tools and saves are still here."),
+            heading(p, "The build stopped.", "Nothing is lost: your game files, downloads and saves are still here. Try again, or send the log if it keeps failing."),
             container(
                 column![
                     row![icon(ic::ALERT, 22, p.bad), text(err).font(XBOLD).size(17).color(p.text)].spacing(10),
@@ -1223,23 +1261,23 @@ impl App {
         let mut facts = column![section(p, "Before you play")].spacing(14);
         if let Some(st) = &self.portal {
             let t = match st {
-                Portal::Ready => "Portal of Power: ready.",
-                Portal::SetUp => "Portal of Power: set up. Plug it in any time.",
-                Portal::NeedsAccess => "Portal of Power: needs access. Allow it in Settings › Audio.",
-                _ => "Portal of Power: not set up. The virtual portal works without it.",
+                Portal::Ready => "Portal of Power: connected.",
+                Portal::SetUp => "Portal of Power: access set up. Your portal will work when you plug it in.",
+                Portal::NeedsAccess => "Portal of Power: connected, but it needs access. Allow it in Settings › Portal of Power.",
+                _ => "Portal of Power: access not set up. The game uses a virtual portal until you do.",
             };
             facts = facts.push(note(p, ic::DISC, t));
         }
         facts = facts.push(note(p, ic::SHIELD, "Saves and settings stay in your profile, also across updates."));
         let left = column![
-            row![medal, heading(p, "Your game is ready!", format!("Version {v} is built and installed. Saves and settings live in the profile {}.", self.cfg.profile))]
+            row![medal, heading(p, "Your game is ready!", format!("Version {v} is installed. Your saves and settings are in the profile \"{}\".", self.cfg.profile))]
                 .spacing(28)
                 .align_y(Alignment::Center),
             card(p, facts),
             row![
                 tip(p, ic::SETTINGS, "Settings", "Change graphics and controls here or in the game."),
                 tip(p, ic::CLOUD_DOWN, "Updates", "The launcher rebuilds new versions for you."),
-                tip(p, ic::MUSIC, "Music", "The title theme comes from your own disc."),
+                tip(p, ic::MUSIC, "Music", "Pick the menu music from your disc in Settings."),
             ]
             .spacing(20),
         ]
@@ -1313,9 +1351,9 @@ impl App {
             })
             .unwrap_or_default();
         let plugged = match &self.portal {
-            Some(Portal::Ready) => " · plugged in",
+            Some(Portal::Ready) => " · connected",
             Some(Portal::NeedsAccess) => " · needs access",
-            Some(_) => " · none plugged in",
+            Some(_) => " · not plugged in",
             None => "",
         };
         let stats = card(
@@ -1361,7 +1399,7 @@ impl App {
 
         let right: El = if let Some(j) = self.running(JobKind::Update) {
             let body = column![
-                text(j.snap.status.clone()).font(BOLD).size(15),
+                text(plain(&j.snap.status)).font(BOLD).size(15),
                 bar(p, j.snap.fraction, 12.0),
                 container(text(j.snap.log.last().cloned().unwrap_or_default()).font(iced::Font::MONOSPACE).size(12).color(p.muted)).padding(12).width(Length::Fill).style(move |_| look::inset(p)),
                 Space::new().height(Length::Fill),
@@ -1388,10 +1426,10 @@ impl App {
             .spacing(16);
             if let Some(st) = &self.portal {
                 let (v, s) = match st {
-                    Portal::Ready => ("Plugged in and ready", St::Ok),
-                    Portal::SetUp => ("Ready when you plug it in", St::Ok),
-                    Portal::NeedsAccess => ("Needs access: see Settings › Audio", St::Bad),
-                    _ => ("Not set up yet", St::Wait),
+                    Portal::Ready => ("Connected", St::Ok),
+                    Portal::SetUp => ("Access set up · not plugged in", St::Ok),
+                    Portal::NeedsAccess => ("Needs access: see Settings", St::Bad),
+                    _ => ("Access not set up yet", St::Wait),
                 };
                 body = body.push(status_row(p, ic::DISC, "Portal", v.to_string(), s));
             }
@@ -1436,12 +1474,14 @@ impl App {
             };
             nav = nav.push(item(settings::page_title(id), ico, Section::Game(id)));
         }
+        nav = nav.push(item("Portal of Power", ic::DISC, Section::Portal));
         nav = nav
             .push(Space::new().height(8))
             .push(section(p, "Launcher"))
             .push(item("Updates", ic::CLOUD_DOWN, Section::Updates))
             .push(item("Music and look", ic::MUSIC, Section::Music))
             .push(item("Folders", ic::FOLDER, Section::Folders))
+            .push(item("About", ic::INFO, Section::About))
             .push(item("Remove", ic::TRASH, Section::Remove));
         let nav = container(nav).padding(18).width(260).height(Length::Fill).style(move |_| look::panel(p));
 
@@ -1451,9 +1491,11 @@ impl App {
                 "Saved in this profile and used from the next Play. The game's own menu shows the same settings.",
                 self.game_rows(p, id),
             ),
-            Section::Updates => ("Updates".into(), "The launcher rebuilds each new version on this PC.", self.updates_rows(p)),
-            Section::Music => ("Music and look".into(), "Launcher settings are the same for every profile.", self.music_rows(p)),
+            Section::Portal => ("Portal of Power".into(), "Use a real portal, the virtual one, or both. Saved in this profile.", self.portal_rows(p)),
+            Section::Updates => ("Updates".into(), "New versions are built on this PC. Your saves are backed up first.", self.updates_rows(p)),
+            Section::Music => ("Music and look".into(), "For the launcher only. The same for every profile.", self.music_rows(p)),
             Section::Folders => ("Folders".into(), "Everything the launcher keeps is in one folder.", self.folder_rows(p)),
+            Section::About => ("About".into(), "GiantsRecomp is free and open source.", self.about_rows(p)),
             Section::Remove => ("Remove".into(), "Removes GiantsRecomp from this PC.", self.remove_rows(p)),
         };
         let mut content = column![text(title).font(DISPLAY).size(36), text(sub).size(15).color(p.muted)].spacing(6);
@@ -1466,16 +1508,23 @@ impl App {
     }
 
     fn game_rows(&self, p: Pal, page: &'static str) -> El<'_> {
+        // Portal settings get their own page.
+        self.setting_rows(p, column![].spacing(14), |d| d.page == page && d.category != "Portal")
+    }
+
+    fn portal_rows(&self, p: Pal) -> El<'_> {
         let mut rows = column![].spacing(14);
-        if page == "kAudio" {
-            if let Some(st) = &self.portal {
-                rows = rows.push(self.portal_card(p, st)).push(Space::new().height(6));
-            }
+        if let Some(st) = &self.portal {
+            rows = rows.push(self.portal_card(p, st)).push(Space::new().height(6));
         }
+        self.setting_rows(p, rows, |d| d.category == "Portal")
+    }
+
+    fn setting_rows<'a>(&'a self, p: Pal, mut rows: iced::widget::Column<'a, Message>, keep: impl Fn(&settings::SettingDef) -> bool) -> El<'a> {
         if self.running(JobKind::Play).is_some() {
             rows = rows.push(note(p, ic::INFO, "The game is running. Change settings in the game, or here after it closes."));
         }
-        for (i, def) in SETTINGS.iter().enumerate().filter(|(_, d)| d.page == page) {
+        for (i, def) in SETTINGS.iter().enumerate().filter(|(_, d)| keep(d)) {
             let current = settings::value_of(&self.values, def);
             let labels: Vec<String> = def.offered(&current).iter().map(|c| c.text.to_string()).collect();
             let selected = def.choice_index(&current).map(|i| def.choices[i].text.to_string()).unwrap_or_else(|| format!("{current} (custom)"));
@@ -1491,11 +1540,11 @@ impl App {
 
     fn updates_rows(&self, p: Pal) -> El<'_> {
         let mut rows = column![
-            setting(p, "Update channel", "Stable: tested releases. Nightly: daily builds. Main: every change.", choice_style(pick_list(Channel::ALL, Some(self.cfg.channel), Message::Channel), p)),
+            setting(p, "Update channel", "Stable: tested versions. Nightly: a test version each day. Main: every change, can break.", choice_style(pick_list(Channel::ALL, Some(self.cfg.channel), Message::Channel), p)),
             setting(
                 p,
                 "Installed version",
-                &format!("{}. The one before it stays as a fallback.", self.cfg.installed_version.as_deref().unwrap_or("None yet")),
+                &format!("{}. The version before it is kept, in case a new one has problems.", self.cfg.installed_version.as_deref().unwrap_or("None yet")),
                 second_btn(p, "Check for updates", ic::REFRESH, Some(Message::CheckUpdates)).into()
             ),
         ]
@@ -1509,18 +1558,19 @@ impl App {
     fn music_rows(&self, p: Pal) -> El<'_> {
         let ready = music::converted(&self.paths);
         let state = if ready {
-            "level/Title.arc: the title theme. The launcher ships no game audio.".to_string()
+            "Converted from your disc. The launcher itself has no game music in it.".to_string()
         } else if self.music_busy {
-            "Converting the title theme from your disc…".to_string()
-        } else if let Some(e) = &self.music_error {
-            format!("The music could not be converted: {e}")
+            "Getting the music from your disc. This takes a few seconds.".to_string()
+        } else if self.music_error.is_some() {
+            "The music could not be read from your disc.".to_string()
         } else {
-            "The music comes after the disc step.".to_string()
+            "The music is ready after the disc step.".to_string()
         };
-        let src = container(row![icon(ic::DISC, 20, p.text), column![text("Music comes from your own game files").font(XBOLD).size(15), text(state).size(14).color(p.muted)].spacing(2)].spacing(12).align_y(Alignment::Center))
-            .padding(14)
-            .width(Length::Fill)
-            .style(move |_| look::inset(p));
+        let mut words = column![text("Music from your own game files").font(XBOLD).size(15), text(state).size(14).color(p.muted)].spacing(2);
+        if let Some(e) = self.music_error.as_ref().filter(|_| !self.music_busy) {
+            words = words.push(details(p, e.clone()));
+        }
+        let src = container(row![icon(ic::DISC, 20, p.text), words].spacing(12).align_y(Alignment::Center)).padding(14).width(Length::Fill).style(move |_| look::inset(p));
         let vol = row![
             slider(0.0..=1.0, self.cfg.music_volume, Message::Volume).step(0.05_f32).width(170).style(move |_, _| slider::Style {
                 rail: slider::Rail { backgrounds: (p.gold.into(), p.track.into()), width: 8.0, border: Border { radius: 4.0.into(), ..Border::default() } },
@@ -1530,7 +1580,15 @@ impl App {
         ]
         .spacing(10)
         .align_y(Alignment::Center);
-        let mut rows = column![src, setting(p, "Title theme", "Plays while the launcher is open. Stops when the game starts.", switch(p, self.cfg.music, Message::Music)), setting(p, "Volume", "Launcher music only; the game has its own volume.", vol.into())].spacing(14);
+        let tracks: Vec<TrackChoice> = music::TRACKS.iter().map(|t| TrackChoice(t.id)).collect();
+        let pick = pick_list(tracks, Some(TrackChoice(music::track(&self.cfg.music_track).id)), Message::Track);
+        let mut rows = column![
+            src,
+            setting(p, "Menu music", "Plays while the launcher is open. Stops when the game starts.", switch(p, self.cfg.music, Message::Music)),
+            setting(p, "Track", "Music from the game. Each one loops.", choice_style(pick, p)),
+            setting(p, "Volume", "For the launcher only. The game has its own volume.", vol.into()),
+        ]
+        .spacing(14);
         if self.music_error.is_some() && !self.music_busy {
             rows = rows.push(second_btn(p, "Try again", ic::REFRESH, Some(Message::ConvertMusic)));
         }
@@ -1554,12 +1612,30 @@ impl App {
         column![
             setting(p, "Install", mode, install),
             setting(p, "Data folder", &self.paths.root.display().to_string(), second_btn(p, "Open", ic::FOLDER_OPEN, Some(Message::Open(self.paths.root.clone()))).into()),
-            setting(p, "Logs", "launcher.log has every download, build and game start.", second_btn(p, "Open", ic::FOLDER_OPEN, Some(Message::Open(self.paths.logs()))).into()),
-            text("data/profiles keeps saves and settings, data/versions the built game, data/music the converted title theme, cache the build tools, save-backups a copy of your profiles from before each update.")
+            setting(p, "Logs", "A record of every download, build and game start. Useful when you report a problem.", second_btn(p, "Open", ic::FOLDER_OPEN, Some(Message::Open(self.paths.logs()))).into()),
+            text("Inside it: data/profiles has your saves and settings, data/versions the built game, data/music the menu music, cache the downloaded tools, and save-backups a copy of your saves from before each update.")
                 .size(14)
                 .color(p.muted),
         ]
         .spacing(14)
+        .into()
+    }
+
+    fn about_rows(&self, p: Pal) -> El<'_> {
+        let line = |t: &'static str| -> El<'static> { text(t).size(15).color(p.text).into() };
+        let repo = button(row![image(self.github[2 + p.dark as usize].clone()).width(18).height(18), text("TheBiemGamer/GiantsRecomp").font(BOLD).size(15)].spacing(8).align_y(Alignment::Center))
+            .padding([9, 16])
+            .on_press(Message::Open(PathBuf::from(REPO_URL)))
+            .style(look::second(p));
+        column![
+            setting(p, "Source code", "Full credits, bug reports and the license are on GitHub.", repo.into()),
+            section(p, "Credits"),
+            line("Made by TheBiemGamer. MIT License. A fan project, not official."),
+            line("Built on the ReXGlue SDK by Tom Clay, which grew out of Xenia and XenonRecomp."),
+            line("A few portal and figure fixes were ported back from tsapZ's fork. DimensionsRecomp inspired the project."),
+            line("The launcher uses vgmstream for the menu music, the Lilita One and Nunito fonts, and Lucide icons."),
+        ]
+        .spacing(12)
         .into()
     }
 
@@ -1568,7 +1644,7 @@ impl App {
             text("Removed.").size(15).into()
         } else if self.confirm_uninstall {
             column![
-                text("Remove the game versions, game files, music, build tools, backups and logs?").font(BOLD).size(16),
+                text("Remove the built game, the copied game files, the music, the downloads, the backups and the logs?").font(BOLD).size(16),
                 tick(p, self.delete_profiles, "Also delete profiles (saves and settings)", Message::DeleteProfiles),
                 row![
                     button(text("Remove GiantsRecomp").font(XBOLD).size(15)).padding([10, 18]).on_press(Message::ConfirmUninstall).style(move |_, _| button::Style {
@@ -1599,6 +1675,76 @@ fn ago(t: u64) -> String {
         s if s < 172_800 => format!("{} hours ago", s / 3600),
         s => format!("{} days ago", s / 86_400),
     }
+}
+
+/// A status line from a job, in words for players. The job keeps the original for the log.
+fn plain(status: &str) -> String {
+    // "(3/120)" at the end of a copy line.
+    let count = || {
+        let inner = status.rsplit_once('(')?.1.strip_suffix(')')?;
+        let (i, n) = inner.split_once('/')?;
+        Some(format!(": {i} of {n}"))
+    };
+    let what = |name: &str| {
+        if name.contains("-kit-") {
+            "this version"
+        } else if name.contains("vgmstream") {
+            "the music converter"
+        } else {
+            "the build tools"
+        }
+    };
+    if status == "Checking default.xex" {
+        "Checking your game files…".into()
+    } else if status.starts_with("Copying ") || status.starts_with("Extracting ") {
+        format!("Copying the game files{}", count().unwrap_or_default())
+    } else if status.starts_with("Looking for the newest") {
+        "Looking for the newest version…".into()
+    } else if let Some(rest) = status.strip_prefix("Downloading ") {
+        match rest.split_once(": ") {
+            Some((name, mb)) => format!("Downloading {}: {}", what(name), mb.replace(" / ", " of ")),
+            None => format!("Downloading {}…", what(rest)),
+        }
+    } else if status == "Unpacking the build kit" {
+        "Unpacking this version…".into()
+    } else if status.starts_with("Unpacking ") {
+        "Unpacking the build tools…".into()
+    } else if status == "Checking the C++ compiler" {
+        "Checking that the build tools work…".into()
+    } else if status.starts_with("Recompiling") {
+        "Preparing the build…".into()
+    } else if let Some(n) = status.strip_prefix("Compiling ") {
+        format!("Building: part {}", n.replace('/', " of "))
+    } else if status == "Compiling" {
+        "Building…".into()
+    } else if status == "Installing" {
+        "Putting the game in place…".into()
+    } else {
+        status.to_string()
+    }
+}
+
+/// A PC check line in plain words; problems keep their own advice.
+fn plain_check(it: &hw::Item) -> String {
+    match (it.name, it.ok) {
+        ("Processor", true) => "Fast enough".into(),
+        ("Processor", false) => "This processor is too old. The game needs a PC from about 2009 or newer.".into(),
+        ("Graphics", true) => "Graphics driver found".into(),
+        _ => it.detail.clone(),
+    }
+}
+
+/// The exact error for the log or a bug report, under a plain message.
+fn details(p: Pal, e: String) -> El<'static> {
+    text(format!("Details: {e}")).size(12).color(p.muted).into()
+}
+
+fn footer(p: Pal, github: image::Handle) -> El<'static> {
+    let repo = button(row![image(github).width(20).height(20), text("TheBiemGamer/GiantsRecomp").font(BOLD).size(14)].spacing(8).align_y(Alignment::Center))
+        .padding([4, 8])
+        .on_press(Message::Open(PathBuf::from(REPO_URL)))
+        .style(look::quiet(p, p.on_sky));
+    row![repo, text("MIT License · A fan project, not official").size(13).color(p.on_sky_muted)].spacing(8).align_y(Alignment::Center).into()
 }
 
 // ---------- shared pieces ----------

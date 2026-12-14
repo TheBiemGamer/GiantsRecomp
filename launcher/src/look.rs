@@ -308,3 +308,102 @@ pub fn backdrop(p: Pal, kind: Backdrop, w: u32, h: u32) -> Vec<u8> {
     }
     out
 }
+
+/// The GitHub mark (octicons mark-github, 16x16 units), with its one arc written as a cubic.
+const GITHUB_MARK: &str = "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38C13.81 14.49 16 11.44 16 8c0-4.42-3.58-8-8-8z";
+
+/// Points of an SVG path with only M, C and Z commands (absolute or relative), cubics cut into lines.
+fn svg_points(d: &str) -> Vec<(f32, f32)> {
+    let mut nums = vec![];
+    let mut out = vec![];
+    let (mut cur, mut cmd) = ((0.0f32, 0.0f32), 'M');
+    let flush = |cmd: char, nums: &mut Vec<f32>, cur: &mut (f32, f32), out: &mut Vec<(f32, f32)>| {
+        let rel = cmd.is_lowercase();
+        let base = |c: (f32, f32), x: f32, y: f32| if rel { (c.0 + x, c.1 + y) } else { (x, y) };
+        match cmd.to_ascii_uppercase() {
+            'M' => {
+                for xy in nums.chunks_exact(2) {
+                    *cur = base(*cur, xy[0], xy[1]);
+                    out.push(*cur);
+                }
+            }
+            'C' => {
+                for c in nums.chunks_exact(6) {
+                    let (p0, p1, p2, p3) = (*cur, base(*cur, c[0], c[1]), base(*cur, c[2], c[3]), base(*cur, c[4], c[5]));
+                    for i in 1..=8 {
+                        let t = i as f32 / 8.0;
+                        let u = 1.0 - t;
+                        let f = |a: f32, b: f32, c: f32, d: f32| u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d;
+                        out.push((f(p0.0, p1.0, p2.0, p3.0), f(p0.1, p1.1, p2.1, p3.1)));
+                    }
+                    *cur = p3;
+                }
+            }
+            _ => {}
+        }
+        nums.clear();
+    };
+    let mut num = String::new();
+    for ch in d.chars().chain(std::iter::once(' ')) {
+        let starts_new = ch == '-' && !num.is_empty() && !num.ends_with('e') || ch == '.' && num.contains('.');
+        if ch.is_ascii_digit() || ch == '.' || ch == '-' {
+            if starts_new {
+                nums.push(num.parse().unwrap_or(0.0));
+                num.clear();
+            }
+            num.push(ch);
+            continue;
+        }
+        if !num.is_empty() {
+            nums.push(num.parse().unwrap_or(0.0));
+            num.clear();
+        }
+        if ch.is_ascii_alphabetic() {
+            flush(cmd, &mut nums, &mut cur, &mut out);
+            cmd = ch;
+        }
+    }
+    out
+}
+
+/// The GitHub mark as RGBA pixels in one colour, with 4x4 supersampled edges.
+pub fn github_mark(c: Color, size: u32) -> Vec<u8> {
+    let pts = svg_points(GITHUB_MARK);
+    let inside = |x: f32, y: f32| {
+        let mut odd = false;
+        for i in 0..pts.len() {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            if (a.1 > y) != (b.1 > y) && x < a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0) {
+                odd = !odd;
+            }
+        }
+        odd
+    };
+    let scale = 16.0 / size as f32;
+    let mut px = Vec::with_capacity((size * size * 4) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            let hits = (0..16).filter(|s| inside((x as f32 + (s % 4) as f32 / 4.0 + 0.125) * scale, (y as f32 + (s / 4) as f32 / 4.0 + 0.125) * scale)).count();
+            px.extend_from_slice(&[(c.r * 255.0) as u8, (c.g * 255.0) as u8, (c.b * 255.0) as u8, (hits * 255 / 16) as u8]);
+        }
+    }
+    px
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn github_mark_is_a_ring_with_a_cat_cut_out() {
+        let n = 64;
+        let px = super::github_mark(iced::Color::BLACK, n);
+        let alpha = |x: f32, y: f32| px[(((y * n as f32 / 16.0) as u32 * n + (x * n as f32 / 16.0) as u32) * 4 + 3) as usize];
+        assert_eq!(alpha(1.5, 8.0), 255, "circle");
+        assert_eq!(alpha(8.0, 8.0), 0, "cat");
+        assert_eq!(alpha(0.3, 0.3), 0, "corner");
+        if let Some(out) = std::env::var_os("GITHUB_MARK_OUT") {
+            let mut ppm = format!("P5\n{n} {n}\n255\n").into_bytes();
+            ppm.extend(px.chunks_exact(4).map(|p| 255 - p[3]));
+            std::fs::write(out, ppm).unwrap();
+        }
+    }
+}

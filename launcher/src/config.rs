@@ -55,14 +55,22 @@ pub struct Config {
     /// Where the disc came from, shown on the Disc step.
     pub disc_source: Option<String>,
     pub game_imported: bool,
-    /// Title theme from the player's disc while the launcher is open.
+    /// Menu music from the player's disc while the launcher is open.
     pub music: bool,
     /// 0.0 to 1.0.
+    #[serde(serialize_with = "two_decimals")]
     pub music_volume: f32,
+    /// Track id from music::TRACKS.
+    pub music_track: String,
     /// Unix time of the last Play.
     pub last_played: Option<u64>,
     /// The offer to copy saves from the version before the launcher was answered.
     pub old_saves_done: bool,
+}
+
+/// Writes 0.2 instead of the f32's 0.20000000298023224.
+fn two_decimals<S: serde::Serializer>(v: &f32, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_f64((*v as f64 * 100.0).round() / 100.0)
 }
 
 impl Default for Config {
@@ -76,7 +84,8 @@ impl Default for Config {
             disc_source: None,
             game_imported: false,
             music: true,
-            music_volume: 0.4,
+            music_volume: 0.2,
+            music_track: "title".into(),
             last_played: None,
             old_saves_done: false,
         }
@@ -98,5 +107,17 @@ impl Config {
         let tmp = paths.config().with_extension("toml.tmp");
         std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
         std::fs::rename(tmp, paths.config()).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn music_defaults_and_volume_round_trip() {
+        let text = toml::to_string(&super::Config::default()).unwrap();
+        assert!(text.contains("music_volume = 0.2\n"), "{text}");
+        assert!(text.contains("music_track = \"title\""), "{text}");
+        let back: super::Config = toml::from_str(&text).unwrap();
+        assert_eq!(back.music_volume, 0.2);
     }
 }
