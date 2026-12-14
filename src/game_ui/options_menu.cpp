@@ -45,6 +45,7 @@ constexpr Choice kAniso[] = {{u"Game", "-1"}, {u"Off", "0"}, {u"2x", "2"},
                              {u"4x", "3"},    {u"8x", "4"},  {u"16x", "5"}};
 constexpr Choice kBloom[] = {{u"Off", "0"}, {u"0.5", "0.5"}, {u"1.0", "1"}, {u"1.5", "1.5"},
                              {u"2.0", "2"}, {u"2.5", "2.5"}, {u"3.0", "3"}};
+constexpr Choice kScene[] = {{u"Native", "native"}, {u"Console", "console"}};
 constexpr Choice kSkipButton[] = {{u"Off", "off"}, {u"Start", "start"}, {u"A", "a"}, {u"Both", "start_or_a"}};
 
 // One row on one of our pages. A page holds at most 5 rows: more would run into the title or the prompt bar.
@@ -61,6 +62,7 @@ const Setting kSettings[] = {
     {PageId::kDisplay, u"Fix speed at high FPS", "game_step_floor_fix", kOnOff, false},
     {PageId::kDisplay, u"Fit picture to window", "present_use_actual_aspect", kOnOff, false},
     {PageId::kDisplay, u"Show performance", "perf_overlay", kOnOff, false},
+    {PageId::kGraphics, u"3D res. (restart)", "scene_resolution", kScene, true},
     {PageId::kGraphics, u"Filtering (restart)", "anisotropic_override", kAniso, true},
     {PageId::kGraphics, u"Glow strength", "bloom_strength", kBloom, false},
     {PageId::kGraphics, u"Wide view", "ultrawide_fov", kOnOff, false},

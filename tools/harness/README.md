@@ -70,6 +70,17 @@ Scripts that drive the recomp headless and muted under the machine-wide game loc
 
 Pass game options as `--name=value`. The `--name value` form is not parsed for cvars that register late (the GPU plugin and presenter ones).
 
+
+## GFX2 3D resolution tools
+
+| Script | Does |
+|---|---|
+| `gfx2_matrix.sh WxH out [configs] [frames]` | Captures the same idle Level 213 frames (lockstep, level timeline 4500 and 4650) under A console 1x, B console 2x, C native 1x and D native 2x (`scene_resolution`, `resolution_scale`). Two functional runs at a time are fine. |
+| `gfx2_sheet.py out WxH [--frame f004500] [--zoom 2]` | Crop sheet of a `gfx2_matrix.sh` run: each frame scaled to the window as the presenter does, four regions side by side. |
+| `gfx2_walk.txt` | `gfx1_walk.txt` with a 330 s wait and the walk three times, for `perf.py --frames 11000:12300` on builds where the figure is read late. |
+
+`capture.py --size WxH` and `levels.py --size WxH` set the window size (default 1280x720); `capture.py` also passes `--resolution`.
+
 ## GFXP probe tools
 
 | Script | Does |

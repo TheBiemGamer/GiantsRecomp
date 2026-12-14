@@ -13,7 +13,8 @@
 // predicated-tiling strips (sub_822F9B20), which the SDK can't resolve (black scenes, tsapZ #30),
 // and depth goes to the top of 2048 tiles (sub_822FA6E8), over the colours. With the SDK's
 // 4096-tile EDRAM the two EDRAM hooks let a pass up to 4096 tiles go untiled and put depth at the
-// top of 4096. 4096 tiles is the most the 12-bit base fields address: about 1440x810 at 2x MSAA.
+// top of 4096. 4096 tiles is the most the 12-bit base fields address: colour and depth at 2x MSAA
+// fit up to about 1520x856 (16:9); resolution_scale multiplies that on the host, not in EDRAM.
 
 #include <algorithm>
 #include <atomic>
@@ -32,9 +33,9 @@
 #include <rex/ui/presenter.h>
 
 REXCVAR_DEFINE_STRING(scene_resolution, "native", "Graphics",
-                      "3D resolution. \"native\": draw the 3D scene to fit your window and "
-                      "resolution_scale, up to about 1440x810 per scale step. \"console\": the "
-                      "Xbox 360's 1000x600, stretched. Or a size such as \"1280x720\".")
+                      "3D resolution. \"native\": draw the 3D scene at your window's size divided by "
+                      "resolution_scale, up to about 1520x856. \"console\": the Xbox 360's "
+                      "1000x600, stretched. Or a size such as \"1280x720\".")
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
 REXCVAR_DECLARE(bool, ultrawide_fov);
@@ -60,15 +61,7 @@ uint32_t SceneTiles(uint32_t width, uint32_t height) {
 
 // The scene that fills the window at resolution_scale with square pixels, never fewer pixels than
 // the console's, shrunk to fit the EDRAM.
-Size NativeSize(uint32_t edram_tiles) {
-  auto* runtime = rex::Runtime::instance();
-  auto* graphics = runtime ? runtime->graphics_system() : nullptr;
-  auto* presenter = graphics ? graphics->presenter() : nullptr;
-  uint32_t window_w = 0, window_h = 0;
-  if (!presenter || !presenter->GetSurfaceSize(window_w, window_h) || !window_w || !window_h) {
-    REXLOG_WARN("Scene size: no window size yet; keeping 1000x600");
-    return {};
-  }
+Size NativeSize(uint32_t window_w, uint32_t window_h, uint32_t edram_tiles) {
   // The camera keeps 16:9 unless ultrawide_fov widens it to a wider window.
   double aspect = 16.0 / 9.0;
   if (REXCVAR_GET(ultrawide_fov)) aspect = std::max(aspect, double(window_w) / window_h);
@@ -83,13 +76,17 @@ Size NativeSize(uint32_t edram_tiles) {
   return size;
 }
 
-Size ConfiguredSize() {
+// The scene_resolution size for this window; {} keeps the console's 1000x600.
+Size RequestedSize(uint32_t window_w, uint32_t window_h, uint32_t edram_tiles) {
   const std::string text = REXCVAR_GET(scene_resolution);
-  const uint32_t edram = std::max(kGameEdramTiles, rex::graphics::ActiveEdramLayout().tile_count);
   Size size;
   unsigned w = 0, h = 0;
   if (text == "native") {
-    size = NativeSize(edram);
+    if (!window_w || !window_h) {
+      REXLOG_WARN("Scene size: no window size yet; keeping 1000x600");
+      return {};
+    }
+    size = NativeSize(window_w, window_h, edram_tiles);
   } else if (std::sscanf(text.c_str(), "%ux%u", &w, &h) == 2 && w >= 320 && h >= 240) {
     size = {w, h};
   } else if (text != "console" && !text.empty()) {
@@ -98,6 +95,17 @@ Size ConfiguredSize() {
   if (size.width == kScreenWidth && size.height == kScreenHeight) {
     size = {kScreenWidth - 16, kScreenHeight - 16};
   }
+  return size;
+}
+
+Size ConfiguredSize() {
+  const uint32_t edram = std::max(kGameEdramTiles, rex::graphics::ActiveEdramLayout().tile_count);
+  auto* runtime = rex::Runtime::instance();
+  auto* graphics = runtime ? runtime->graphics_system() : nullptr;
+  auto* presenter = graphics ? graphics->presenter() : nullptr;
+  uint32_t window_w = 0, window_h = 0;
+  if (presenter) presenter->GetSurfaceSize(window_w, window_h);
+  Size size = RequestedSize(window_w, window_h, edram);
   if (size.width && SceneTiles(size.width, size.height) > edram) {
     REXLOG_WARN("Scene size: {}x{} doesn't fit into {} EDRAM tiles; keeping 1000x600", size.width,
                 size.height, edram);
@@ -116,6 +124,13 @@ const Size& Configured() {
 }
 
 }  // namespace
+
+namespace giantsrecomp {
+uint32_t SceneEdramTilesNeeded(uint32_t window_w, uint32_t window_h) {
+  const Size size = RequestedSize(window_w, window_h, rex::graphics::xenos::kEdramTileCountMax);
+  return size.width ? SceneTiles(size.width, size.height) : 0;
+}
+}  // namespace giantsrecomp
 
 // loc_82193A38: r29 = the scene's width, the screen's but at most 1000.
 void SceneWidthHook(PPCRegister& r29) {
