@@ -32,6 +32,7 @@ python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.jso
 - `levels.py [level or glob ...] --figure fig.dump [--jobs 2]`: boots each level of `rom/level` on its own (a copy-on-write `rom/` with `startLevel` changed), waits until the player walks under the stick, walks, attacks and turns the camera, and writes `out/compat/<run>/results.json` (reached gameplay, crash with log line, hang, frames, FPS, warning bursts) and contact sheets of 4 frames per level. It taps A every few seconds while no player is in yet (after 30 s) or the game is paused (after 40 s), to accept the figure and move dialogue on.
 - `input_latency.sh figure.dump out-dir fps [button ...]`: runs Level 213 at a frame rate with a control socket and calls `input_latency.py`. Its own save folder; a functional run.
 - `input_latency.py socket out-dir wait-frame [button ...]`: at gameplay, pauses, injects each pad input (default `cright a`, or axis values such as `rx=0.3`) and steps one guest frame at a time, printing the frame-to-frame pixel difference; the first frame above the idle noise is the response frame.
+- `input2_probe.py figure.dump out-dir watch|move|rumble [buttons=x,a] [options]`: Level 213 checks through the control socket. `watch` write-watches the game's stick deadzones from boot through 150 s of gameplay; `move` holds stick and button inputs for 30 frames each and prints the player's displacement and direction; `rumble` plays `level213_walk_attack.txt` with debug logging so `game.log` lists each rumble call.
 - `input_trace_patch.py`: patches the SDK sources (uncommitted) so a run with `INPUT1_TRACE=1` prints a line per pad poll, rumble call and frame swap, with time and thread. Undo with the `git checkout` line in the script.
 - `tsap1_run.sh <log> [game options...]`: runs the game headless and muted in a game slot; `GIANTS_BIN` picks a baseline binary.
 - `tsap1_sock.py <socket> <command...>`: sends one command to a running game's `--harness_socket`.
@@ -90,6 +91,7 @@ Pass game options as `--name=value`. The `--name value` form is not parsed for c
 | `gfxp_frame.py <draw_log> [swap]` | One frame of an extended draw log as passes: target, depth state, shaders, textures and every copy with its destination. |
 | `gfxp_draw.py <draw_log> <ps hash> [n] [p\|v\|pv]` | Every draw of one pixel shader with state, textures and constants. |
 | `gfxp_consts.py <consts.txt> <ps hash>` | Non-zero constants of one shader from a `--capture_shader_constants` file. |
+| `gfx3_sheet.py <out.png> <capture dir>...` | One column per `capture.py` run of the same frames, for example colour grading presets side by side. |
 
 ## Repeatable runs
 

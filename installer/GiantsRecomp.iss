@@ -21,6 +21,7 @@ WizardStyle=modern
 [Files]
 Source: "staging\giantsrecompiled.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "staging\*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "staging\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs
 Source: "staging\giantsrecomp_xexcheck.exe"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "..\giantsrecomp.toml.example"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "extract-xiso.exe"; DestDir: "{tmp}"; Flags: dontcopy

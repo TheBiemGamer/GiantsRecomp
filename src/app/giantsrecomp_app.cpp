@@ -8,9 +8,13 @@
 #include <utility>
 
 #include <rex/cvar.h>
+#include <rex/filesystem.h>
 #include <rex/logging.h>
+#include <rex/memory/utils.h>
+#include <rex/system/kernel_state.h>
 #include <rex/ui/window.h>
 
+#include "app/color_grade.h"
 #include "app/localization.h"
 #include "app/xex_verify.h"
 #include "game_ui/game_ui.h"
@@ -60,6 +64,7 @@ std::optional<rex::PathConfig> GiantsrecompApp::OnFinalizePaths(
 void GiantsrecompApp::OnPostSetup() {
   skylanders::InstallPortal(user_data_root() / "figures");
   giantsrecomp::harness::Install(runtime());
+  giantsrecomp::InstallColorGrading(rex::filesystem::GetExecutableFolder() / "data" / "color_grading");
   // The F3 debug overlay's FPS line only shows once something calls this; nothing did, so it
   // silently stayed blank. Sampled from the SDK's dedicated guest-swap counter (which only
   // advances on an actual presented guest frame -- see CommandProcessor::guest_frame_count())
@@ -136,6 +141,14 @@ void GiantsrecompApp::OnConfigurePaths(rex::PathConfig& paths) {
   if (paths.game_data_root.empty()) paths.game_data_root = "rom";
   game_data_root_ = paths.game_data_root;
   giantsrecomp::game_ui::Install(paths.config_path);
+}
+
+void GiantsrecompApp::OnPostLoadXexImage() {
+  // The game's own stick deadzone (0.25 per axis, read by sub_821D2CE0/sub_821D2DC8) snaps
+  // diagonals; the SDK's stick_deadzone replaces it. No script writes these (INPUT2 watch).
+  uint8_t* base = rex::system::kernel_state()->memory()->virtual_membase();
+  rex::memory::store_and_swap<float>(base + 0x82656630, 0.0f);
+  rex::memory::store_and_swap<float>(base + 0x82656634, 0.0f);
 }
 
 void GiantsrecompApp::OnPostInitLogging() {
