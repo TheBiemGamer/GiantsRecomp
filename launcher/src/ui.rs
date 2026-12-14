@@ -758,7 +758,7 @@ impl App {
                 .align_y(Alignment::Center),
             text("data/profiles keeps saves and settings, data/versions the built game, cache the build tools, save-backups a copy of your profiles from before each update.")
                 .size(13)
-                .color(Color { a: 0.75, ..p.text }),
+                .color(p.text),
             container(uninstall).padding(14).width(Length::Fill).style(|t: &Theme| card(t, Some(t.palette().danger))),
         ]
         .spacing(16)
