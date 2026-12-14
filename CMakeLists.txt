@@ -76,12 +76,21 @@ target_include_directories(giantsrecomp_verify PRIVATE "${REXSDK_DIR}/thirdparty
 target_sources(giantsrecomp_verify PRIVATE "${REXSDK_DIR}/thirdparty/crypto/sha256.cpp")
 
 target_link_libraries(giantsrecompiled PRIVATE giantsrecomp_verify skylanders_portal_rex)
+
+# Colour grading LUTs live in data/color_grading next to the executable.
+add_custom_command(TARGET giantsrecompiled POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/data"
+            "$<TARGET_FILE_DIR:giantsrecompiled>/data")
 target_compile_definitions(giantsrecompiled PRIVATE GIANTSRECOMP_XEX_SHA256="${GIANTSRECOMP_XEX_SHA256}")
 
 enable_testing()
 add_executable(giantsrecomp_tests tests/xex_verify_test.cpp)
 target_link_libraries(giantsrecomp_tests PRIVATE giantsrecomp_verify)
 add_test(NAME xex_verify COMMAND giantsrecomp_tests)
+
+add_executable(cube_lut_test tests/cube_lut_test.cpp src/app/cube_lut.cpp)
+target_include_directories(cube_lut_test PRIVATE src)
+add_test(NAME cube_lut COMMAND cube_lut_test "${CMAKE_CURRENT_SOURCE_DIR}/data/color_grading")
 
 add_executable(giantsrecomp_xexcheck src/xexcheck/xex_check_cli.cpp)
 target_link_libraries(giantsrecomp_xexcheck PRIVATE giantsrecomp_verify)

@@ -7,10 +7,12 @@
 #include <cstdlib>
 
 #include <rex/cvar.h>
+#include <rex/filesystem.h>
 #include <rex/logging.h>
 #include <rex/memory/utils.h>
 #include <rex/system/kernel_state.h>
 
+#include "app/color_grade.h"
 #include "app/localization.h"
 #include "app/xex_verify.h"
 #include "game_ui/game_ui.h"
@@ -45,6 +47,7 @@ void GiantsrecompApp::OnPreSetup(rex::RuntimeConfig& config) {
 void GiantsrecompApp::OnPostSetup() {
   skylanders::InstallPortal(user_data_root() / "figures");
   giantsrecomp::harness::Install(runtime());
+  giantsrecomp::InstallColorGrading(rex::filesystem::GetExecutableFolder() / "data" / "color_grading");
   // The F3 debug overlay's FPS line only shows once something calls this; nothing did, so it
   // silently stayed blank. Sampled from the SDK's dedicated guest-swap counter (which only
   // advances on an actual presented guest frame -- see CommandProcessor::guest_frame_count())
