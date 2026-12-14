@@ -21,8 +21,8 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
-| `portal_mode` | `"hybrid"` | | `"hybrid"`: the virtual portal, plus a real portal over USB as soon as you plug one in; figures on the real portal appear on the virtual one as copies, marked "(Real)" in the pause menu's **Skylanders** page. `"software"`: a virtual portal only, pick figures in the pause menu under **Skylanders** or with **F6**. `"usb"`: a real portal over USB only. `"none"`: no portal. The installer asks for this one. |
-| `portal_figures_dir` | `""` | | The folder the figure pickers (the pause menu's **Skylanders** page and F6) list `.dump` files from, including subfolders. Empty means the `figures` folder in your user data folder. |
+| `portal_mode` | `"hybrid"` | | `"hybrid"`: the virtual portal, plus a real portal over USB as soon as you plug one in; figures on the real portal appear on the virtual one as copies, marked "(Real)" in the pause menu's **Skylanders** page. `"software"`: a virtual portal only, pick figures in the pause menu under **Skylanders** or with **F6**, and make new ones under **Create a Skylander**. `"usb"`: a real portal over USB only. `"none"`: no portal. The installer asks for this one. |
+| `portal_figures_dir` | `""` | | The folder the figure pickers (the pause menu's **Skylanders** page and F6) list `.dump` files from, including subfolders. Empty means the `figures` folder in your user data folder. **Create a Skylander** saves new figures here, in a subfolder per game. |
 | `portal_figure` | `""` | | A figure dump to put on the portal at startup. The game saves its changes back to this file. |
 | `portal_audio` | `"auto"` | | Sound from the portal's speaker. `"auto"` plays it on the real portal in `usb` mode and on your PC speakers in `software` and `hybrid` mode. `"off"` mutes it. |
 | `portal_speaker_volume` | `1.0` | | Volume of the portal sound on your PC speakers, from `0.0` to `1.0`. |
