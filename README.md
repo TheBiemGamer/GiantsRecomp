@@ -40,6 +40,8 @@ Pick how you want to use the portal with `portal_mode`. You can set it in the in
 
 Before the game first saves over a figure file in a session, and every 30 minutes after that, it keeps a backup (the newest 10 per figure). To restore one, press **F6**, choose the figure's slot, and open **Backups of** that figure.
 
+Game saves survive a crash: if the game stops in the middle of a save, the next start puts the previous save back. The 3 saves before the current one of each slot stay in `Backups/Saves` in your save folder. To restore one, quit the game and copy the files from its `package` folder over the slot's folder (for example `Save_Slot_1`).
+
 ---
 
 ## Controls
