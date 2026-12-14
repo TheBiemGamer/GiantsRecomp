@@ -70,6 +70,9 @@ anisotropic_override = 5
 # Shows the picture at the window's shape on a screen wider than 16:9.
 present_use_actual_aspect = true
 
+# How the picture is scaled to the window: "bilinear", "cas" (sharpened) or "fsr" (AMD FSR 1, shows colour banding for now).
+# present_effect = "bilinear"
+
 ["Audio"]
 # Surround sound: "auto" uses 5.1 on a surround device, "stereo" always mixes down to two channels.
 # audio_channels = "auto"
