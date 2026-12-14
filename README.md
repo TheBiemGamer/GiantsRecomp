@@ -32,13 +32,13 @@ Pick how you want to use the portal with `portal_mode`. You can set it in the in
 | Mode | What it does |
 | --- | --- |
 | `"hybrid"` (default) | The virtual portal, plus a real Portal of Power as soon as you plug one in. Without a real portal it works like `"software"`. |
-| `"software"` | A virtual portal with your own figures, up to 16 at once. Pick figures in the pause menu under **Skylanders**, or press **F6**. |
+| `"software"` | A virtual portal with your own figures, up to 16 at once. Pick figures in the pause menu under **Skylanders**, and make new ones under **Create a Skylander**. |
 | `"usb"` | Uses only a real Portal of Power over USB. Just plug it in, no driver changes needed. Tested with a Wii U Traptanium portal. |
 | `"none"` | No portal at all. |
 
-**Want to use your real figures without the toy?** In `"hybrid"` mode, each figure you put on a real portal is copied to the `real` folder in your figures folder, and the game's progress is saved both to the toy and to that copy. Use the copy later from **F6**. In `"usb"` mode, press **F6** and click **Dump to file** instead; dumping only reads the figure.
+**Want to use your real figures without the toy?** In `"hybrid"` mode, each figure you put on a real portal is copied to the `real` folder in your figures folder, and the game's progress is saved both to the toy and to that copy. Use the copy later in `"software"` mode, from the pause menu's **Skylanders** page. `"usb"` mode makes no copies.
 
-Before the game first saves over a figure file in a session, and every 30 minutes after that, it keeps a backup (the newest 10 per figure). To restore one, press **F6**, choose the figure's slot, and open **Backups of** that figure.
+Before the game first saves over a figure file in a session, and every 30 minutes after that, it keeps a backup (the newest 10 per figure). To restore one, put the figure on the portal, open its page (pause menu, **Skylanders**, **On the portal**, the figure) and choose **Backups**. **Delete** on that page lifts the figure off and moves its file to `Backups/Deleted` next to your figures folder; **Restore <name>** at the end of the **On the portal** page brings it back.
 
 Game saves survive a crash: if the game stops in the middle of a save, the next start puts the previous save back. The 3 saves before the current one of each slot stay in `Backups/Saves` in your save folder. To restore one, quit the game and copy the files from its `package` folder over the slot's folder (for example `Save_Slot_1`).
 
@@ -52,21 +52,20 @@ These keys work no matter what you're playing with:
 | --- | --- |
 | **F3** | Shows FPS and frame time |
 | **F4** | Opens the settings overlay |
-| **F6** | Portal of Power menu (figure picker, or real portal status and dumping) |
 | **F7** | Achievements |
 
 ### Playing with keyboard and mouse
 
-With `mnk_mode = true` (on in the settings file you get), your keyboard works as a controller. You can rebind any key with its own `keybind_*` setting, for example `keybind_a = "Semicolon,Space"`. A comma-separated list means either key works.
+With `mnk_mode = true` (on in the settings file you get), your keyboard works as a controller. You can rebind any key with its own `keybind_*` setting, for example `keybind_a = "LMB,Space"`. A comma-separated list means either key works.
 
 | Controller | Default key(s) |
 | --- | --- |
-| A | `Semicolon` or `Space` |
-| B | `Quote` or `Backspace` |
-| X | `L` |
-| Y | `P` |
-| Left trigger | `Q` or `I` |
-| Right trigger | `E` or `O` |
+| A (attack 1, accept) | Left mouse button or `Space` |
+| B (attack 3, back in menus) | Middle mouse button or `Backspace` |
+| X (attack 2) | Right mouse button |
+| Y | `E` |
+| Left trigger | `Q` |
+| Right trigger | `R` |
 | Left shoulder | `1` |
 | Right shoulder | `3` |
 | Left stick | `W` `A` `S` `D` |
@@ -74,8 +73,8 @@ With `mnk_mode = true` (on in the settings file you get), your keyboard works as
 | Right stick | Arrow keys |
 | Right stick press | `K` |
 | D-pad | `Shift` + arrow keys |
-| Back | `Z` or `Tab` |
-| Start | `X` or `Return` |
+| Back | `Tab` |
+| Start (pause) | `Escape` or `Return` |
 | Guide | Not bound |
 
 ---
