@@ -11,7 +11,7 @@ Change settings in the game's own menus under **Settings > PC Settings** (on the
 | Page | Items (setting) |
 | --- | --- |
 | Display | Render scale (`resolution_scale`, 1x to 4x), FPS limit (`frame_rate_limit`, 30 to 240 or Off), Fix speed at high FPS (`game_step_floor_fix`), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`) |
-| Graphics | Filtering (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`) |
+| Graphics | Filtering (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`), Colour (`color_grade`, Off, Vivid, Warm, Cool or Custom) |
 | Controls | Keyboard as controller (`mnk_mode`), Movie skip button (`movie_skip_button`, Off, Start, A or Both), A skips story movies (`movie_skip_with_a`), Skip any cutscene (`cutscene_skip_always`) |
 | Game | Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Faster startup (`fast_boot`), Nightmare from start (`nightmare_from_start`) |
 
