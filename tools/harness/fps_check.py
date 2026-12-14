@@ -5,11 +5,13 @@ fade and the First Vista cutscene, all against wall time.
   fps_check.py run <exe-dir> <rate> <out.json> [key=value ...]
   fps_check.py report <out.json>...
 
-Keys: res=1280x720, scale=1 (resolution_scale), fix=true (game_step_floor_fix). Run it from the repository root under
+Keys: res=1280x720, scale=1 (resolution_scale), fix=true (game_step_floor_fix), cam=false
+(fps_fix_camera), step=1 (game_step_scale: emulates rate/step FPS in slow motion; all times are then
+game seconds). Run it from the repository root under
 `gamelock.sh --timing`. The cutscene plays once per launch, so it comes last. The game log holds the
 frame-time percentiles (game_clock_log) for the run.
 """
-import json, math, os, re, struct, subprocess, sys, time
+import json, math, os, re, signal, struct, subprocess, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -45,12 +47,14 @@ def launch(exe_dir, rate, opts, work, out):
             f"LD_LIBRARY_PATH={lib}", "SDL_VIDEODRIVER=x11", str(exe_dir / "giantsrecompiled"),
             "--resolution", opts.get("res", "1280x720"), "--resolution_scale", opts.get("scale", "1"),
             "--frame_rate_limit", str(rate), f"--game_step_floor_fix={opts.get('fix', 'true')}",
-            "--audio_mute", "--skip_intro", "--game_clock_log", "true", "--harness_socket", str(sock),
+            f"--fps_fix_camera={opts.get('cam', 'false')}", "--audio_mute", "--skip_intro", "--game_clock_log", "true", "--harness_socket", str(sock),
             "--user_data_root", str(ROOT / "out/userdata" / Path(out).stem),
             "--portal_figure", str(fig), "--log_file", str(log)]
     proc = subprocess.Popen(["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", *args], cwd=ROOT,
                             stdout=open(work / f"run-{os.getpid()}.log", "w"), stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=True)
+    # timeout(1) sends SIGTERM: exit through the caller's finally so the game (own session) is stopped too.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     return proc, Game(sock), log
 
 
@@ -73,7 +77,7 @@ def run(exe_dir, rate, out, opts):
         def tele(p=SPAWN, dy=0.3):
             g("input none")
             g(f"poke {g.player() + POS:x} " + struct.pack(">3f", p[0], p[1] + dy, p[2]).hex())
-            time.sleep(1.5)
+            sleep(1.5)
 
         t0 = time.monotonic()
         while True:  # control starts when the intro ends
@@ -81,49 +85,53 @@ def run(exe_dir, rate, out, opts):
             if math.dist(p0, p1) > 0.2: break
             if time.monotonic() - t0 > 150: raise RuntimeError("no control")
             time.sleep(1.5)
+        step = float(opts.get("step", "1"))
+        if step != 1: g(f"set game_step_scale {step}")
+        mono = lambda: time.monotonic() * step
+        sleep = lambda t: time.sleep(t / step)
         c0, w0 = clk(), time.monotonic(); time.sleep(4); res["clk"] = (clk() - c0) / (time.monotonic() - w0)
 
         # Camera: walk 2 s, release, follow the eye until it settles.
         res["camera"] = []
         for _ in range(3):
-            tele(); s = []; t0 = time.monotonic(); g("input up")
+            tele(); s = []; t0 = mono(); g("input up")
             released = False
-            while time.monotonic() - t0 < 5:
-                if not released and time.monotonic() - t0 >= 2: g("input none"); released = True
-                s.append([time.monotonic() - t0, *pos(), *eye(g)]); time.sleep(0.004)
+            while mono() - t0 < 5:
+                if not released and mono() - t0 >= 2: g("input none"); released = True
+                s.append([mono() - t0, *pos(), *eye(g)]); sleep(0.004)
             res["camera"].append(s)
 
         # Melee lunge: tap x for 0.1 s, follow the player.
         res["lunge"] = []
         for _ in range(5):
-            tele(); s = []; t0 = time.monotonic(); g("input x")
+            tele(); s = []; t0 = mono(); g("input x")
             released = False
-            while time.monotonic() - t0 < 2.0:
-                if not released and time.monotonic() - t0 >= 0.1: g("input none"); released = True
-                s.append([time.monotonic() - t0, *pos(), clk()]); time.sleep(0.003)
-            res["lunge"].append(s); time.sleep(1)
+            while mono() - t0 < 2.0:
+                if not released and mono() - t0 >= 0.1: g("input none"); released = True
+                s.append([mono() - t0, *pos(), clk()]); sleep(0.003)
+            res["lunge"].append(s); sleep(1)
 
         # Pause menu fade: press start, sample small frames.
         res["pause"] = []
         for i in range(2):
-            tele(); s = []; t0 = time.monotonic(); g("input start"); time.sleep(0.1); g("input none")
-            while time.monotonic() - t0 < 2.0:
+            tele(); s = []; t0 = mono(); g("input start"); sleep(0.1); g("input none")
+            while mono() - t0 < 2.0:
                 path = work / f"p-{os.getpid()}.ppm"
-                g(f"shot {path} 160"); s.append([time.monotonic() - t0, brightness(path)])
+                g(f"shot {path} 160"); s.append([mono() - t0, brightness(path)])
             res["pause"].append(s)
-            g("input start"); time.sleep(0.1); g("input none"); time.sleep(2)
+            g("input start"); sleep(0.1); g("input none"); sleep(2)
 
         # First Vista cutscene: teleport next to it and time it until its actor is removed.
         a = g.find(CUTSCENE)
         p = struct.unpack(">3f", g.read(a + INIT_POS, 12))
         tele(p, 1.0)
-        t0, c0, s = time.monotonic(), clk(), []
-        while time.monotonic() - t0 < 60:
+        t0, c0, s = mono(), clk(), []
+        while mono() - t0 < 60:
             sets = g.sets()
             where = next((i for i, l in enumerate(sets) if a in g.items(l)), -1)
-            s.append([time.monotonic() - t0, clk() - c0, where])
+            s.append([mono() - t0, clk() - c0, where])
             if where == 3: break
-            time.sleep(0.02)
+            sleep(0.02)
         res["cutscene"] = s
         res["load"] = os.getloadavg()
     except Exception as e:
