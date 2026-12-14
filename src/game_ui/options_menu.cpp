@@ -1,13 +1,15 @@
-// Adds "PC Settings" to the game's Settings page and builds our own pages from the game's General
-// page, so they look, sound and change (left/right) like the game's. Values go to the cvars and
-// giantsrecomp.toml.
+// Puts our settings into the game's Settings tiles (General, Audio, Controls) and a Graphics tile of
+// our own. Our rows are clones of the game's General page rows, so they look, sound and change
+// (left/right) like the game's. Values go to the cvars and giantsrecomp.toml.
 
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <algorithm>
 #include <map>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -32,51 +34,44 @@ constexpr uint32_t kCurrentMacro = 0x826AE584;  // OpUseMacro stores the macro i
 
 using namespace settings_table;
 
-// Links come after a page's settings, in this order.
-constexpr struct {
-  PageId page, target;
-} kLinks[] = {{PageId::kTop, PageId::kDisplay}, {PageId::kTop, PageId::kGraphics}, {PageId::kTop, PageId::kControls},
-              {PageId::kTop, PageId::kGame},    {PageId::kTop, PageId::kSound},    {PageId::kControls, PageId::kButtons}};
+// pad_bind_<name> for each controller button, in kPadButton order.
+constexpr const char* kPads[] = {"a", "b", "x", "y", "lb", "rb", "back", "start", "ls", "rs", "up", "down", "left", "right"};
+std::string PadSwapped(std::string_view pad) { return pad == "a" ? "b" : pad == "b" ? "a" : std::string(pad); }
+std::string PadBind(std::string_view pad) { return rex::cvar::GetFlagByName("pad_bind_" + std::string(pad)); }
 
+std::string ButtonLayout() {
+  bool standard = true, swap = true;
+  for (const char* p : kPads) {
+    const std::string v = PadBind(p);
+    standard &= v == p;
+    swap &= v == PadSwapped(p);
+  }
+  return standard ? "standard" : swap ? "swap" : "custom";
+}
 
-// A row is a setting, or a link to another page of the layout.
+// Custom is offered only when the config file holds another mapping; picking it again restores that mapping.
+std::map<std::string, std::string> g_custom_binds;
+
+std::span<const Choice> Choices(const Setting& s) {
+  if (s.cvar != std::string_view(kButtonLayout)) return s.choices;
+  return g_custom_binds.empty() ? s.choices.first(2) : s.choices;
+}
+
+// A row shows a setting, one of the game's own items, or a link to another page.
 struct Row {
   int setting = -1;
-  size_t link = 0;
+  uint32_t game_item = 0;
+  uint32_t link_label = 0, link_target = 0;  // link text, and the title object of the page it opens
 };
+// A group longer than a page goes on over pages of the same title with "1/2" added; up or down past
+// the end of a page opens the next one in place, so B always goes back to the Settings tiles.
 struct Page {
-  std::u16string title, link_text;
+  Group group;
+  size_t part, parts;
   std::vector<Row> rows;
+  uint32_t def = 0;
 };
-constexpr size_t kMaxRows = 5;
-
-// Adds `rows` as one page, or as a chain of pages joined by "More" links; returns the first page.
-size_t AddPages(std::vector<Page>& out, std::u16string title, std::u16string link_text, std::vector<Row> rows, int part = 1) {
-  const size_t index = out.size();
-  out.push_back({part == 1 ? title : title + u" " + std::u16string(1, char16_t(u'0' + part)), link_text, {}});
-  if (rows.size() > kMaxRows) {
-    std::vector<Row> rest(rows.begin() + kMaxRows - 1, rows.end());
-    rows.resize(kMaxRows - 1);
-    rows.push_back({-1, AddPages(out, title, u"More", std::move(rest), part + 1)});
-  }
-  out[index].rows = std::move(rows);
-  return index;
-}
-
-size_t AddGroup(std::vector<Page>& out, PageId id) {
-  std::vector<Row> rows;
-  for (size_t i = 0; i < std::size(kSettings); ++i) {
-    if (kSettings[i].page == id) rows.push_back({int(i)});
-  }
-  for (const auto& l : kLinks) {
-    if (l.page == id) rows.push_back({-1, AddGroup(out, l.target)});
-  }
-  const std::u16string title = kPageText[size_t(id)];
-  return AddPages(out, title, title, std::move(rows));
-}
-
-std::vector<Page> g_layout;
-size_t g_top = 0;  // the PC Settings page in g_layout
+constexpr size_t kMaxRows = 5, kMaxParts = 4;
 
 // Rows of the General page in the pause menu: 49 high, 8 apart. The title screen's page has one
 // taller row, so our pages use these sizes in both menus. Four rows from the game's first row
@@ -89,8 +84,10 @@ constexpr uint32_t kBarSize = (kBarWidth * 16) << 16 | 49u * 16;  // 2D size, 12
 
 std::filesystem::path g_config_path;
 bool g_installed = false;
-std::vector<uint32_t> g_page_titles;  // per layout page, the text of links to it; we keep one reference each
-std::vector<uint32_t> g_page_heads;   // per layout page, its page def's title object
+uint32_t g_heads[kGroups][kMaxParts] = {};  // title objects of our pages; Open Menu finds a page by its title
+uint32_t g_graphics_label = 0, g_controller_label = 0;
+std::vector<Page> g_pages;  // this visit's pages
+uint32_t g_last_menu = 0;   // the menu def shown when the page flags were last set
 uint32_t g_labels[std::size(kSettings)] = {};
 std::map<const char16_t*, uint32_t> g_choice_texts;
 std::map<std::string, std::string> g_pending;  // restart settings changed this session
@@ -209,13 +206,14 @@ bool IsOnOff(const Setting& s) { return s.choices.data() == kOnOff; }
 
 // The template's value box (its "option display area", 90) holds three letters; the game squeezes longer values.
 bool HasLongChoice(const Setting& s) {
-  for (const Choice& c : s.choices) {
+  for (const Choice& c : Choices(s)) {
     if (std::char_traits<char16_t>::length(c.text) > 3) return true;
   }
   return false;
 }
 
 std::string CurrentValue(const Setting& s) {
+  if (s.cvar == std::string_view(kButtonLayout)) return ButtonLayout();
   auto it = g_pending.find(s.cvar);
   return it != g_pending.end() ? it->second : rex::cvar::GetFlagByName(s.cvar);
 }
@@ -223,43 +221,56 @@ std::string CurrentValue(const Setting& s) {
 // The choice that matches the current value; numbers match by value, so "1.000000" is "1".
 size_t CurrentChoice(const Setting& s) {
   const std::string v = CurrentValue(s);
+  const std::span<const Choice> choices = Choices(s);
   char* end = nullptr;
   const double num = std::strtod(v.c_str(), &end);
   const bool is_num = end != v.c_str() && *end == '\0';
   size_t best = 0;
   double best_d = 1e300;
-  for (size_t i = 0; i < s.choices.size(); ++i) {
-    if (v == s.choices[i].value) return i;
+  for (size_t i = 0; i < choices.size(); ++i) {
+    if (v == choices[i].value) return i;
     if (is_num) {
-      const double d = std::fabs(std::strtod(s.choices[i].value, nullptr) - num);
+      const double d = std::fabs(std::strtod(choices[i].value, nullptr) - num);
       if (d < best_d) best_d = d, best = i;
     }
   }
   return best;
 }
 
-// "Menu - Open Menu" shows the page def whose title is the object in the item's "open menu" desc.
-// Our page defs are clones of the General page def, each with its own title object.
 void SetBarSize(uint32_t item, uint32_t size, float width) {
   W32(Member(item, "button size") + 0x18, size);
   SetF32(Member(WithMember(Member(item, "extra def data"), "grid x size"), "grid x size"), width);
 }
 
-void PointAt(GuestCalls& g, uint32_t item, size_t target) {
-  g.SetRef(Member(item, "title"), g_page_titles[target]);
+// "Menu - Open Menu" shows the page def whose title is the object in the item's "open menu" desc.
+void PointAt(GuestCalls& g, uint32_t item, uint32_t target) {
   const uint32_t open = OwnEntry(g, Member(item, "extra def data"), "open menu");
-  g.SetRef(Member(open, "open menu"), g_page_heads[target]);
+  g.SetRef(Member(open, "open menu"), target);
 }
 
-// A plain button that opens one of our pages, made from our PC Settings button (the title
+// A plain button that opens a page, made from a Settings tile without its picture (the title
 // screen's General page has no plain button to copy).
-uint32_t NewLink(GuestCalls& g, uint32_t like, size_t target) {
-  const uint32_t item = g.Clone(like);
+uint32_t NewLink(GuestCalls& g, uint32_t tile, uint32_t label, uint32_t target) {
+  const uint32_t item = g.Clone(tile);
   if (!item) return 0;
+  g.SetRef(Member(item, "title"), label);
   PointAt(g, item, target);
   const uint32_t extra = Member(item, "extra def data");
   OwnEntry(g, extra, "grid x size");
+  const uint32_t look = OwnEntry(g, extra, "image sprite");
+  W32(Member(item, "image") + 0x1C, 0);
+  W32(Member(look, "image sprite") + 0x1C, 0);
+  W32(Member(look, "flags") + 0x20, 0x04001440);  // the General page buttons' flags
   SetF32(Member(WithMember(extra, "grid x position"), "grid x position"), 0.0f);
+  SetBarSize(item, kBarSize, float(kBarWidth));
+  return item;
+}
+
+// One of the game's own rows on our page: a copy, so its size can change.
+uint32_t OwnGameItem(GuestCalls& g, uint32_t game_item) {
+  const uint32_t item = g.Clone(game_item);
+  if (!item) return 0;
+  OwnEntry(g, Member(item, "extra def data"), "grid x size");
   SetBarSize(item, kBarSize, float(kBarWidth));
   return item;
 }
@@ -280,15 +291,16 @@ uint32_t NewChoiceItem(GuestCalls& g, uint32_t like, size_t index) {
   Clear(g, Member(desc, "toggle action macros"));
   if (HasLongChoice(s)) W32(Member(desc, "option display area") + 0x20, kWideValueArea);
   const uint32_t options = Member(desc, "options");  // {string, set val to}; No = 0, Yes = 1
+  const std::span<const Choice> choices = Choices(s);
   if (!IsOnOff(s)) {
     const uint32_t first = SetAt(options, 0);
     uint32_t built[16] = {};
-    for (size_t i = 0; i < s.choices.size() && i < std::size(built); ++i) built[i] = g.Clone(first);
+    for (size_t i = 0; i < choices.size() && i < std::size(built); ++i) built[i] = g.Clone(first);
     Clear(g, options);
-    for (size_t i = 0; i < s.choices.size() && i < std::size(built); ++i) {
+    for (size_t i = 0; i < choices.size() && i < std::size(built); ++i) {
       if (!built[i]) continue;
-      uint32_t& text = g_choice_texts[s.choices[i].text];
-      if (!text) text = OwnString(g, Target(Member(built[i], "string")), s.choices[i].text);
+      uint32_t& text = g_choice_texts[choices[i].text];
+      if (!text) text = OwnString(g, Target(Member(built[i], "string")), choices[i].text);
       g.SetRef(Member(built[i], "string"), text);
       W32(Member(built[i], "set val to") + 0x20, uint32_t(i));
       g.Append(options, built[i]);
@@ -313,120 +325,244 @@ uint32_t NewRow(GuestCalls& g, uint32_t like, uint32_t item, float y, float heig
   return row;
 }
 
-// One of our pages: a clone of the General page with our title, items and grid rows.
-void BuildPage(GuestCalls& g, uint32_t defs, uint32_t general, uint32_t pc_item, size_t id) {
-  const uint32_t toggle = ByTitle(Member(general, "menu options"), "Options_General_ShowForeign");
-  const uint32_t template_rows = Member(WithMember(Member(general, "extra def data"), "rows"), "rows");
-  if (!toggle || !SetCount(template_rows)) {
-    REXLOG_WARN("game_ui: General page {:08X} lacks the toggle or rows our pages are made from", general);
-    return;
-  }
-  const uint32_t page = g.Clone(general);
+// What our pages are made of, all taken from the game's Settings, General and Audio pages.
+struct Parts {
+  uint32_t defs, general, audio, controls;  // page defs
+  uint32_t toggle;                          // the General page's Visiting Nicknames item
+  uint32_t template_row;                    // a grid row of the General page
+  uint32_t tile;                            // the General tile, for links
+  uint32_t open_macro;                      // "Menu - Open Menu"
+};
+
+// Up (dir 0) or down (dir 2) on this row opens `target` through the game's Open Menu, as a link's
+// A does; the row's own left/right overrides stay.
+void AddFlip(GuestCalls& g, const Parts& p, uint32_t item, uint32_t dir, uint32_t target) {
+  const uint32_t extra = Member(item, "extra def data");
+  if (FindWithMember(extra, "open menu") >= 0) return;  // a link: its open menu is for A
+  const uint32_t over = g.Clone(SetAt(Member(p.toggle, "dpad action overrides"), 0));
+  const uint32_t open = g.Clone(WithMember(Member(p.tile, "extra def data"), "open menu"));
+  if (!over || !open) return;
+  W32(Member(over, "dir") + 0x20, dir);
+  const uint32_t macros = Member(over, "action macros");
+  Clear(g, macros);
+  g.Append(macros, p.open_macro);
+  g.Append(Member(item, "dpad action overrides"), over);
+  g.Release(over);
+  g.SetRef(Member(open, "open menu"), target);
+  g.Append(extra, open);
+  g.Release(open);
+}
+
+// One of our pages: a clone of the game's General page (the Audio page for Audio, so B still keeps
+// volume changes) with our title, items and grid rows.
+void BuildPage(GuestCalls& g, const Parts& p, Page& pg) {
+  const uint32_t page = g.Clone(pg.group == Group::kAudio ? p.audio : p.general);
   if (!page) return;
-  g.SetRef(Member(page, "title"), g_page_heads[id]);
+  g.SetRef(Member(page, "title"), g_heads[size_t(pg.group)][pg.part]);
   const uint32_t grid = OwnEntry(g, Member(page, "extra def data"), "rows");
   const uint32_t rows = Member(grid, "rows"), options = Member(page, "menu options");
   W32(Member(grid, "was finalized") + 0x20, 0);
   SetF32(Member(grid, "row base height"), kRowHeight);
   Clear(g, rows);
   Clear(g, options);
-  const std::vector<Row>& layout_rows = g_layout[id].rows;
-  const size_t count = layout_rows.size();
+  const size_t count = pg.rows.size();
   const float first = kFirstRow - kRowStep * float(count > 4 ? count - 4 : 0);
-  auto add = [&](uint32_t item) {
-    if (!item) return;
-    const uint32_t row = NewRow(g, SetAt(template_rows, 0), item, first + kRowStep * SetCount(options), kRowHeight);
+  for (size_t i = 0; i < count; ++i) {
+    const Row& r = pg.rows[i];
+    const uint32_t item = r.setting >= 0 ? NewChoiceItem(g, p.toggle, size_t(r.setting))
+                          : r.game_item  ? OwnGameItem(g, r.game_item)
+                                         : NewLink(g, p.tile, r.link_label, r.link_target);
+    if (!item) continue;
+    if (i == 0 && pg.part > 0) AddFlip(g, p, item, 0, g_heads[size_t(pg.group)][pg.part - 1]);
+    if (i == count - 1 && pg.part + 1 < pg.parts) AddFlip(g, p, item, 2, g_heads[size_t(pg.group)][pg.part + 1]);
+    const uint32_t row = NewRow(g, p.template_row, item, first + kRowStep * SetCount(options), kRowHeight);
     if (row) {
       g.Append(rows, row);
       g.Release(row);
       g.Append(options, item);
     }
     g.Release(item);
-  };
-  for (const Row& r : layout_rows) add(r.setting < 0 ? NewLink(g, pc_item, r.link) : NewChoiceItem(g, toggle, size_t(r.setting)));
+  }
   g.SetRef(Member(page, "default menu option"), SetAt(options, 0));
-  g.Append(defs, page);
+  g.Append(p.defs, page);
   g.Release(page);
-  REXLOG_INFO("game_ui: built page {} ({:08X}, {} items)", id, page, SetCount(options));
+  pg.def = page;
+  REXLOG_INFO("game_ui: built page {}/{} of group {} ({:08X}, {} items)", pg.part + 1, pg.parts, int(pg.group), page,
+              SetCount(options));
 }
 
-// The "PC Settings" button on the game's Settings page, a clone of its General picture tile
-// without the picture, so it is a plain button like the ones on the General page. The tiles are
-// columns (General | Audio over Controls), 251 high around y 0; the button goes below them in a
-// column of its own.
-uint32_t AddPcItem(GuestCalls& g, uint32_t settings_page) {
-  const uint32_t options = Member(settings_page, "menu options");
-  const uint32_t tile = ByTitle(options, "Options_Item_General");
-  const uint32_t grid = WithMember(Member(settings_page, "extra def data"), "rows");
-  const uint32_t rows = Member(grid, "rows");
-  if (!tile || SetCount(rows) < 2) return 0;
-  const uint32_t item = g.Clone(tile);
-  if (!item) return 0;
-  PointAt(g, item, g_top);
-  const uint32_t extra = Member(item, "extra def data");
-  OwnEntry(g, extra, "grid x size");
-  const uint32_t look = OwnEntry(g, extra, "image sprite");
-  W32(Member(item, "image") + 0x1C, 0);
-  W32(Member(look, "image sprite") + 0x1C, 0);
-  W32(Member(look, "flags") + 0x20, 0x04001440);  // the General page buttons' flags
-  // The grid is scaled to fit and centred on its items; the tiles move up by half the button's
-  // share so the whole grid stays centred and clear of the prompt bar.
-  constexpr float kBarHeight = 34.0f, kGap = 6.0f, kShift = (kGap + kBarHeight) / 2;
-  for (uint32_t i = 0; i < SetCount(options); ++i) {
-    const uint32_t pos = Member(WithMember(Member(SetAt(options, i), "extra def data"), "grid x position"), "grid x position");
-    float y;
-    const uint32_t bits = U32(pos + 0x20);
-    std::memcpy(&y, &bits, 4);
-    SetF32(pos, y - kShift);
+// Splits a group's rows over as few pages as fit, with the same number of rows on each (one more on the first ones).
+void AddGroup(Group group, std::vector<Row> rows) {
+  const size_t n = rows.size(), parts = std::min(kMaxParts, (n + kMaxRows - 1) / kMaxRows);
+  if (!n) return;
+  size_t at = 0;
+  for (size_t part = 0; part < parts; ++part) {
+    const size_t take = n / parts + (part < n % parts ? 1 : 0);
+    g_pages.push_back({group, part, parts, std::vector<Row>(rows.begin() + at, rows.begin() + at + take)});
+    at += take;
   }
-  SetBarSize(item, (359u * 16) << 16 | uint32_t(kBarHeight * 16), 359.0f);
-  SetF32(Member(WithMember(extra, "grid x position"), "grid x position"), 125.5f - kShift + kGap + kBarHeight / 2);
-  if (const uint32_t row = NewRow(g, SetAt(rows, 1), item, 179.5f, 359.0f)) {
-    g.Append(rows, row);
-    g.Release(row);
-  }
-  g.Append(options, item);
-  g.Release(item);
-  // Every item def of ours holds the label; a count that stays flat over visits means no leak.
-  REXLOG_INFO("game_ui: added PC Settings to the Settings page {:08X} (first label held {} times)", settings_page,
-              g_labels[0] ? U32(g_labels[0] + 4) & 0x3FFFFF : 0);
-  return item;
+}
+
+const char16_t* Intern(std::u16string text) {
+  static std::set<std::u16string> texts;  // SetStringText keeps a buffer per pointer
+  return texts.insert(std::move(text)).first->c_str();
 }
 
 bool IsOurPage(uint32_t def) {
   const uint32_t title = TitleString(def);
-  for (uint32_t h : g_page_heads) {
-    if (title && h == title) return true;
+  for (const auto& group : g_heads) {
+    for (uint32_t h : group) {
+      if (title && h == title) return true;
+    }
   }
   return false;
 }
 
+uint32_t FindSprite(std::string_view name) {
+  static uint32_t cached = 0;
+  if (cached && U32(cached) == kVtSprite && Name(cached) == name) return cached;
+  return cached = FindNamed(kVtSprite, name);
+}
+
+// The Settings page's tiles become a 2x2 grid: General shrinks to the size of Audio, and our
+// Graphics tile (a clone of Controls with another picture) goes below it. The grid sorts by
+// columns: a "row" is a column, its y offset the column's centre and its height the column's width.
+bool LayOutTiles(GuestCalls& g, uint32_t settings_page) {
+  const uint32_t options = Member(settings_page, "menu options");
+  const uint32_t general = ByTitle(options, "Options_Item_General"), audio = ByTitle(options, "Options_AV_Controls");
+  const uint32_t controls = ByTitle(options, "Options_Controller_TitleButton");
+  const uint32_t grid = WithMember(Member(settings_page, "extra def data"), "rows");
+  const uint32_t columns = Member(grid, "rows");
+  if (!general || !audio || !controls || SetCount(columns) < 2) return false;
+  auto pos = [](uint32_t item) {
+    return Member(WithMember(Member(item, "extra def data"), "grid x position"), "grid x position");
+  };
+  auto f32 = [](uint32_t value_info) {
+    float f;
+    const uint32_t bits = U32(value_info + 0x20);
+    std::memcpy(&f, &bits, 4);
+    return f;
+  };
+  const uint32_t tile = g.Clone(controls);
+  if (!tile) return false;
+  g.SetRef(Member(tile, "title"), g_graphics_label);
+  const uint32_t extra = Member(tile, "extra def data");
+  OwnEntry(g, extra, "grid x position");
+  const uint32_t look = OwnEntry(g, extra, "image sprite");
+  // The Collection menu's Movies picture: a film reel, the game's closest picture to graphics.
+  if (const uint32_t sprite = FindSprite("UI_CollectionMenu_Image_(5)_Movies")) {
+    g.SetRef(Member(tile, "image"), sprite);
+    g.SetRef(Member(look, "image sprite"), sprite);
+  }
+  W32(Member(general, "button size") + 0x18, U32(Member(audio, "button size") + 0x18));
+  SetF32(pos(general), f32(pos(audio)));
+  const uint32_t first = SetAt(columns, 0), second = SetAt(columns, 1);
+  const float width = f32(Member(second, "row total height")), gap = f32(Member(grid, "item padding"));
+  SetF32(Member(first, "row total height"), width);
+  SetF32(Member(first, "row y offset"), f32(Member(second, "row y offset")) - width - (gap > 0 ? gap : 8.0f));
+  W32(Member(grid, "was finalized") + 0x20, 0);
+  g.Append(Member(first, "items"), tile);
+  g.Append(options, tile);
+  g.Release(tile);
+  return true;
+}
+
+void Rebuild(GuestCalls& g, const Parts& p, uint32_t settings_page) {
+  const uint32_t tiles = Member(settings_page, "menu options");
+  const uint32_t tile_of[kGroups] = {ByTitle(tiles, "Options_Item_General"), ByTitle(tiles, "Options_AV_Controls"),
+                                     ByTitle(tiles, "Options_Controller_TitleButton"), 0};
+  if (!LayOutTiles(g, settings_page)) return;
+  for (uint32_t i = SetCount(p.defs); i > 0; --i) {
+    if (IsOurPage(SetAt(p.defs, i - 1))) g.RemoveAt(p.defs, i - 1);
+  }
+  std::vector<Row> rows[kGroups];
+  for (uint32_t i = 0; i < SetCount(Member(p.general, "menu options")); ++i) {
+    rows[size_t(Group::kGeneral)].push_back({-1, SetAt(Member(p.general, "menu options"), i)});
+  }
+  for (uint32_t i = 0; i < SetCount(Member(p.audio, "menu options")); ++i) {
+    rows[size_t(Group::kAudio)].push_back({-1, SetAt(Member(p.audio, "menu options"), i)});
+  }
+  for (size_t i = 0; i < std::size(kSettings); ++i) rows[size_t(kSettings[i].group)].push_back({int(i)});
+  // The game's Controls page is a picture of the controller with no rows; it stays one link away.
+  rows[size_t(Group::kControls)].push_back({-1, 0, g_controller_label, TitleString(p.controls)});
+  g_pages.clear();
+  g_last_menu = 0;
+  g_custom_binds.clear();
+  if (ButtonLayout() == "custom") {
+    for (const char* pad : kPads) g_custom_binds[pad] = PadBind(pad);
+  }
+  for (size_t gi = 0; gi < kGroups; ++gi) AddGroup(Group(gi), std::move(rows[gi]));
+  for (Page& pg : g_pages) {
+    const size_t gi = size_t(pg.group);
+    std::u16string text = gi == size_t(Group::kGraphics) ? u"Graphics" : StringText(TitleString(tile_of[gi]));
+    if (pg.parts > 1) text += u" " + std::u16string(1, char16_t(u'1' + pg.part)) + u"/" + char16_t(u'0' + pg.parts);
+    SetStringText(g_heads[gi][pg.part], Intern(text));
+    BuildPage(g, p, pg);
+  }
+  for (size_t gi = 0; gi < kGroups; ++gi) {
+    if (tile_of[gi]) PointAt(g, tile_of[gi], g_heads[gi][0]);
+  }
+  PointAt(g, ByTitleString(tiles, g_graphics_label), g_heads[size_t(Group::kGraphics)][0]);
+  // Every item def of ours holds its label; a count that stays flat over visits means no leak.
+  const uint32_t sprite = U32(Member(ByTitleString(tiles, g_graphics_label), "image") + 0x1C);
+  REXLOG_INFO("game_ui: settings tiles on {:08X}, {} pages (first label held {} times, Graphics picture {:08X} {} times)",
+              settings_page, g_pages.size(), g_labels[0] ? U32(g_labels[0] + 4) & 0x3FFFFF : 0, sprite,
+              sprite ? U32(sprite + 4) & 0x3FFFFF : 0);
+}
+
+// A page of a group opens the next one in place: only a page opened from the Settings tiles stacks
+// the old menu, so B goes back up one level. Going up shows the last row of the page above.
+void SetPageFlags(GuestCalls& g, uint32_t root, uint32_t defs) {
+  const uint32_t menu = Target(Member(Target(Member(root, "current menu")), "menu def"));
+  if (menu == g_last_menu) return;
+  g_last_menu = menu;
+  const Page* cur = nullptr;
+  for (const Page& pg : g_pages) {
+    if (pg.def == menu) cur = &pg;
+  }
+  for (const Page& pg : g_pages) {
+    if (!pg.def || FindEntry(defs, pg.def) < 0) continue;
+    W32(Member(pg.def, "stacks old menu") + 0x20, cur ? 0 : 1);
+    const uint32_t options = Member(pg.def, "menu options");
+    const bool above = cur && cur->group == pg.group && pg.part < cur->part;
+    g.SetRef(Member(pg.def, "default menu option"), SetAt(options, above ? SetCount(options) - 1 : 0));
+  }
+}
+
 void Update(GuestCalls& g, uint32_t root) {
-  const uint32_t defs = Member(root, "menu page definitions");
-  const uint32_t settings_page = ByTitle(defs, "Options_PlayMenu_Title");
-  uint32_t general = 0;
-  for (uint32_t i = 0; i < SetCount(defs); ++i) {
-    const uint32_t def = SetAt(defs, i);
-    if (Name(TitleString(def)) == "Options_Item_General" && !IsOurPage(def)) general = def;
+  Parts p = {};
+  p.defs = Member(root, "menu page definitions");
+  const uint32_t settings_page = ByTitle(p.defs, "Options_PlayMenu_Title");
+  for (uint32_t i = 0; i < SetCount(p.defs); ++i) {
+    const uint32_t def = SetAt(p.defs, i);
+    if (Name(TitleString(def)) == "Options_Item_General" && !IsOurPage(def)) p.general = def;
   }
-  if (!settings_page || !general) return;
-  for (size_t i = 0; i < g_layout.size(); ++i) {
+  p.audio = ByTitle(p.defs, "Options_AV_Controls");
+  p.controls = ByTitle(p.defs, "Options_Controller_TitleButton");
+  if (!settings_page || !p.general || !p.audio || !p.controls) return;
+  if (!g_graphics_label) {
     // Labels are cloned from a key no page has ("Loading_Text"); headings from the General title.
-    if (!g_page_titles[i]) {
-      g_page_titles[i] = OwnString(g, SetAt(Member(settings_page, "exclude from stacks"), 0), g_layout[i].link_text.c_str());
+    const uint32_t key = SetAt(Member(settings_page, "exclude from stacks"), 0);
+    g_graphics_label = OwnString(g, key, u"Graphics");
+    g_controller_label = OwnString(g, key, u"Show controller");
+    for (auto& group : g_heads) {
+      for (uint32_t& h : group) h = OwnString(g, TitleString(p.general), u"");
     }
-    if (!g_page_heads[i]) g_page_heads[i] = OwnString(g, TitleString(general), g_layout[i].title.c_str());
-    if (!g_page_titles[i] || !g_page_heads[i]) return;
+    if (!g_graphics_label || !g_controller_label) return;
   }
-  uint32_t pc_item = ByTitleString(Member(settings_page, "menu options"), g_page_titles[g_top]);
-  const bool fresh = !pc_item;
-  if (fresh && !(pc_item = AddPcItem(g, settings_page))) return;
-  for (size_t i = 0; i < g_layout.size(); ++i) {
-    const uint32_t old = ByTitleString(defs, g_page_heads[i]);
-    // A new Settings page is a new visit: our pages from the last one show old values.
-    if (old && fresh) g.RemoveAt(defs, uint32_t(FindEntry(defs, old)));
-    if (!old || fresh) BuildPage(g, defs, general, pc_item, i);
+  // A new Settings page is a new visit: our pages from the last one show old values.
+  if (!ByTitleString(Member(settings_page, "menu options"), g_graphics_label)) {
+    p.toggle = ByTitle(Member(p.general, "menu options"), "Options_General_ShowForeign");
+    p.template_row = SetAt(Member(WithMember(Member(p.general, "extra def data"), "rows"), "rows"), 0);
+    p.tile = ByTitle(Member(settings_page, "menu options"), "Options_Item_General");
+    p.open_macro = SetAt(Member(p.tile, "button action macros"), 0);
+    if (!p.toggle || !p.template_row || !p.tile || Name(p.open_macro) != "Menu - Open Menu") {
+      REXLOG_WARN("game_ui: Settings pages {:08X} lack the items our pages are made from", settings_page);
+      return;
+    }
+    Rebuild(g, p, settings_page);
   }
+  SetPageFlags(g, root, p.defs);
 }
 
 // The shown option, from the item's Menu Item Info: extra data / toggle info / cur option.
@@ -444,13 +580,27 @@ void ReadChoice(GuestCalls& g) {
     return;
   }
   const Setting& s = kSettings[index];
+  const std::span<const Choice> choices = Choices(s);
   const int shown = ShownChoice(g_item_info);
-  if (shown < 0 || size_t(shown) >= s.choices.size() || size_t(shown) == CurrentChoice(s)) return;
+  if (shown < 0 || size_t(shown) >= choices.size() || size_t(shown) == CurrentChoice(s)) return;
   g_item_info = 0;
-  const std::string value = s.choices[shown].value;
+  const std::string value = choices[shown].value;
   // The page def outlives this visit; reopening it shows the new value.
   const uint32_t desc = WithMember(Member(def, "extra def data"), "toggled to option");
   g.SetRef(Member(desc, "toggled to option"), SetAt(Member(desc, "options"), uint32_t(shown)));
+  if (s.cvar == std::string_view(kButtonLayout)) {
+    // SaveSetting puts a new key first in its section, so the last pad written comes out on top.
+    for (auto it = std::rbegin(kPads); it != std::rend(kPads); ++it) {
+      const char* pad = *it;
+      const std::string bind = value == "standard" ? pad : value == "swap" ? PadSwapped(pad) : g_custom_binds[pad];
+      const std::string cvar = std::string("pad_bind_") + pad;
+      rex::cvar::SetFlagByName(cvar, bind);
+      const rex::cvar::FlagEntry* info = rex::cvar::GetFlagInfo(cvar);
+      if (info) SaveSetting(g_config_path, info->category, cvar, "\"" + bind + "\"");
+    }
+    REXLOG_INFO("game_ui: button layout = {} (pad_bind_a = {}, saved to {})", value, PadBind("a"), g_config_path.string());
+    return;
+  }
   if (s.restart) {
     g_pending[s.cvar] = value;
   } else {
@@ -467,9 +617,6 @@ void ReadChoice(GuestCalls& g) {
 
 void Install(const std::filesystem::path& config_path) {
   g_config_path = config_path;
-  g_top = AddGroup(g_layout, PageId::kTop);
-  g_page_titles.assign(g_layout.size(), 0);
-  g_page_heads.assign(g_layout.size(), 0);
   g_installed = true;
 }
 

@@ -21,9 +21,14 @@ std::string WithSetting(std::string text, std::string_view category, std::string
         if (eq != std::string_view::npos && line[eq] == '=') {
           // The cvar loader flattens tables, so the key is replaced wherever it is.
           const size_t vstart = text.find_first_not_of(" \t", start + eq + 1);
-          size_t vend = vstart < eol ? text.find_first_of(" \t#\r", vstart) : eol;
-          if (vend == std::string::npos || vend > eol) vend = eol;
           if (vstart >= eol) return text.insert(eol, " " + std::string(value));
+          size_t vend = text.find_first_of(" \t#\r", vstart);
+          if (const char q = text[vstart]; q == '"' || q == '\'') {
+            vend = vstart + 1;
+            while (vend < eol && text[vend] != q) vend += (q == '"' && text[vend] == '\\') ? 2 : 1;
+            ++vend;
+          }
+          if (vend == std::string::npos || vend > eol) vend = eol;
           return text.replace(vstart, vend - vstart, value);
         }
       }

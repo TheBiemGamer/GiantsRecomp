@@ -35,6 +35,26 @@ impl SettingDef {
     }
 }
 
+/// The row that stands for the 14 pad_bind_* cvars, as in src/game_ui/options_menu.cpp.
+pub const BUTTON_LAYOUT: &str = "button_layout";
+/// Controller buttons in the game's kPads order.
+const PADS: [&str; 14] = ["a", "b", "x", "y", "lb", "rb", "back", "start", "ls", "rs", "up", "down", "left", "right"];
+
+fn pad_swapped(pad: &str) -> &str {
+    match pad {
+        "a" => "b",
+        "b" => "a",
+        p => p,
+    }
+}
+
+impl SettingDef {
+    /// Choices to offer for the current value; Custom only shows when the file holds another mapping.
+    pub fn offered(&self, current: &str) -> Vec<&'static Choice> {
+        self.choices.iter().filter(|c| self.cvar != BUTTON_LAYOUT || c.value != "custom" || current == "custom").collect()
+    }
+}
+
 pub fn page_title(id: &str) -> &'static str {
     PAGES.iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or("Other")
 }
@@ -67,15 +87,36 @@ pub fn read_values(path: &Path) -> std::collections::HashMap<String, String> {
 }
 
 pub fn value_of(values: &std::collections::HashMap<String, String>, def: &SettingDef) -> String {
+    if def.cvar == BUTTON_LAYOUT {
+        let bind = |p: &str| values.get(&format!("pad_bind_{p}")).cloned().unwrap_or_else(|| p.to_string());
+        let standard = PADS.iter().all(|p| bind(p) == *p);
+        let swap = PADS.iter().all(|p| bind(p) == pad_swapped(p));
+        return (if standard { "standard" } else if swap { "swap" } else { "custom" }).to_string();
+    }
     values.get(def.cvar).cloned().unwrap_or_else(|| def.default.to_string())
+}
+
+/// The file text after setting one row, the way the game's menu writes it.
+pub fn with_row(text: String, def: &SettingDef, value: &str) -> String {
+    if def.cvar == BUTTON_LAYOUT {
+        if value != "standard" && value != "swap" {
+            return text;
+        }
+        // Reverse order as in the game: a new key goes first in its table, so pad_bind_a ends up on top.
+        return PADS.iter().rev().fold(text, |t, p| {
+            let bind = if value == "swap" { pad_swapped(p) } else { p };
+            with_setting(t, def.category, &format!("pad_bind_{p}"), &format!("\"{bind}\""))
+        });
+    }
+    let v = if def.string_value { format!("\"{value}\"") } else { value.to_string() };
+    with_setting(text, def.category, def.cvar, &v)
 }
 
 /// Writes one setting the way the game's menus do: replace the key wherever it is, else add it under
 /// its table. Comments and every other line stay as they are.
 pub fn save(path: &Path, def: &SettingDef, value: &str) -> std::io::Result<()> {
     let text = std::fs::read_to_string(path).unwrap_or_default();
-    let v = if def.string_value { format!("\"{value}\"") } else { value.to_string() };
-    let new = with_setting(text, def.category, def.cvar, &v);
+    let new = with_row(text, def, value);
     let tmp = path.with_extension("toml.tmp");
     std::fs::write(&tmp, new)?;
     std::fs::rename(tmp, path)
@@ -102,7 +143,18 @@ pub fn with_setting(mut text: String, category: &str, key: &str, value: &str) ->
                         text.insert_str(eol, &format!(" {value}"));
                         return text;
                     };
-                    let vend = text[vstart..eol].find([' ', '\t', '#', '\r']).map(|i| vstart + i).unwrap_or(eol);
+                    let q = text.as_bytes()[vstart];
+                    let vend = if q == b'"' || q == b'\'' {
+                        // A quoted value ends at its closing quote, so spaces and # inside it stay.
+                        let b = text.as_bytes();
+                        let mut e = vstart + 1;
+                        while e < eol && b[e] != q {
+                            e += if q == b'"' && b[e] == b'\\' { 2 } else { 1 };
+                        }
+                        (e + 1).min(eol)
+                    } else {
+                        text[vstart..eol].find([' ', '\t', '#', '\r']).map(|i| vstart + i).unwrap_or(eol)
+                    };
                     text.replace_range(vstart..vend, value);
                     return text;
                 }
@@ -155,11 +207,32 @@ mod tests {
 
     #[test]
     fn generated_list_matches_game() {
-        assert!(SETTINGS.len() >= 40);
+        assert!(SETTINGS.len() >= 30);
         assert!(SETTINGS.iter().any(|s| s.cvar == "resolution_scale" && s.category == "Graphics"));
-        let pad = SETTINGS.iter().find(|s| s.cvar == "pad_bind_a").unwrap();
-        assert_eq!(pad.default, "a");
+        assert!(SETTINGS.iter().any(|s| s.cvar == BUTTON_LAYOUT && s.page == "kControls"));
         let bloom = SETTINGS.iter().find(|s| s.cvar == "bloom_strength").unwrap();
         assert_eq!(bloom.choice_index(bloom.default), Some(2));
+    }
+
+    #[test]
+    fn replaces_quoted_value_with_spaces() {
+        let t = "[\"Graphics\"]\ncolor_grade = \"a b # c\" # note\n".to_string();
+        assert_eq!(with_setting(t, "Graphics", "color_grade", "\"off\""), "[\"Graphics\"]\ncolor_grade = \"off\" # note\n");
+    }
+
+    #[test]
+    fn button_layout_round_trip() {
+        let def = SETTINGS.iter().find(|s| s.cvar == BUTTON_LAYOUT).unwrap();
+        let none = std::collections::HashMap::new();
+        assert_eq!(value_of(&none, def), "standard");
+        assert_eq!(def.offered("standard").len(), 2);
+        let text = with_row(String::new(), def, "swap");
+        let values: std::collections::HashMap<String, String> =
+            text.parse::<toml::Table>().unwrap().values().flat_map(|t| t.as_table().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))).collect();
+        assert_eq!(values.len(), 14);
+        assert_eq!(values["pad_bind_a"], "b");
+        assert!(text.find("pad_bind_a").unwrap() < text.find("pad_bind_right").unwrap());
+        assert_eq!(value_of(&values, def), "swap");
+        assert_eq!(with_row(text.clone(), def, "custom"), text);
     }
 }

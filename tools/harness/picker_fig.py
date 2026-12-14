@@ -53,7 +53,7 @@ def open_library():
 
 def play(secs=25):
     time.sleep(secs)
-    g.cmd("input lx=0.0,ly=1.0 60")
+    g.cmd("input ly=1.0 60")
     time.sleep(3)
 
 

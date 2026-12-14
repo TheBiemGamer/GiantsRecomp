@@ -118,3 +118,19 @@ add_test(NAME xex_check_cli_argv COMMAND xex_check_cli_argv_test)
 add_executable(xex_check_exit_code_test tests/xex_check_exit_code_test.cpp)
 target_include_directories(xex_check_exit_code_test PRIVATE src)
 add_test(NAME xex_check_exit_code COMMAND xex_check_exit_code_test)
+
+add_executable(settings_file_test tests/settings_file_test.cpp src/game_ui/settings_file.cpp)
+target_include_directories(settings_file_test PRIVATE src)
+add_test(NAME settings_file COMMAND settings_file_test)
+
+# Text checks and the self-checks of the harness scripts; none starts the game.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+  add_test(NAME settings_docs COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/settings_check.py"
+           "${CMAKE_CURRENT_SOURCE_DIR}")
+  foreach(script health.py common.py "levels.py --selftest" "smoke.py --selftest" "crash_hunt.py --selftest")
+    separate_arguments(args UNIX_COMMAND "${script}")
+    list(POP_FRONT args file)
+    add_test(NAME harness_${file} COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/harness/${file}" ${args})
+  endforeach()
+endif()

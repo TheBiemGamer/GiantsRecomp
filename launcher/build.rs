@@ -108,16 +108,13 @@ fn rust_str(s: &str) -> String {
 }
 
 fn generate(table: &str, cvars: &HashMap<String, CvarDef>) -> String {
-    let enum_re = Regex::new(r"enum class PageId\s*\{([^}]*)\}").unwrap();
+    // The game's Settings tiles; the launcher shows one page per tile, titled after the enum name.
+    let enum_re = Regex::new(r"enum class Group\s*\{([^}]*)\}").unwrap();
     let page_ids: Vec<String> =
-        enum_re.captures(table).expect("PageId enum")[1].split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
-    let text_re = Regex::new(r"kPageText\[\]\s*=\s*\{([^}]*)\}").unwrap();
-    let page_text: Vec<String> = Regex::new(r#"u"((?:[^"\\]|\\.)*)""#)
-        .unwrap()
-        .captures_iter(&text_re.captures(table).expect("kPageText")[1])
-        .map(|c| unescape(&c[1]))
-        .collect();
-    assert_eq!(page_ids.len(), page_text.len(), "PageId and kPageText differ in length");
+        enum_re.captures(table).expect("Group enum")[1].split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    let page_text: Vec<String> = page_ids.iter().map(|id| id.trim_start_matches('k').to_string()).collect();
+    let layout_re = Regex::new(r#"kButtonLayout\s*=\s*"(\w+)""#).unwrap();
+    let layout_key = layout_re.captures(table).expect("kButtonLayout")[1].to_string();
 
     let choice_re = Regex::new(r"Choice\s+(k\w+)\[\]\s*=\s*\{((?:[^;])*?)\};").unwrap();
     let pair_re = Regex::new(r#"\{\s*u"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\}"#).unwrap();
@@ -128,7 +125,7 @@ fn generate(table: &str, cvars: &HashMap<String, CvarDef>) -> String {
         choices.insert(c[1].to_string(), list);
     }
 
-    let row_re = Regex::new(r#"\{\s*PageId::(k\w+)\s*,\s*u"((?:[^"\\]|\\.)*)"\s*,\s*"(\w+)"\s*,\s*(k\w+)\s*,\s*(true|false)\s*\}"#).unwrap();
+    let row_re = Regex::new(r#"\{\s*Group::(k\w+)\s*,\s*u"((?:[^"\\]|\\.)*)"\s*,\s*("\w+"|kButtonLayout)\s*,\s*(k\w+)\s*,\s*(true|false)\s*\}"#).unwrap();
     let settings_block = table.split("kSettings[]").nth(1).expect("kSettings");
     let mut out = String::new();
     writeln!(out, "pub const PAGES: &[(&str, &str)] = &[").unwrap();
@@ -138,8 +135,11 @@ fn generate(table: &str, cvars: &HashMap<String, CvarDef>) -> String {
     writeln!(out, "];\npub const SETTINGS: &[SettingDef] = &[").unwrap();
     let mut rows = 0;
     for r in row_re.captures_iter(settings_block) {
-        let cvar = &r[3];
-        let def = cvars.get(cvar).unwrap_or_else(|| panic!("no REXCVAR_DEFINE_* found for setting {cvar}"));
+        // The button layout row stands for the pad_bind_* cvars; it takes their table in the file.
+        let layout = &r[3] == "kButtonLayout";
+        let cvar = if layout { layout_key.as_str() } else { r[3].trim_matches('"') };
+        let pad = CvarDef { category: cvars.get("pad_bind_a").expect("pad_bind_a").category.clone(), default: "\"standard\"".into() };
+        let def = if layout { &pad } else { cvars.get(cvar).unwrap_or_else(|| panic!("no REXCVAR_DEFINE_* found for setting {cvar}")) };
         let list = choices.get(&r[4]).unwrap_or_else(|| panic!("no choice list {}", &r[4]));
         let label = unescape(&r[2]);
         let default = def.default.trim_matches('"').to_string();
@@ -162,7 +162,7 @@ fn generate(table: &str, cvars: &HashMap<String, CvarDef>) -> String {
     }
     writeln!(out, "];").unwrap();
     assert!(rows >= 10, "found only {rows} settings in settings_table.h; did its format change?");
-    let declared = settings_block.matches("PageId::").count();
+    let declared = settings_block.matches("Group::").count();
     assert_eq!(rows, declared, "parsed {rows} of {declared} settings rows in settings_table.h");
     out
 }

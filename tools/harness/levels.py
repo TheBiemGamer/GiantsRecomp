@@ -203,7 +203,7 @@ def run_level(level, a, out):
            "env", "SDL_VIDEODRIVER=x11", f"LD_LIBRARY_PATH={b.parent}:{ROOT}/thirdparty/rexglue-sdk/out/linux-amd64",
            "gamescope", "--backend", "headless", "-W", a.size.split("x")[0], "-H", a.size.split("x")[1], "--", str(b),
            "--game_data_root", str(farm), "--user_data_root", str(userdata),
-           "--audio_mute", "--physical_input=false",
+           "--audio_mute", "--physical_input=false", "--portal_mode=software",
            "--harness_socket", str(sock), "--log_file", str(log), *portal, *a.game_args]
     r = {"level": level, "kind": kind(level), "reached_gameplay": False, "gameplay_s": None, "crash": False,
          "hang": False, "exit_code": None, "frames": 0, "fps": None, "fps_gameplay": None, "max_stall_s": 0.0,
@@ -340,7 +340,7 @@ def contact_sheets(results, out):
         for i, r in enumerate(chunk):
             y = i * th
             dr.text((6, y + 6), f"{r['level']}\n{r['kind']}\n{status(r)}\ngameplay {r['gameplay_s']} s\n"
-                    f"warn {r['warnings']} err {r['errors']}", fill=(255, 255, 255))
+                    f"warn {r.get('warnings')} err {r.get('errors')}", fill=(255, 255, 255))
             for j, s in enumerate(r["shots"][:4]):
                 try:
                     img.paste(Image.open(out / s).convert("RGB").resize((tw, th)), (lw + j * tw, y))

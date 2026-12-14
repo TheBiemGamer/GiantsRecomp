@@ -112,7 +112,7 @@ impl App {
         let cfg = Config::load(&paths);
         let mut app = App {
             values: HashMap::new(),
-            page: settings::pages().first().copied().unwrap_or("kDisplay"),
+            page: settings::pages().first().copied().unwrap_or("kGeneral"),
             screen: if start_on_uninstall { Screen::Settings } else { Screen::Home },
             tab: if start_on_uninstall { Tab::Launcher } else { Tab::Game },
             checks: vec![],
@@ -673,8 +673,8 @@ impl App {
         let mut rows = column![].spacing(2);
         for (i, def) in SETTINGS.iter().enumerate().filter(|(_, d)| d.page == self.page) {
             let current = settings::value_of(&self.values, def);
-            let labels: Vec<String> = def.choices.iter().map(|c| c.text.to_string()).collect();
-            let selected = def.choice_index(&current).map(|i| labels[i].clone());
+            let labels: Vec<String> = def.offered(&current).iter().map(|c| c.text.to_string()).collect();
+            let selected = def.choice_index(&current).map(|i| def.choices[i].text.to_string());
             let picker = pick_list(labels.clone(), selected.or(Some(format!("{current} (custom)"))), move |label: String| {
                 let def = &SETTINGS[i];
                 let idx = def.choices.iter().position(|c| c.text == label).unwrap_or(0);
@@ -694,7 +694,7 @@ impl App {
             );
         }
         column![
-            text("The same list as Settings > PC Settings in the game. Changes save to your profile right away; the game reads them at start.").size(14),
+            text("The same settings as the General, Audio, Controls and Graphics tiles in the game's Settings menu. Changes save to your profile right away; the game reads them at start.").size(14),
             pages,
             container(rows).padding(12).width(Length::Fill).style(move |t: &Theme| card(t, Some(accent)))
         ]
