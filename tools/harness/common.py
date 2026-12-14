@@ -145,6 +145,9 @@ class Game:
         # its libraries next to it, and that folder comes first.
         libs = libs or os.path.dirname(self.binary) + ":" + os.path.join(ROOT, "thirdparty/rexglue-sdk/out/linux-amd64")
         env = dict(os.environ, SDL_VIDEODRIVER="x11", LD_LIBRARY_PATH=libs)
+        # The game saves menu settings next to its binary, not in the user data: undone in stop().
+        self.config = os.path.join(os.path.dirname(self.binary), "giantsrecomp.toml")
+        self.config_before = read_bytes(self.config)
         self.log = open(log_path, "w")
         self.proc = subprocess.Popen(
             ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G",
@@ -184,6 +187,24 @@ class Game:
                 os.killpg(self.proc.pid, signal.SIGKILL)
             self.proc.wait(10)
         self.log.close()
+        self.restore_config()
+
+    def restore_config(self):
+        if read_bytes(self.config) != self.config_before:
+            if self.config_before is None:
+                os.remove(self.config)
+            else:
+                with open(self.config, "wb") as f:
+                    f.write(self.config_before)
+
+
+def read_bytes(path):
+    """The file's bytes, or None if it does not exist."""
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
 
 
 class Ctl:
@@ -450,6 +471,15 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
         write_png(os.path.join(d, "a.png"), *img)
         assert read_png(os.path.join(d, "a.png")) == img
+        g = Game.__new__(Game)  # settings the game saved during a run are undone
+        g.config, g.config_before = os.path.join(d, "giantsrecomp.toml"), None
+        open(g.config, "w").write("x")
+        g.restore_config()
+        assert not os.path.exists(g.config)
+        g.config_before = b"a"
+        open(g.config, "w").write("b")
+        g.restore_config()
+        assert read_bytes(g.config) == b"a"
     black = (3, 2, bytes(18))
     assert abs(mean_diff(img, black) - sum(img[2]) / 18) < 1e-9
     assert shrink((4, 2, bytes(range(24))), 2) == (2, 1, bytes([0, 1, 2, 6, 7, 8]))

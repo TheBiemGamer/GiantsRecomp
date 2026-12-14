@@ -24,6 +24,7 @@ import fnmatch
 import json
 import os
 import random
+import signal
 import sys
 import time
 from pathlib import Path
@@ -152,6 +153,7 @@ def write_summary(a, recs):
 
 
 def main():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so the session's finally stops the game
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--minutes", type=float, default=30, help="time budget; the last session may run a few minutes over")
     ap.add_argument("--seed", type=int, default=None)

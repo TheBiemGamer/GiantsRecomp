@@ -119,9 +119,12 @@ class Session:
     def grid_to(self, element):
         """Moves focus on the library's 3x3 element grid to the card whose text starts with element."""
         end = time.time() + 20
-        while not self.m.state()["focus_text"] and time.time() < end:  # the grid takes focus after it shows
+        texts = []  # the grid takes focus and fills its cards a moment after it shows
+        while time.time() < end and not (self.m.state()["focus_text"] and any(t.startswith(element) for t in texts)):
             self.h.sleep(0.5)
-        texts = [i["text"] for i in self.m.items()]
+            texts = [i["text"] for i in self.m.items()]
+        if not any(t.startswith(element) for t in texts):
+            raise AssertionError(f"no grid card {element!r} in {texts}")
         for _ in range(6):
             cur = next((i for i, t in enumerate(texts) if t == self.m.state()["focus_text"]), -1)
             want = next(i for i, t in enumerate(texts) if t.startswith(element))
