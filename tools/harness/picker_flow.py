@@ -11,7 +11,7 @@ if flow == "hitch":
 g = boot(run, extra, 560 if os.environ.get("PICKER_SWAP2") or flow == "level" else 420, figures=os.environ.get("PICKER_FIGURES"))
 m = Mem(g)
 res = []
-OURS = ("Choose a Skylander", "Swap Skylander")
+OURS = ("Choose a Skylander", "Skylanders")
 
 
 def say(s):
