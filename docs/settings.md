@@ -74,6 +74,8 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | --- | --- | --- | --- |
 | `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. |
 | `fast_boot` | `true` | | Faster startup: the copyright screen closes as soon as the title screen is loaded, instead of staying for 6 seconds. |
+| `native_decompress` | `true` | | Faster loading: unpacks the game's compressed data with native PC code instead of the recompiled game code. The unpacked data is the same. |
+| `native_decompress_check` | `false` | | For testing `native_decompress`: runs both decoders on every block, logs any difference and keeps the game's own result. Loading is slower. |
 | `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
 | `game_step_floor_fix` | `true` | | Keeps the game at its normal speed above 120 FPS. The console game never moves time forward by less than 1/120 s per frame, so at a higher frame rate it runs too fast. Turn it off only to get the console behavior back. |
 | `frame_rate_motion_fix` | `true` | | Keeps the camera follow and attack lunges at the console's speed at any frame rate. The game moves them a fixed step per frame, so above 30 FPS the camera catches up too fast and attacks push the player too far. Turn it off only to get the console behavior back. |
