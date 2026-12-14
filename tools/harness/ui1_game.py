@@ -24,9 +24,13 @@ def make_fe_rom():
 class Game:
     def __init__(self, extra=(), exit_after=900, log="out/ui1/game.log"):
         rom = make_fe_rom()
-        self.lockf = open(LOCK, "w")
+        self.slot = None
         if not os.environ.get("GAME_SLOT_HELD"):  # set when started under gamelock.sh
-            fcntl.flock(self.lockf, fcntl.LOCK_EX)
+            # A functional slot; the old exclusive lock counted as a timing run and stalled other agents.
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import common
+            self.slot = common.lock()
+            self.slot.__enter__()
         if os.path.exists(SOCK):
             os.unlink(SOCK)
         env = dict(os.environ, SDL_VIDEODRIVER="x11",
@@ -78,4 +82,5 @@ class Game:
             self.proc.wait(20)
         except subprocess.TimeoutExpired:
             self.proc.kill()
-        fcntl.flock(self.lockf, fcntl.LOCK_UN)
+        if self.slot:
+            self.slot.__exit__(None, None, None)
