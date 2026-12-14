@@ -46,6 +46,9 @@ constexpr Choice kAniso[] = {{u"Game", "-1"}, {u"Off", "0"}, {u"2x", "2"},
                              {u"4x", "3"},    {u"8x", "4"},  {u"16x", "5"}};
 constexpr Choice kBloom[] = {{u"Off", "0"}, {u"0.5", "0.5"}, {u"1.0", "1"}, {u"1.5", "1.5"},
                              {u"2.0", "2"}, {u"2.5", "2.5"}, {u"3.0", "3"}};
+constexpr Choice kButtonIcons[] = {{u"Auto", "auto"}, {u"Xbox", "xbox"}, {u"PlayStation", "playstation"},
+                                   {u"Nintendo", "nintendo"}};
+constexpr Choice kScene[] = {{u"Native", "native"}, {u"Console", "console"}};
 constexpr Choice kColour[] = {{u"Off", "off"},   {u"Vivid", "vivid"},  {u"Warm", "warm"},
                               {u"Cool", "cool"}, {u"Custom", "custom"}};
 constexpr Choice kSkipButton[] = {{u"Off", "off"}, {u"Start", "start"}, {u"A", "a"}, {u"Both", "start_or_a"}};
@@ -60,8 +63,8 @@ struct Setting {
 };
 const Setting kSettings[] = {
     {PageId::kDisplay, u"Render scale (restart)", "resolution_scale", kScale, true},
+    {PageId::kDisplay, u"3D res. (restart)", "scene_resolution", kScene, true},
     {PageId::kDisplay, u"FPS limit (restart)", "frame_rate_limit", kFps, true},
-    {PageId::kDisplay, u"Fix speed at high FPS", "game_step_floor_fix", kOnOff, false},
     {PageId::kDisplay, u"Fit picture to window", "present_use_actual_aspect", kOnOff, false},
     {PageId::kDisplay, u"Show performance", "perf_overlay", kOnOff, false},
     {PageId::kGraphics, u"Filtering (restart)", "anisotropic_override", kAniso, true},
@@ -75,10 +78,12 @@ const Setting kSettings[] = {
     {PageId::kControls, u"Movie skip button", "movie_skip_button", kSkipButton, false},
     {PageId::kControls, u"A skips story movies", "movie_skip_with_a", kOnOff, false},
     {PageId::kControls, u"Skip any cutscene", "cutscene_skip_always", kOnOff, false},
+    {PageId::kControls, u"Button icons", "button_prompts", kButtonIcons, false},
     {PageId::kGame, u"Skip intro movies", "skip_intro", kOnOff, false},
     {PageId::kGame, u"Skip opening movie", "skip_opening_movie", kOnOff, false},
     {PageId::kGame, u"Faster startup", "fast_boot", kOnOff, false},
     {PageId::kGame, u"Nightmare from start", "nightmare_from_start", kOnOff, false},
+    {PageId::kGame, u"Fix speed at high FPS", "game_step_floor_fix", kOnOff, false},
 };
 
 // Rows of the General page in the pause menu: 49 high, 8 apart. The title screen's page has one
