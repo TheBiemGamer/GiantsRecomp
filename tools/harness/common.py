@@ -151,7 +151,8 @@ class Game:
             if not d.isdigit():
                 continue
             try:
-                if (os.readlink(f"/proc/{d}/exe") == self.binary
+                # A rebuild during the run replaces the file; the link then ends in " (deleted)".
+                if (os.readlink(f"/proc/{d}/exe").removesuffix(" (deleted)") == self.binary
                         and os.readlink(f"/proc/{d}/cwd") == ROOT
                         and os.getsid(int(d)) == self.proc.pid):
                     return int(d)
