@@ -23,7 +23,8 @@ def make_fe_rom():
 
 class Game:
     def __init__(self, extra=(), exit_after=900, log="out/ui1/game.log"):
-        rom = make_fe_rom()
+        # UI_LEVEL=1 boots rom/ as it is (Level 213, portal prompt) instead of the front end.
+        rom = os.path.join(ROOT, "rom") if os.environ.get("UI_LEVEL") else make_fe_rom()
         self.slot = None
         if not os.environ.get("GAME_SLOT_HELD"):  # set when started under gamelock.sh
             # A functional slot; the old exclusive lock counted as a timing run and stalled other agents.
@@ -36,7 +37,7 @@ class Game:
         env = dict(os.environ, SDL_VIDEODRIVER="x11",
                    LD_LIBRARY_PATH=os.path.join(ROOT, "thirdparty/rexglue-sdk/out/linux-amd64"))
         cmd = ["gamescope", "--backend", "headless", "-W", "1280", "-H", "720", "--",
-               os.environ.get("GIANTS_BIN", os.path.join(ROOT, "out/build/rel/giantsrecompiled")), "--audio_mute", "--physical_input=false",
+               os.environ.get("GIANTS_BIN", os.path.join(ROOT, "out/build/rel/giantsrecompiled")), "--audio_mute", "--physical_input=false", "--portal_mode=software",
                "--game_data_root", rom, *([] if os.environ.get("UI_NO_SKIP_INTRO_FLAG") else ["--skip_intro=false"]),
                "--harness_socket", SOCK,
                "--user_data_root", os.path.join(ROOT, "out", "userdata", os.environ.get("UI_RUN_NAME", "ui_session")),

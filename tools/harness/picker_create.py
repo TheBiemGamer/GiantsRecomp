@@ -24,13 +24,22 @@ def card_in(grid, name, pad="input"):
 
 
 def open_item(title):
-    if m.name(m.path(root, ["current menu", "menu def", "title"])) != "Game Paused":
-        g.cmd("input start 6")
-        time.sleep(3)
-    seek(lambda: focus() == title, "input", ("right", "left") if title.startswith("Create") else ("left", "right"), 8)
-    say(f"pause focus '{focus()}'")
-    g.cmd("input a 6")
-    took = wait_page("Sky2CollectionMenu_Title")
+    """A prompt opens the library grid by itself; B there shows the prompt, and START the pause menu."""
+    if wait_page("Sky2CollectionMenu_Title", 4) >= 0:
+        if title == "Choose a Skylander":
+            say("grid opened by the prompt")
+            time.sleep(2)
+            return
+        press("b", 3)
+    for _ in range(2):
+        if m.name(m.path(root, ["current menu", "menu def", "title"])) != "Game Paused":
+            g.cmd("input start 6")
+            time.sleep(3)
+        seek(lambda: focus() == title, "input", ("right", "left") if title.startswith("Create") else ("left", "right"), 8)
+        say(f"pause focus '{focus()}'")
+        g.cmd("input a 6")
+        if (took := wait_page("Sky2CollectionMenu_Title")) >= 0:
+            break
     time.sleep(2)
     say(f"grid shown {took:.1f}s after A on {title}")
 
@@ -84,9 +93,8 @@ else:
     dump("create_grid")
     create("Fire", "Collection_MinionIcon_105")
     shot("after_create_fire")
+    open_item("Create a Skylander")
     create("Life", "Collection_MinionIcon_112")
-    press("b", 4)
-    state("B on the create grid")
     res.extend("file after: " + f for f in files())
     open_item("Choose a Skylander")
     state("library grid")
@@ -104,11 +112,9 @@ else:
     shot("library_air")
     press("b", 3)
     pick("Fire", "Collection_MinionIcon_105")
-    press("b", 4)
-    state("B after the pick")
     for i in range(3):
         time.sleep(8)
-        g.cmd("input lx=0.0,ly=1.0 60")
+        g.cmd("input ly=1.0 60")
         time.sleep(2)
         state(f"play {10 * (i + 1)}s")
         shot(f"play_{10 * (i + 1)}s")

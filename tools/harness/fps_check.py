@@ -48,7 +48,7 @@ def launch(exe_dir, rate, opts, work, out):
             f"LD_LIBRARY_PATH={lib}", "SDL_VIDEODRIVER=x11", str(exe_dir / "giantsrecompiled"),
             "--resolution", opts.get("res", "1280x720"), "--resolution_scale", opts.get("scale", "1"),
             "--frame_rate_limit", str(rate), f"--game_step_floor_fix={opts.get('fix', 'true')}",
-            f"--frame_rate_motion_fix={opts.get('motion', 'true')}", "--audio_mute", "--physical_input=false", "--skip_intro", "--game_clock_log", "true", "--harness_socket", str(sock),
+            f"--frame_rate_motion_fix={opts.get('motion', 'true')}", "--audio_mute", "--physical_input=false", "--portal_mode=software", "--skip_intro", "--game_clock_log", "true", "--harness_socket", str(sock),
             "--user_data_root", str(ROOT / "out/userdata" / Path(out).stem),
             "--portal_mode=software", "--portal_figure", str(fig), "--log_file", str(log), *opts.get("extra", "").split()]
     proc = subprocess.Popen(["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", *args], cwd=ROOT,

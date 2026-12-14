@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 #include <rex/ppc/context.h>
 
@@ -13,6 +14,7 @@ namespace giantsrecomp::game_ui {
 constexpr uint32_t kVtScriptStructure = 0x820E1038;
 constexpr uint32_t kVtScriptReference = 0x820DF750;
 constexpr uint32_t kVtStringInfo = 0x820DD548;
+constexpr uint32_t kVtSprite = 0x820E22E8;
 
 // Guest memory reads that return 0 / "" on an unmapped or misaligned address.
 uint32_t U32(uint32_t addr);
@@ -28,6 +30,12 @@ inline uint32_t Target(uint32_t ref) { return ref ? U32(ref + 0x1C) : 0; }
 
 uint32_t SetCount(uint32_t set);
 uint32_t SetAt(uint32_t set, uint32_t i);
+
+// The UTF-16 text a StringInfo shows.
+std::u16string StringText(uint32_t string_info);
+
+// An object with this vtable and name, found by a heap scan; 0 if none.
+uint32_t FindNamed(uint32_t vtable, std::string_view name);
 
 // The live "menu control data" structure; scans the heap until found. With scan false, only the cached one.
 uint32_t MenuRoot(bool scan = true);

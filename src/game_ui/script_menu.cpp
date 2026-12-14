@@ -86,6 +86,31 @@ uint32_t Path(uint32_t s, std::initializer_list<const char*> names) {
 uint32_t SetCount(uint32_t set) { return set ? U32(U32(set + 0x18) + 8) : 0; }
 uint32_t SetAt(uint32_t set, uint32_t i) { return U32(U32(U32(set + 0x18) + 0x14) + 4 * i); }
 
+std::u16string StringText(uint32_t string_info) {
+  std::u16string text;
+  const uint32_t buf = U32(string_info + 0x18);
+  for (uint32_t i = 0; buf && Valid(buf + 2 * i) && i < 64; ++i) {
+    const char16_t c = char16_t(load_and_swap<uint16_t>(Base() + buf + 2 * i));
+    if (!c) break;
+    text += c;
+  }
+  return text;
+}
+
+uint32_t FindNamed(uint32_t vtable, std::string_view name) {
+  uint8_t* base = Base();
+  for (uint32_t a = 0xA0000000; a < 0xC0000000; a += 4) {
+    if ((a & 0xFFF) == 0 && !Mapped(a)) {
+      a += 0xFFC;
+      continue;
+    }
+    if (load_and_swap<uint32_t>(base + a) != vtable) continue;
+    const uint32_t np = load_and_swap<uint32_t>(base + a + 8);
+    if (np >= 0x80000000 && CStr(np) == name) return a;
+  }
+  return 0;
+}
+
 uint32_t MenuRoot(bool scan) {
   static uint32_t root = 0;
   if (root && U32(root) == kVtScriptStructure) return root;
