@@ -7,6 +7,7 @@
 // game's own carousels list every character, and A writes a new blank figure file. A portal figure's
 // page also deletes its file (moved to Backups/Deleted; the library lists it to restore), restores
 // one of its backups, and renames it in the game's own nickname keyboard (Skylander Info > Manage).
+// With no real portal, the portal prompt opens the element grid by itself (portal_open_figures).
 
 #include "game_ui/portal_picker.h"
 
@@ -19,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/memory/utils.h>
 #include <rex/system/kernel_state.h>
@@ -35,8 +37,14 @@
 #include "portal/utf8_path.h"
 #include "portal_rex/portal_rex.h"
 
+REXCVAR_DEFINE_BOOL(portal_open_figures, true, "Portal",
+                    "Open figures when no portal: when the game asks for a Skylander and no real portal is "
+                    "connected, the figure library opens by itself");
+
 namespace giantsrecomp::game_ui {
 namespace {
+
+constexpr uint32_t kVtMacroSpec = 0x820DFE40;  // a macro with its parameters ("Menu - Close Menu")
 
 constexpr uint32_t kFnListRemove = 0x822593D0;  // (list, index)
 constexpr uint32_t kVtScriptValue = 0x820DF500;
@@ -79,6 +87,15 @@ enum class RenameStep { kOpenInfo, kAddKeyboard, kKeyboardShown } g_rename_step 
 uint32_t g_change_name = 0;      // "Manage - Change Name", run from the update set below for one tick
 uint32_t g_update_controls = 0;  // "System Update Controls", whose "update macros" run every tick
 auto g_rename_t0 = std::chrono::steady_clock::time_point();
+// The element grid opened by the portal prompt itself (portal_open_figures).
+enum class AutoOpen { kIdle, kQueued, kDone } g_auto = AutoOpen::kIdle;
+// While the prompt's grid is open, START opens no pause menu: one stacked on it took the next Collection load, and
+// the first grid stayed on screen without its art after the pick. 0 when we did not set it.
+uint32_t g_pause_off = 0;
+std::string g_auto_state;  // the portal state it opened in; the next state that asks for a figure opens it again
+auto g_auto_t0 = std::chrono::steady_clock::time_point();
+uint32_t g_auto_macro = 0;  // the queued "Pause Menu - Toy Collection Screen"
+
 
 // The game's Collection (misc/UI_Collection_Champions.bld) while our pause item has it open: the game
 // loads the archive and frees it when its element grid closes ("Sky2Collection Main - Shutdown").
@@ -642,6 +659,18 @@ bool AddFileButtons(GuestCalls& g, const Source& src, uint32_t page, uint32_t sc
   return true;
 }
 
+std::vector<FileEntry> ScanFiles() {
+  std::vector<FileEntry> files;
+  for (const auto& figure : skylanders::portal::ScanFigureCatalog(FiguresDir())) {
+    if (Hybrid() && UnderReal(figure.path)) continue;
+    const auto data = skylanders::portal::LoadFigureFile(figure.path);
+    const uint16_t id = data ? skylanders::portal::ReadFigureId(*data) : uint16_t(0xFFFF);
+    const uint16_t variant = data ? skylanders::portal::ReadFigureVariant(*data) : uint16_t(0);
+    files.push_back({figure.path, figure.display_name, id, variant, GameElement(id, variant)});
+  }
+  return files;
+}
+
 // Logs why the pages were not built, once per reason: AddPauseItem retries every frame.
 bool NoPages(const char* why) {
   static const char* last = nullptr;
@@ -663,15 +692,7 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
   if (src.open_index < 0) return NoPages("the Collections item opens no page");
   if (!g_title && !(g_title = NewTitle(g, TitleOf(item_src), u"Skylanders"))) return NoPages("could not clone the title");
 
-  std::vector<FileEntry> files;
-  for (const auto& figure : skylanders::portal::ScanFigureCatalog(FiguresDir())) {
-    if (Hybrid() && UnderReal(figure.path)) continue;
-    const auto data = skylanders::portal::LoadFigureFile(figure.path);
-    const uint16_t id = data ? skylanders::portal::ReadFigureId(*data) : uint16_t(0xFFFF);
-    const uint16_t variant = data ? skylanders::portal::ReadFigureVariant(*data) : uint16_t(0);
-    files.push_back({figure.path, figure.display_name, id, variant, GameElement(id, variant)});
-  }
-  g_files = files;
+  g_files = ScanFiles();
   g_close_menu = src.close_menu;
   g_choices.clear();
   g_pages.clear();
@@ -717,7 +738,7 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
     g_choices.push_back(c);
   }
   g_portal_buttons = g_choices.size();
-  if (!AddFileButtons(g, src, library, scroll, art, files, -1)) return NoPages("could not clone a file button");
+  if (!AddFileButtons(g, src, library, scroll, art, g_files, -1)) return NoPages("could not clone a file button");
   for (const auto& path : Trashed()) {
     const auto data = skylanders::portal::LoadFigureFile(path);
     if (!data) continue;
@@ -798,7 +819,7 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
         more.push_back(list);
       }
     }
-    if (!AddFileButtons(g, src, page, scroll, art, files, s.slot)) return NoPages("could not clone a slot page");
+    if (!AddFileButtons(g, src, page, scroll, art, g_files, s.slot)) return NoPages("could not clone a slot page");
     g.SetRef(Member(page, "default menu option"), remove.item_def);
     g_pages.push_back(page);
   }
@@ -806,7 +827,7 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
   for (uint32_t page : g_pages) g.Append(defs, page);
   SetPortraits(g, art);
   REXLOG_INFO("portal picker: library {:08X} with {} on the portal and {} files, {} slot pages", library,
-              g_portal_buttons, files.size(), slot_pages.size());
+              g_portal_buttons, g_files.size(), slot_pages.size());
   return true;
 }
 
@@ -955,7 +976,7 @@ void HintAtPrompt() {
       return;
     }
     plain = Text(text);
-    hint = plain + u" Press START to choose a Skylander.";
+    hint = plain + u" Press START, then pick Choose a Skylander.";
   }
   if (text == 1) return;
   const uint32_t versus = g_art.versus && Still(g_art.versus, g_art.versus_vt, "Versus_Mode") ? U32(g_art.versus + 0x20) : 0;
@@ -1152,7 +1173,10 @@ void RewriteGrid(GuestCalls& g, uint32_t grid) {
         continue;
       }
       const uint32_t open = g_open_src && g_open_macro && Page() ? g.Clone(g_open_src) : 0;
-      if (!open) continue;
+      if (!open) {
+        ClearSet(Member(item, "button action macros"));  // opened from the prompt before any pause: no page yet
+        continue;
+      }
       g.SetRef(Member(open, "open menu"), g_title);
       g.Append(Member(item, "extra def data"), open);
       SetOnly(Member(item, "button action macros"), g_open_macro);
@@ -1252,6 +1276,8 @@ void UpdateCollection(GuestCalls& g, uint32_t defs) {
 // The game frees the archive after this; nothing of ours points into it.
 void EndCollection() {
   if (g_library) REXLOG_INFO("portal picker: Collection closed");
+  if (g_pause_off && Still(g_pause_off, kVtScriptValue, "pause disabled")) W32(g_pause_off + 0x20, 0);
+  g_pause_off = 0;
   g_library = false;
   g_create = false;
   g_lent.clear();
@@ -1351,6 +1377,116 @@ void Rename(GuestCalls& g, uint32_t root, const std::string& macro) {
   g_rename_player = -1;
 }
 
+// ---- The element grid opened by the portal prompt itself (portal_open_figures).
+
+bool PromptPage(uint32_t root) {
+  const std::string title = Name(Path(root, {"current menu", "menu def", "title"}));
+  return title == "PortalPrompt_AtoJoin" || title == "< Join Game";
+}
+
+// The portal state machine's state ("Portal Control - Portal - 0 - Idle P1 Only"), empty when there is none.
+std::string PortalState() {
+  const uint32_t manager = Target(Member(PortalData(), "portal manager"));
+  uint32_t state = Target(Member(manager, "current state"));
+  if (!state) state = Target(Member(manager, "current state name"));
+  std::string name = Name(state);
+  if (name.empty() && state) {
+    for (char16_t c : Text(state)) name += c < 0x80 ? char(c) : '?';
+  }
+  return name;
+}
+
+// The game waits for a figure for a player. Not "Portal - 0 - Idle", where a battle level offers a figure already on
+// the portal ("Press A to use this Skylander, or choose another").
+bool WantsFigure(const std::string& state) {
+  if (state.empty()) return OccupiedSlots().empty();
+  // Not "Idle P2 Only": a battle's player 2 carousel loops on guest access violations (read of 0x8).
+  return state.ends_with("Idle P1 Only");
+}
+
+// The prompt runs the game's own Collections > Skylanders load, as our pause item does: "Pause Menu - Toy
+// Collection Screen" from "System Update Controls" "update macros" (Rename's way), taken out once it ran. Once per
+// prompt: backing out of the grid shows the prompt, and the next prompt opens it again. Also in battle levels,
+// whose figure screen opens no pause menu.
+void AutoOpenAtPrompt(GuestCalls& g, uint32_t root, const std::string& macro) {
+  const auto now = std::chrono::steady_clock::now();
+  const uint32_t update = Member(g_update_controls, "update macros");
+  if (g_auto == AutoOpen::kQueued) {
+    const bool ran = macro == "Pause Menu - Toy Collection Screen";
+    if (!ran && now - g_auto_t0 < std::chrono::seconds(3)) return;
+    if (const int index = IndexOf(update, g_auto_macro); index >= 0) g.RemoveAt(update, uint32_t(index));
+    if (ran) {
+      g_library = true;
+      g_create = false;
+      g_load_t0 = g_auto_t0;
+      g_pause_off = FindNamed(kVtScriptValue, "pause disabled");
+      if (g_pause_off && !U32(g_pause_off + 0x20)) W32(g_pause_off + 0x20, 1);
+      else g_pause_off = 0;
+      REXLOG_INFO("portal picker: the prompt opened the Collection (pause disabled {:08X})", g_pause_off);
+    } else {
+      REXLOG_WARN("portal picker: the prompt's Collection load did not run");
+    }
+    g_auto = AutoOpen::kDone;
+    return;
+  }
+  if (!REXCVAR_GET(portal_open_figures)) {
+    g_auto = AutoOpen::kIdle;
+    return;
+  }
+  // The picker's one heap scan can run before a battle level sets "portal control data"; without it every prompt
+  // looks like an empty portal. Looked for again while a prompt shows, at most every 2 s.
+  if (!PortalData() && PromptPage(root)) {
+    static auto next = std::chrono::steady_clock::time_point();
+    if (now >= next) {
+      next = now + std::chrono::seconds(2);
+      uint32_t found = 0;
+      ScanHeap([&](uint32_t a, uint32_t vt) {
+        return vt == kVtScriptReference && Name(a) == "portal control data" && Target(a) && (found = a);
+      });
+      g_art.portal = found;
+      REXLOG_INFO("portal picker: portal control data {:08X}", found);
+    }
+  }
+  // A battle level's P2 prompt follows P1's pick without the prompt ending in between.
+  const std::string state = PortalState();
+  if (!Waiting() || (g_auto == AutoOpen::kDone && !g_library && state != g_auto_state)) {
+    g_auto = AutoOpen::kIdle;
+    g_auto_state.clear();
+    g_auto_t0 = {};
+    return;
+  }
+  const bool real = Hybrid() && skylanders::RealPortalConnected();
+  if (g_auto != AutoOpen::kIdle || real || g_library || g_rename_player >= 0) return;
+  const bool settled = PromptPage(root) && !SetCount(Member(root, "current page animations")) &&
+                       SetCount(Member(root, "current menus")) <= 1 && WantsFigure(state);
+  if (!settled) {
+    g_auto_t0 = {};
+    return;
+  }
+  if (g_auto_t0 == std::chrono::steady_clock::time_point()) g_auto_t0 = now;
+  if (now - g_auto_t0 < std::chrono::milliseconds(700)) return;
+  if (!Still(g_update_controls, kVtScriptStructure, "System Update Controls")) {
+    g_update_controls = FindNamed(kVtScriptStructure, "System Update Controls");
+  }
+  if (!Still(g_auto_macro, kVtMacroSpec, "Pause Menu - Toy Collection Screen")) {
+    g_auto_macro = FindNamed(kVtMacroSpec, "Pause Menu - Toy Collection Screen");
+  }
+  if (!Still(g_close_menu, kVtMacroSpec, "Menu - Close Menu")) g_close_menu = FindNamed(kVtMacroSpec, "Menu - Close Menu");
+  const uint32_t set = Member(g_update_controls, "update macros");
+  if (!set || !g_auto_macro || !g_close_menu) {
+    REXLOG_WARN("portal picker: prompt: update {:08X} load {:08X} close {:08X} not found", set, g_auto_macro, g_close_menu);
+    g_auto = AutoOpen::kDone;
+    return;
+  }
+  // The carousels list these; without a pause menu opened yet BuildPages has not read them.
+  g_files = ScanFiles();
+  g.Append(set, g_auto_macro);
+  g_auto = AutoOpen::kQueued;
+  g_auto_state = state;
+  g_auto_t0 = now;
+  REXLOG_INFO("portal picker: the prompt opens the Collection ({} figure files, '{}')", g_files.size(), state);
+}
+
 // Puts a figure file in `slot` (-1: the slot a pick fills).
 void Place(const std::filesystem::path& file, int slot) {
   if (slot < 0) slot = TargetSlot();
@@ -1433,7 +1569,7 @@ void Accept(const Choice& c) {
 }  // namespace
 
 void PortalPickerOnMacro(PPCContext& ctx, uint8_t* base, uint32_t root, uint32_t macro, bool accept) {
-  if (accept && Page()) {
+  if (accept) {
     const uint32_t item = Path(root, {"item info scratch", "item def"});
     for (const auto* list : {&g_choices, &g_coll_choices}) {
       for (const Choice& c : *list) {
@@ -1456,6 +1592,12 @@ void PortalPickerOnMacro(PPCContext& ctx, uint8_t* base, uint32_t root, uint32_t
   if (g_rename_player >= 0 && !g_unpause) {
     GuestCalls g(ctx, base);
     Rename(g, root, name);
+  }
+  if (g_auto == AutoOpen::kQueued || name == "Menu - Control Menus") {
+    if (Wanted()) {
+      GuestCalls g(ctx, base);
+      AutoOpenAtPrompt(g, root, name);
+    }
   }
   if (name == "Sky2Collection Main - Shutdown") {
     if (!g_lent.empty()) {
