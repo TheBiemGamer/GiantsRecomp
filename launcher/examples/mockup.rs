@@ -1,6 +1,6 @@
 //! Design mockups of the launcher screens with sample data.
 //! `MOCKUP_SHOTS=<dir>` saves every screen in light and dark as PPM and exits.
-//! `MOCKUP_ART=<jpg>` shows that picture behind Home (the launcher would read it from the player's disc).
+//! `MOCKUP_ART=<jpg>` shows that picture on Home and `MOCKUP_LOGO=<png>` in the header (the launcher reads both from the player's disc).
 
 #[path = "../src/look.rs"]
 mod look;
@@ -189,21 +189,16 @@ impl Mock {
 // ---------- shared pieces ----------
 
 fn top_bar(p: Pal, screen: Screen, wizard: bool, logo: Option<image::Handle>) -> El<'static> {
-    let plain = container(text("G").font(DISPLAY).size(34).color(p.on_gold))
-        .center(54)
-        .style(move |_| container::Style {
-            background: Some(p.gold.into()),
-            border: Border { radius: 12.0.into(), width: 2.0, color: p.gold_edge },
-            ..Default::default()
-        });
-    // nxeslot.jpg is 420x320 with the logo in the middle; the crop drops the empty sky above and below.
-    let mark: El = match logo {
-        Some(h) => container(image(h).crop(iced::Rectangle { x: 10, y: 52, width: 400, height: 206 }).width(97).height(50).border_radius(10.0))
-            .padding(2)
-            .style(move |_| container::Style { border: Border { radius: 12.0.into(), width: 2.0, color: p.gold_edge }, ..Default::default() })
-            .into(),
-        None => plain.into(),
+    // The gold square stays; once the game files are in, the disc's 64x64 icon fills it.
+    let inner: El = match logo {
+        Some(h) => image(h).width(50).height(50).content_fit(iced::ContentFit::Cover).border_radius(10.0).into(),
+        None => text("G").font(DISPLAY).size(34).color(p.on_gold).into(),
     };
+    let mark = container(inner).center(54).style(move |_| container::Style {
+        background: Some(p.gold.into()),
+        border: Border { radius: 12.0.into(), width: 2.0, color: p.gold_edge },
+        ..Default::default()
+    });
     let brand = row![mark, text("GiantsRecomp").font(DISPLAY).size(28).color(p.on_sky)].spacing(12).align_y(Alignment::Center);
     let music_on = !matches!(screen, Screen::Welcome | Screen::Disc);
     let music = container(
