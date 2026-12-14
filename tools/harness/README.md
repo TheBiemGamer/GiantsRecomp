@@ -94,21 +94,58 @@ Pass game options as `--name=value`. The `--name value` form is not parsed for c
 
 `capture.py --trace <first:last>` logs the player position every frame, to find where two runs part.
 
+## Driving a running game (gamectl)
+
+`gamectl.py` starts a game in a slot and keeps it running, so each step is one short command (or MCP tool call) instead of a hand-written script. The run quits by itself after `--exit` seconds (default 600).
+
+```sh
+G="python3 tools/harness/gamectl.py --run my-run"
+$G start [--level] [--seed-save [dir]] [--figure dump] [--exit s] [-- game options]
+$G menu title                  # boot to the title screen's main menu
+$G menu general                # Settings > General (from the title main menu or the pause menu)
+$G menu items                  # key and text of each item on the open page
+$G shot out/my.png --width 640
+$G stop
+```
+
+| Command | Does |
+|---|---|
+| `start` | Takes a functional slot in a background process and boots the title screen (`--level`: the level in `rom/alchemy.xml`). Fresh `out/userdata/<run>`; `--seed-save` copies the story save from `~/.local/share/giantsrecomp` in. `out/figure.src.dump` goes on the portal unless `--figure ''`. Files in `out/gamectl/<run>/`, the game log in `game.log`. |
+| `stop` | Quits the game and frees the slot. |
+| `status`, `pause`, `resume`, `step n`, `input spec [frames]`, `input2 spec [frames]` (the second pad, with `--harness_pad2`), `peek`, `poke`, `watch`, `hits`, `unwatch`, `set cvar value` | The `--harness_socket` commands as they are. |
+| `run-to frame`, `shot [path]`, `read addr [type] [count]`, `write addr type values...`, `state` | Pause at a frame, PNG of the last frame, typed big-endian reads and writes, script clock and player position. |
+| `menu state` | Open page, focused item and its text. Empty while no menu is open. |
+| `menu items` | Items of the open page. Our native toggles share the key of the item they are cloned from; tell them apart by text. |
+| `menu title`, `story [slot]`, `pause`, `settings`, `general`, `pc` | Title main menu; into gameplay on a save slot (seed a save, or a new game starts); the pause menu; Settings; Settings > General; Settings > PC Settings (returns `present: false` while the game has no such page). |
+| `menu press a\|b\|left\|right\|up\|down\|start`, `menu focus text button` | One press, then 45 guest frames; press until the focused item's key or text contains the text. |
+
+- `gamectl.py mcp` serves the same commands as MCP tools on stdin/stdout; each tool takes an optional `run`. Add it to an agent with `claude mcp add gamectl -- python3 <clone>/tools/harness/gamectl.py mcp`.
+- `menu.py` holds the menu helpers as a `Menu(ctl, log)` class for scripts that use `common.Ctl` directly, and `seed_save(user_data_dir)`.
+- `gamectl_demo.py [cli|mcp|pause]`: start, title, Settings > General, items, shot, stop; `pause` goes through the story save and the pause menu. Prints PASS or FAIL.
+- Menu reads need a build with game_ui: the page address comes from its `game_ui: menu control data` log line.
+
 ## Menu scripts
 
 - `ui1_session.py <seconds> [game args]`: starts one game run and keeps it open; runs one command per line from `out/ui1/cmd.fifo` and writes the reply to `out/ui1/session.out`.
 - `ui1_send.sh '<command>'`: sends one command to a running session and prints the reply. Commands: harness socket commands, `sleep <s>`, `exec <file.py>`, `png <name>`, `end`.
 - `ui1_to_general.sh`: drives a fresh session from the title screen to the in-game pause menu > Settings > General page.
-- `ui1_page.py`: `exec` script: returns the title of the current menu page and the focused item. Needs a build with game_ui or `--ui1_probe=true`.
+- `ui1_page.py`: `exec` script: returns the current menu page and the focused item (key and shown text). Needs a build with game_ui or `--ui1_probe=true`.
 - `ui1_game.py`: the `Game` class the scripts above use: lock, launch, socket client.
 - `ui1_igz.py`: lists objects, script ops and their variable paths in an extracted `.bld` (uses `grtool at`).
 - `ui1_mem.py`: reads guest memory dumps saved by the harness: values, strings, references, objects by name.
-- `ui2_settings.sh`: on a fresh `ui1_session` run, toggles "Skip intro movies" on the title screen and in the pause menu Settings > General, uses the game's own items and plays a minute; shots in `out/ui2/`. Start the session with `UI_NO_SKIP_INTRO_FLAG=1`.
+- `ui3_check.sh`: on a fresh `ui1_session` run, opens Settings > PC Settings on the title screen, changes one item of each kind, turns Show performance on and opens the game's own General page; shots in `out/ui3/`. Start the session with `UI_NO_SKIP_INTRO_FLAG=1`.
+- `ui3_pause.sh`: on a fresh `ui1_session` run (story save in slot 1), opens PC Settings in the pause menu, turns the glow off and to full in play, uses the game's own General items and plays a minute.
+- `ui3_restart.sh`: on a fresh `ui1_session` run, shows the title screen's PC Settings pages, to check that a restart shows the saved values.
+- `ui3_lib.sh`: shell steps the `ui3_*` checks share (state, press, shot, open a page, focus an item, reach the title or pause Settings page).
+- `ui3_dump.py`: `exec` script: appends the open page's item defs, grid rows and item infos to `out/ui3/dump.txt`.
 - `ui2_intro.sh`: boots the title screen with the current `giantsrecomp.toml` and prints `skip_intro` and the logo movies cut, and saves the frame at 8 s.
 - `ui2_dump.py`: `exec` script: appends the open menu page, its item infos and their members as a tree to `out/ui2/dump.txt`.
 - `perfhud_run.py <name> <seconds> [--from s] [--every s] [--shots s,...] [--timing] [game options]`: Level 213 run that reads the perf readout text from guest memory and the harness frame count every few seconds and compares their FPS; writes `out/perfhud/<name>/result.json` and shots. Readout on with `--perf_overlay=true`.
-- `perfhud_menu.sh`: on a fresh `ui1_session` run with `--perf_overlay=true`, turns "Show performance" off and on in the title screen's Settings > General; shots in `out/perfhud/menu/`.
+- `perfhud_menu.sh`: on a fresh `ui1_session` run with `--perf_overlay=true`, turns "Show performance" off and on in the title screen's Settings > PC Settings > Display; shots in `out/perfhud/menu/`.
 - `ppm2png.py <in.ppm>...`: converts harness frames to PNG next to them.
 
 The `ui1_*` scripts take the machine-wide game lock (or none with `GAME_SLOT_HELD=1`, when started under `gamelock.sh`); `UI_NO_SKIP_INTRO_FLAG=1` leaves out `--skip_intro=false` so `giantsrecomp.toml` decides. They use a reflinked copy of `rom/` in `out/fe/rom` that starts at the title screen.
-- `picker_game.py <run> <script.py> [game options]`: boots Level 213 directly with a control socket and its own save folder (figures from `PICKER_FIGURES` copied into its `figures` folder), then runs a script: `picker_flow.py` drives the pause-menu Skylander picker from the portal prompt (`PICKER_FLOW=full` picks, plays and swaps; `back` opens the picker and backs out; `absent` checks the item is missing, for `--portal_mode usb`), `picker_pause_dump.py` dumps the "Game Paused" page def at the prompt, `picker_probe.py` dumps the portal prompt page and the page defs. Run under `gamelock.sh` with `GAME_SLOT_HELD=1`.
+- `picker_game.py <run> <script.py> [game options]`: boots Level 213 directly with a control socket and its own save folder (figures from `PICKER_FIGURES` copied into its `figures` folder), then runs a script: `picker_flow.py` drives the pause-menu Skylander picker from the portal prompt (`PICKER_FLOW=full` picks, plays and swaps; `back` opens the picker and backs out; `absent` checks the item is missing, for `--portal_mode usb`; `hitch` picks, then opens and closes the pause menu 5 times and reports the worst frame after each Start, run it with `gamelock.sh --timing`; `level` picks, reloads the level through Chapter Select with the keys in `PICKER_LEVEL_KEYS` (`a,left,a` = chapter 1, Go), then picks and swaps there; `PICKER_SAVE=<dir>` copies a save folder in), `picker_pause_dump.py` dumps the "Game Paused" page def at the prompt, `picker_probe.py` dumps the portal prompt page and the page defs, `picker_fig.py` drives the figure library with two players (pick at the prompt, player 2 joins on the second pad with `--harness_pad2`, picks, then swap and remove player 2's figure; `PICKER_FLOW=back` only opens and backs out). Run under `gamelock.sh` with `GAME_SLOT_HELD=1`.
+- `save1_fe.sh <out-dir> <seconds> [game options]`: fresh save folder, front end (or Level 213 with `SAVE1_ROM=rom`) with Spyro on the portal, A every 5 s, shots every 20 s; logs every file event in the save folder to `events.log`. `SAVE1_SEED=<dir>` copies a save folder in first; `SAVE1_KILL="DELETE Save_Slot_1.xsg"` kills the game at that event, to test a crash mid-save. Takes its own game slot.
+- `save1_watch.py <dir> <log> [<event> <path part>]`: the inotify logger behind `save1_fe.sh`, with ms timestamps; optionally SIGKILLs the game at the first matching event.
+- `coll1_collection.py <run> <out dir>`: on a running `gamectl.py --run <run> start --seed-save` game, walks pause > Collections > Skylanders > two element pages, dumps each page (layout, items, image sprite, action) to `report.json`, saves shots, then checks whether the streamed portrait sprites are freed after the screens close.
