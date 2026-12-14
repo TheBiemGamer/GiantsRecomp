@@ -16,8 +16,14 @@ Recompiling `default.xex` needs a handful of manual corrections, recorded as `[f
 - **`[switch_tables]`**: a few jump tables (in the game's bit-stream decoder) have no bounds check
   before the indirect branch, so the analyzer under-counts their entries from the branch pattern
   alone. Each entry gives the real entry count for one table's address.
+- **`[functions]` without a size**: nine starts the analyzer put one instruction late. A call to
+  one of them stopped the game with "invalid or unregistered function".
+- **`setjmp_address` / `longjmp_address`**: the CRT's setjmp and longjmp. Codegen turns calls to
+  them into host setjmp/longjmp, so a longjmp restores the guest registers.
+- **`[[midasm_hook]]`**: native code that runs at a guest address. `NullWorldQueryHook`
+  (`src/hooks/world_query_hook.cpp`) stops a crash while a Heroic Challenge loads.
 
-Both are keyed by guest address and are specific to this build of `default.xex`, which is why the
+All are keyed by guest address and are specific to this build of `default.xex`, which is why the
 SHA-256 check at startup (`src/app/xex_verify.cpp`) exists.
 
 ## Testing
