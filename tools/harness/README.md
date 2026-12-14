@@ -18,9 +18,34 @@ python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.jso
 - `check.py` runs at 1280x720 and `resolution_scale` 1, whatever the binary's toml says, and holds one slot for both runs. The level run plays at 30 Hz on the host clock: in uncapped lockstep the dialogue after the figure read (which follows host time) covered the idle frames in 2 of 3 runs. The front-end run is in uncapped lockstep (title frame after 9 s instead of 22 s; the logo scores 0.4 to 0.8 against the host-clock reference); `--front-end-clock host` runs it at 30 Hz on the host clock. `--make-ref` always uses the host clock. The idle frames must be within 2.5 of the reference: two runs of one binary differ by 0.4 to 2.0 (waterfall, plants, idle animation), `--anisotropic_override=0` scores 3.1 to 3.5, so a change smaller than that can pass. The title background moves, so only the logo is compared (tolerance 8). On a failure, sheets land in `out/check/<label>/cmp-*`.
 - `perf.py` runs on the host clock, uncapped, as a player does; lockstep would cap the frame rate. The default window, guest frames 8500 to 9800 with `gfx1_walk.txt` as input, is Spyro walking in the courtyard with the HUD up (the GFX1 window). `--frames first:last` picks another window (guest frames from boot), `--extra` passes more options. GPU busy comes from the card the game has open, so a machine with an iGPU reports the GPU the game renders on. With `--limit 30` the guest thread sleeps between frames, so CPU% x 33.3 ms is its work per frame (the GFX1 method). `--harness_frametimes=<file>` is the game option behind it (host ns per guest frame, written when the harness exits).
 
+## Smoke test and crash hunt
+
+`check.py` boots a level with a figure on the portal. These two play the paths players broke the game on: the figure library, Skylander Info, swaps, Create and the menus.
+
+| Command | Covers | Run it |
+|---|---|---|
+| `smoke.py [--bin <binary>] [--only 3,4]` | Title, new save into Level 213, library pick, Skylander Info pages incl. Hats, one Start after the pick opens the pause menu, swap at 120 FPS, walk speed after it at 120 and 30 FPS (FAIL when 120 is over 10 % slower per game second, or per wall second when the machine held 120 FPS), Create (Earth), every Settings and PC Settings page opened with one A and closed with one B, back to play. About 6 minutes, one functional slot per game. | Before every merge of a gameplay or UI change, next to `check.py`. |
+| `crash_hunt.py --minutes 30 [--seed N] [--levels 'Level_*,PvP_*']` | Seeded random pad input (stick, buttons, Start, Back, D-pad in menus; pad 2 joins and works the library, 30 % of inputs in battle levels) on the title screen and story, battle, heroic challenge and arena levels (`--levels`), in sessions of 3 to 6 minutes. In a level, player 1 first picks a figure at the portal prompt; in a battle level player 2 then opens its library. | Nightly, or when the machine is idle. |
+
+```sh
+python3 tools/harness/smoke.py                       # PASS/FAIL table; exits 1 on a FAIL
+python3 tools/harness/crash_hunt.py --minutes 30     # out/crash_hunt/<time>/summary.md
+python3 tools/harness/crash_hunt.py --replay out/crash_hunt/<time>/summary.json:<session>
+```
+
+- Every step and session runs under `health.py`: more than 50 access violations (`--av-limit`), no new frame for 25 s (`--stall`) or an exited game fails it. The game is then killed by PID, because a game in an access-violation loop ignores `--harness_exit`. `<step>_fail.log.txt` holds the last 200 log lines and `<step>_fail.png` the screen.
+- After a failure, smoke runs the next steps on a new game: Level 213 booted directly, Eruptor picked at the portal prompt. The row says "(recovery game N)". "Start after the pick" always gets such a new game: it needs a game that has had no Start press since its pick.
+- Each game gets its own `out/userdata/smoke-*` folder with copies of the figure files (Spyro from `out/figure.src.dump` and a blank Eruptor, or `--figures <dir>`), `--portal_mode software` and an empty portal.
+- A crash-hunt session draws from its own seed, the same number of random values per input whatever the game shows. A replay presses the same inputs in the same order, but the game's timing still differs, so it can miss a rare failure. `summary.md` lists each failure with its last 10 inputs and the replay command.
+- Other scripts can use the watchdog: `h = health.Health(ctl, log_file, game)`, then `h.poll()`, `h.wait(frames)` or `h.sleep(s)` raise `health.Unhealthy`; `h.dump(dir)` and `h.kill()` clean up. It reads the SDK's collapsed `(repeated N more times)` lines and rotated logs.
+
+`ctest` also runs checks that need no game: `settings_file_test` (how a menu change is written into `giantsrecomp.toml`), `tools/settings_check.py` (each setting in `giantsrecomp.toml.example` and each PC Settings row has a row in `docs/settings.md`, with the code's default and the example file's value) and the self-checks of `health.py`, `common.py`, `levels.py`, `smoke.py` and `crash_hunt.py`.
+
 ## Input isolation
 
 Every script here starts the game with `--physical_input=false`: it opens no controller, keyboard or mouse device, so a pad plugged into the machine cannot drive a test run while someone plays. Only `--harness_script`, `--harness_socket` and `--harness_pad2` press buttons. With it, `portal_mode` defaults to `software`, so a harness game leaves a real Portal of Power on the machine alone (a `giantsrecomp.toml` next to the binary still sets it, so delete that file after each build); pass `--portal_mode usb` or `hybrid` to test one. A new launcher must pass the option too; `common.Game` already does.
+
+The game saves a setting changed in its menus to `giantsrecomp.toml` next to the binary, not to the user data, so it would carry over to every later run. `common.Game` puts that file back as it was when it stops the game. Shell launchers and scripts that start the game without `common.Game` do not: delete the file after such a run.
 
 - `no_pads_check.sh [seconds]`: in one game slot, runs the game with physical input on and off and lists every `/dev/input`, `/dev/hidraw` and `/dev/uinput` device it opens (an `LD_PRELOAD` shim, built with gcc). The `false` run must list none. Writes `out/no_pads/`.
 
