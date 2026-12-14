@@ -9,7 +9,8 @@
 //     75  camera target lerp 0.1 per run (OpDisplace): 1 - 0.9^n of the distance
 //   CameraControl.ai "Camera - Game Camera - Update Look At Position"
 //     337 camera speed change per run (Scratch G1): x n
-//     353 the eye anchor moves by its speed per run (actor set-position): move x n
+//     353 the eye anchor moves toward its target by its speed per run, or within 5 ft by a fraction
+//         k of the distance (actor set-position): moved fraction 1 - (1 - k)^n, about k x n when far
 //   016_Spyro.bld Action 2 (the X attack), op 1849: calls movementUpdate.ai "Movement - Displace
 //     Velocity", whose ops 691/704 add "Action 2 displace speed" (5 or 10 ft/s) to the velocity per
 //     run: length x n. Other callers of that macro push once, so only this call is scaled. Other
@@ -40,7 +41,7 @@ constexpr uint32_t kTargetField = 0x1C;       // OpSetValue target
 constexpr uint32_t kActorPos = 0x3C;
 constexpr uint32_t kMacroCall = 0x826AE584;  // the macro-call op whose body is running
 
-constexpr int kRateOp = 65, kStepOp = 71, kLerpOp = 75, kAccelOp = 337, kMoveOp = 353;
+constexpr int kRateOp = 65, kStepOp = 71, kLerpOp = 75, kDistOp = 289, kAccelOp = 337, kMoveOp = 353;
 constexpr int kPushOps[] = {691, 704};               // movementUpdate.ai, inside "Movement - Displace Velocity"
 constexpr int kSpeedOps[] = {1843, 1845};  // Spyro: set the push speed, then call it at 1849
 constexpr double kLerp = 0.1;
@@ -53,7 +54,8 @@ int g_rejected_count = 0;
 
 uint32_t g_scaling_length = 0;  // the OpDisplace length operand the next evaluation scales
 double g_factor = 1.0;
-double g_move_factor = 0.0;  // nonzero inside op 353
+double g_move_ticks = 0.0;  // nonzero inside op 353
+double g_move_distance = 0.0;  // the eye anchor's distance to its target (Scratch G2, op 289)
 
 bool On() { return REXCVAR_GET(frame_rate_motion_fix); }
 uint32_t U32(uint8_t* base, uint32_t a) { return rex::memory::load_and_swap<uint32_t>(base + a); }
@@ -151,9 +153,13 @@ REX_HOOK_RAW(sub_821E1168) {
     }
   }
   const int pc = g_camera && On() && U32(base, kScriptInfo) == g_camera ? RunningOp(base) : -1;
-  if (pc == kMoveOp) g_move_factor = Ticks(base);
+  if (pc == kMoveOp) {
+    const uint32_t value = StackItem(base, Op(base, g_camera, kDistOp) + kTargetField, 0) + 0x20;
+    g_move_distance = value > 0x20 && Readable(base, value, 4) ? rex::memory::load_and_swap<float>(base + value) : 0.0;
+    g_move_ticks = Ticks(base);
+  }
   __imp__sub_821E1168(ctx, base);
-  g_move_factor = 0.0;
+  g_move_ticks = 0.0;
   if (pc == kAccelOp) {
     const uint32_t value = StackItem(base, ctx.r3.u32 + kTargetField, 0) + 0x20;  // a ValueInfo's value
     if (value > 0x20 && Readable(base, value, 4))
@@ -165,13 +171,19 @@ REX_HOOK_RAW(sub_821E1168) {
 // Actor set-position (r3 = actor, r4 = new position). Op 353's distance change lands here.
 REX_EXTERN(__imp__sub_821CA770);
 REX_HOOK_RAW(sub_821CA770) {
-  if (g_move_factor != 0.0) {
+  if (g_move_ticks != 0.0) {
     const uint32_t actor = ctx.r3.u32, to = ctx.r4.u32;
-    for (uint32_t i = 0; i < 12; i += 4) {
-      const float from = rex::memory::load_and_swap<float>(base + actor + kActorPos + i);
-      const float target = rex::memory::load_and_swap<float>(base + to + i);
-      rex::memory::store_and_swap<float>(base + to + i, float(from + (target - from) * g_move_factor));
+    float from[3], step[3];
+    double length = 0.0;
+    for (int i = 0; i < 3; ++i) {
+      from[i] = rex::memory::load_and_swap<float>(base + actor + kActorPos + 4 * i);
+      step[i] = rex::memory::load_and_swap<float>(base + to + 4 * i) - from[i];
+      length += double(step[i]) * step[i];
     }
+    const double k = g_move_distance > 0.0 ? std::sqrt(length) / g_move_distance : 0.0;
+    const double factor = k > 0.0 && k < 1.0 ? (1.0 - std::pow(1.0 - k, g_move_ticks)) / k : g_move_ticks;
+    for (int i = 0; i < 3; ++i)
+      rex::memory::store_and_swap<float>(base + to + 4 * i, float(from[i] + step[i] * factor));
   }
   __imp__sub_821CA770(ctx, base);
 }
