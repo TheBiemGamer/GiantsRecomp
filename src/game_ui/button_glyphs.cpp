@@ -22,6 +22,7 @@
 #include <rex/memory/utils.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
+#include <rex/thread/mutex.h>
 
 #include "game_ui/game_ui.h"
 
@@ -162,10 +163,14 @@ std::vector<uint8_t> ReadBlocks(const Rect& r) {
 }
 
 void WriteBlocks(const Rect& r, const std::vector<uint8_t>& blocks) {
+  // Host stores through the physical views no longer fault (SDK 7a230c0), so tell the texture cache
+  // about the whole texture ourselves; it reloads it at its next use.
+  const uint32_t bytes = (r.size / 4) * (r.size / 4) * uint32_t(r.BlockBytes());
+  rex::system::kernel_state()->memory()->TriggerPhysicalMemoryCallbacks(
+      rex::thread::global_critical_region::AcquireDirect(), r.data, bytes, true, false);
   size_t i = 0;
   for (int by = r.by0; by < r.by1; ++by) {
     for (int bx = r.bx0; bx < r.bx1; ++bx, i += r.BlockBytes()) {
-      // A plain store: the page watch on texture memory tells the GPU texture cache to reload it.
       std::memcpy(BlockPtr(r, bx, by), &blocks[i], r.BlockBytes());
     }
   }

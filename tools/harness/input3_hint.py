@@ -15,7 +15,7 @@ ROOT = Path.cwd()
 out = Path(sys.argv[1]).resolve(); out.mkdir(parents=True, exist_ok=True)
 sock = out / "ctl.sock"; sock.unlink(missing_ok=True)
 args = ["gamescope", "--backend", "headless", "-W", "1280", "-H", "720", "--", "env",
-        f"LD_LIBRARY_PATH={ROOT / 'thirdparty/rexglue-sdk/out/linux-amd64'}", "SDL_VIDEODRIVER=x11",
+        f"LD_LIBRARY_PATH={ROOT / 'out/build/rel'}", "SDL_VIDEODRIVER=x11",
         str(ROOT / "out/build/rel/giantsrecompiled"), "--resolution_scale", "1", "--audio_mute", "--skip_intro",
         "--harness_socket", str(sock), "--harness_exit", "400", "--user_data_root", str(ROOT / "out/userdata" / out.name),
         "--portal_mode", "software", "--portal_figure", str(ROOT / "out/figure.src.dump"), "--log_file", str(out / "game.log"),
