@@ -105,15 +105,11 @@ pub fn uninstall(paths: &Paths, delete_profiles: bool) -> Result<(Vec<PathBuf>, 
     let launcher_dir = paths.root.join("launcher");
     // Windows cannot delete the running .exe, so a detached command removes it after this process exits.
     let scheduled = cfg!(windows) && crate::paths::launcher_file().is_some_and(|f| f.starts_with(&launcher_dir));
-    let schedule_error = if scheduled { schedule_removal(&launcher_dir, &paths.root).err() } else { None };
     if !scheduled {
         remove(launcher_dir.clone());
     }
     if delete_profiles {
         remove(paths.profiles());
-    }
-    if let Some(e) = schedule_error {
-        errors.push(format!("{}: {e}", launcher_dir.display()));
     }
     let data = paths.root.join("data");
     if std::fs::read_dir(&data).map(|mut d| d.next().is_none()).unwrap_or(false) {
@@ -128,6 +124,10 @@ pub fn uninstall(paths: &Paths, delete_profiles: bool) -> Result<(Vec<PathBuf>, 
     if !errors.is_empty() {
         return Err(errors.join("\n"));
     }
+    // Last: once started, the removal deletes the launcher folder whatever happens after.
+    if scheduled {
+        schedule_removal(&launcher_dir, &paths.root).map_err(|e| format!("{}: {e}", launcher_dir.display()))?;
+    }
     // Only now: with files left, the Apps list entry must stay so the player can run uninstall again.
     remove_menu_entry();
     Ok((if paths.profiles().exists() { vec![paths.profiles()] } else { vec![] }, scheduled))
@@ -140,7 +140,8 @@ fn schedule_removal(dir: &Path, root: &Path) -> Result<(), String> {
     // Retries for about 30 s: the exe stays locked until the launcher has exited.
     let line = format!("/C for /L %i in (1,1,30) do (if exist \"{d}\" (rmdir /s /q \"{d}\" & ping -n 2 127.0.0.1 >nul)) & rmdir \"{}\"", root.display());
     // DETACHED_PROCESS | CREATE_NO_WINDOW; raw_arg because cmd does not read Rust's argument quoting.
-    std::process::Command::new("cmd").raw_arg(line).creation_flags(0x0000_0008 | 0x0800_0000).spawn().map(drop).map_err(|e| format!("could not start the removal command: {e}"))
+    // A cwd inside the launcher folder would keep rmdir from removing it.
+    std::process::Command::new("cmd").current_dir(std::env::temp_dir()).raw_arg(line).creation_flags(0x0000_0008 | 0x0800_0000).spawn().map(drop).map_err(|e| format!("could not start the removal command: {e}"))
 }
 
 #[cfg(not(windows))]
