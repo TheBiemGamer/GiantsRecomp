@@ -137,6 +137,11 @@ Pass game options as `--name=value`. The `--name value` form is not parsed for c
 | `gfxp_draw.py <draw_log> <ps hash> [n] [p\|v\|pv]` | Every draw of one pixel shader with state, textures and constants. |
 | `gfxp_consts.py <consts.txt> <ps hash>` | Non-zero constants of one shader from a `--capture_shader_constants` file. |
 | `gfx3_sheet.py <out.png> <capture dir>...` | One column per `capture.py` run of the same frames, for example colour grading presets side by side. |
+| `gfx5_ao_check.sh [out-dir]` | Four idle Level 213 captures: two with the game's depth-of-field shader, one with the ambient occlusion override at strength 0 and one with it on. Score them with `static_diff.py`. |
+| `gfx5_menu.sh` | On a live `ui1_session.py`: shots of Settings > Graphics pages 1 and 3, then Ambient occlusion set to Yes, in `out/gfx5/menu/`. |
+| `gfx5_checks.sh [out-dir]` | The Graphics settings pages, the pause-menu background with and without the colour grade, and idle and walking Level 213 captures with each effect on. Runs the games one at a time under idle CPU priority. |
+| `static_diff.py <ref run> <run>...` | Mean pixel difference between `capture.py` runs, on all pixels and on the pixels that stay still in the reference run. A shader override that compiles at level start moves the timer-driven animation (waterfall, plants, leaves), so compare overrides on the still pixels. |
+| `gpu_busy.py <card> <command...>` | Mean busy percent of one GPU (`card1`, ...) while a command runs, for machines where `perf.py`'s `card0` is not the game's GPU. |
 
 ## Repeatable runs
 

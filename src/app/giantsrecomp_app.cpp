@@ -17,9 +17,11 @@
 #include <rex/ui/window.h>
 #include <SDL3/SDL_video.h>
 
+#include "app/ambient_occlusion.h"
 #include "app/color_grade.h"
 #include "app/game_icon.h"
 #include "app/localization.h"
+#include "app/soft_shadows.h"
 #include "app/xex_verify.h"
 #include "game_ui/game_ui.h"
 #include "generated/default/giantsrecomp_pch.h"
@@ -110,6 +112,8 @@ void GiantsrecompApp::OnPostSetup() {
   giantsrecomp::harness::Install(runtime());
   SetWindowIconFromDisc(game_data_root() / "nxeart");
   giantsrecomp::InstallColorGrading(rex::filesystem::GetExecutableFolder() / "data" / "color_grading");
+  giantsrecomp::InstallAmbientOcclusion();
+  giantsrecomp::InstallSoftShadows();
   // The F3 debug overlay's FPS line only shows once something calls this; nothing did, so it
   // silently stayed blank. Sampled from the SDK's dedicated guest-swap counter (which only
   // advances on an actual presented guest frame -- see CommandProcessor::guest_frame_count())

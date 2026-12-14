@@ -2,7 +2,9 @@ set(GIANTSRECOMP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/app/giantsrecomp_app.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/app/localization.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/app/ambient_occlusion.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/app/color_grade.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/app/soft_shadows.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/app/cube_lut.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/app/game_icon.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/bloom_hook.cpp
