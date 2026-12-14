@@ -6,12 +6,13 @@ Change settings in the game's own menus under **Settings > PC Settings** (on the
 
 ## PC Settings in the game's menus
 
-**Settings > PC Settings** has four pages. Left and right change a value; the change is saved to `giantsrecomp.toml` at once. Items marked "(restart)" are used after the next start.
+**Settings > PC Settings** has five pages. Left and right change a value; the change is saved to `giantsrecomp.toml` at once. Items marked "(restart)" are used after the next start.
 
 | Page | Items (setting) |
 | --- | --- |
 | Display | Render scale (`resolution_scale`, 1x to 4x), FPS limit (`frame_rate_limit`, 30 to 240 or Off), Fix speed at high FPS (`game_step_floor_fix`), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`) |
-| Graphics | Filtering (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`), Colour (`color_grade`, Off, Vivid, Warm, Cool or Custom) |
+| Graphics | Filtering (`anisotropic_override`), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`) |
+| Effects | Glow strength (`bloom_strength`, off to 3.0), Colour (`color_grade`, Off, Vivid, Warm, Cool or Custom), Ambient occlusion (`ambient_occlusion`), Soft shadows (`soft_shadows`) |
 | Controls | Keyboard as controller (`mnk_mode`), Movie skip button (`movie_skip_button`, Off, Start, A or Both), A skips story movies (`movie_skip_with_a`), Skip any cutscene (`cutscene_skip_always`) |
 | Game | Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Faster startup (`fast_boot`), Nightmare from start (`nightmare_from_start`) |
 
@@ -44,6 +45,8 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | `bloom_strength` | `1.0` | | Strength of the glow around bright areas, from `0.0` (off) to `3.0`. `1.0` is the game's own. |
 | `color_grade` | `"off"` | | Colour grading: the colour look of the 3D scene. The HUD and menus keep their colours. `"vivid"`: more colour and contrast. `"warm"`: golden light. `"cool"`: blue daylight. `"custom"`: the file in `color_grade_file`. **Vulkan only.** |
 | `color_grade_file` | `""` | | The colour lookup file `"custom"` uses: a 3D `.cube` file (the format photo and video editors export), up to 64x64x64. A full path, or a file name in the `data/color_grading` folder next to the game. Grade for the picture as it looks on screen. |
+| `ambient_occlusion` | `false` | | Ambient occlusion: a soft shade where objects meet the ground and in corners, which gives the scene more depth. It fades out in the distance. **Vulkan only.** |
+| `soft_shadows` | `false` | | Softer edges on the shadows that characters and objects cast. **Vulkan only.** |
 | `vulkan_device` | `-1` | | **Linux only.** The GPU to use, by number. `-1` picks one for you. On a laptop, set your discrete GPU if the game runs slowly. |
 
 ## Controls and overlays

@@ -28,10 +28,11 @@ namespace {
 
 constexpr uint32_t kCurrentMacro = 0x826AE584;  // OpUseMacro stores the macro it enters here
 
-enum class PageId { kTop, kDisplay, kGraphics, kControls, kGame };
+enum class PageId { kTop, kDisplay, kGraphics, kEffects, kControls, kGame };
 
-constexpr const char16_t* kPageText[] = {u"PC Settings", u"Display", u"Graphics", u"Controls", u"Game"};
-constexpr PageId kGroups[] = {PageId::kDisplay, PageId::kGraphics, PageId::kControls, PageId::kGame};
+constexpr const char16_t* kPageText[] = {u"PC Settings", u"Display", u"Graphics", u"Effects", u"Controls", u"Game"};
+constexpr PageId kGroups[] = {PageId::kDisplay, PageId::kGraphics, PageId::kEffects, PageId::kControls,
+                               PageId::kGame};
 
 struct Choice {
   const char16_t* text;
@@ -64,10 +65,12 @@ const Setting kSettings[] = {
     {PageId::kDisplay, u"Fit picture to window", "present_use_actual_aspect", kOnOff, false},
     {PageId::kDisplay, u"Show performance", "perf_overlay", kOnOff, false},
     {PageId::kGraphics, u"Filtering (restart)", "anisotropic_override", kAniso, true},
-    {PageId::kGraphics, u"Glow strength", "bloom_strength", kBloom, false},
     {PageId::kGraphics, u"Wide view", "ultrawide_fov", kOnOff, false},
     {PageId::kGraphics, u"Wide HUD", "ultrawide_hud", kOnOff, false},
-    {PageId::kGraphics, u"Colour", "color_grade", kColour, false},
+    {PageId::kEffects, u"Glow strength", "bloom_strength", kBloom, false},
+    {PageId::kEffects, u"Colour", "color_grade", kColour, false},
+    {PageId::kEffects, u"Ambient occlusion", "ambient_occlusion", kOnOff, false},
+    {PageId::kEffects, u"Soft shadows", "soft_shadows", kOnOff, false},
     {PageId::kControls, u"Keyboard as controller", "mnk_mode", kOnOff, false},
     {PageId::kControls, u"Movie skip button", "movie_skip_button", kSkipButton, false},
     {PageId::kControls, u"A skips story movies", "movie_skip_with_a", kOnOff, false},

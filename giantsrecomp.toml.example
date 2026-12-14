@@ -17,6 +17,8 @@ ultrawide_hud = true                      # lay out the HUD and menus for the re
 # bloom_strength = 1.0                    # glow around bright areas: 0 = off, 1 = the game's, up to 3
 # color_grade = "off"                     # colour look of the 3D scene: off, vivid, warm, cool or custom
 # color_grade_file = ""                   # the .cube file color_grade = "custom" uses
+# ambient_occlusion = false               # soft shade where objects meet and in corners
+# soft_shadows = false                    # softer edges on shadows
 
 ["GPU"]
 anisotropic_override = 5                  # texture filtering: 5 = 16x, 3 = 4x, 0 = off
