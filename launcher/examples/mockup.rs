@@ -5,7 +5,7 @@
 #[path = "../src/look.rs"]
 mod look;
 
-use iced::widget::{Space, button, pin, checkbox, column, container, image, pick_list, progress_bar, row, scrollable, slider, stack, text, toggler};
+use iced::widget::{Space, button, checkbox, column, container, image, pick_list, progress_bar, row, scrollable, slider, stack, text, toggler};
 use iced::{Alignment, Border, Color, Element, Length, Padding, Task, Theme};
 use look::{BOLD, DISPLAY, Pal, XBOLD, ic, icon};
 use std::path::PathBuf;
@@ -22,6 +22,7 @@ enum Screen {
     Done,
     Failed,
     Home,
+    HomeNoArt,
     HomeUpdate,
     SettingsGame,
     SettingsLauncher,
@@ -30,7 +31,7 @@ enum Screen {
     Profiles,
 }
 
-const ORDER: [(Screen, &str); 15] = [
+const ORDER: [(Screen, &str); 16] = [
     (Screen::Welcome, "01-welcome"),
     (Screen::Disc, "02-disc"),
     (Screen::Check, "03-pc-check"),
@@ -40,7 +41,8 @@ const ORDER: [(Screen, &str); 15] = [
     (Screen::Done, "06-done"),
     (Screen::Failed, "07-build-failed"),
     (Screen::Home, "08-home"),
-    (Screen::HomeUpdate, "09-home-update-disc-art"),
+    (Screen::HomeNoArt, "08b-home-art-missing"),
+    (Screen::HomeUpdate, "09-home-update"),
     (Screen::SettingsGame, "10-settings-game"),
     (Screen::SettingsLauncher, "11-settings-launcher"),
     (Screen::SettingsPortal, "13-settings-portal-none"),
@@ -67,6 +69,8 @@ struct Mock {
     changed: Instant,
     waiting: bool,
     art: Option<image::Handle>,
+    logo: Option<image::Handle>,
+    backs: [image::Handle; 2],
 }
 
 type El<'a> = Element<'a, Msg>;
@@ -79,6 +83,11 @@ fn main() -> iced::Result {
         .window_size((1280.0, 800.0))
         .resizable(false)
         .default_font(look::BODY);
+    // The disc's dashboard icon once the game files are in; our own plain icon before that.
+    let icon_file = std::env::var_os("MOCKUP_ICON").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("packaging/giantsrecomp-launcher.png"));
+    if let Some(icon) = std::fs::read(icon_file).ok().and_then(|b| iced::window::icon::from_file_data(&b, None).ok()) {
+        app = app.window(iced::window::Settings { size: iced::Size::new(1280.0, 800.0), resizable: false, icon: Some(icon), ..Default::default() });
+    }
     for f in look::FONTS {
         app = app.font(f);
     }
@@ -95,6 +104,15 @@ impl Mock {
             changed: Instant::now(),
             waiting: false,
             art: std::env::var_os("MOCKUP_ART").map(|p| image::Handle::from_path(PathBuf::from(p))),
+            logo: std::env::var_os("MOCKUP_LOGO").map(|p| image::Handle::from_path(PathBuf::from(p))),
+            backs: {
+                let kind = match std::env::var("MOCKUP_BACKDROP").as_deref() {
+                    Ok("horizon") => look::Backdrop::Horizon,
+                    Ok("rays") => look::Backdrop::Rays,
+                    _ => look::Backdrop::Ridges,
+                };
+                [look::LIGHT, look::DARK].map(|p| image::Handle::from_rgba(1280, 800, look::backdrop(p, kind, 1280, 800)))
+            },
         }
     }
 
@@ -149,8 +167,9 @@ impl Mock {
             Screen::Build => build(p),
             Screen::Done => done(p),
             Screen::Failed => failed(p),
-            Screen::Home => home(p, None),
-            Screen::HomeUpdate => home(p, Some(self.art.clone())),
+            Screen::Home => home(p, self.art.clone(), false),
+            Screen::HomeNoArt => home(p, None, false),
+            Screen::HomeUpdate => home(p, self.art.clone(), true),
             Screen::SettingsGame => settings_game(p),
             Screen::SettingsLauncher => settings_launcher(p),
             Screen::SettingsPortal => settings_portal(p, Portal::NotPlugged),
@@ -158,34 +177,33 @@ impl Mock {
             Screen::Profiles => profiles(p),
         };
         let wizard = (screen as usize) <= Screen::Failed as usize;
-        let page = column![top_bar(p, screen, wizard), body].height(Length::Fill);
-        let back = stack![container(Space::new()).width(Length::Fill).height(Length::Fill).style(move |_| look::sky(p)), clouds(p)];
+        // Before the disc step the game files are not on this PC yet, so the header shows our own mark.
+        // HomeNoArt stands for an unreadable nxeart, which holds the logo too.
+        let logo = if matches!(screen, Screen::Welcome | Screen::Disc | Screen::HomeNoArt) { None } else { self.logo.clone() };
+        let page = column![top_bar(p, screen, wizard, logo), body].height(Length::Fill);
+        let back = image(self.backs[p.dark as usize].clone()).width(Length::Fill).height(Length::Fill).content_fit(iced::ContentFit::Fill);
         stack![back, page].into()
     }
 }
 
-/// Soft cloud puffs along the bottom of the sky.
-fn clouds(p: Pal) -> El<'static> {
-    // Opaque, so overlapping puffs merge into one cloud.
-    let c = if p.dark { Color::from_rgb8(0x3B, 0x33, 0x68) } else { Color::from_rgb8(0xF2, 0xF9, 0xFF) };
-    let puffs = [(-80.0, 690.0, 260.0), (120.0, 660.0, 220.0), (290.0, 700.0, 240.0), (500.0, 670.0, 280.0), (740.0, 700.0, 230.0), (920.0, 660.0, 260.0), (1110.0, 690.0, 250.0)];
-    let mut s = stack![];
-    for (x, y, d) in puffs {
-        s = s.push(pin(container(Space::new()).width(d).height(d).style(move |_| look::fill(c, d / 2.0))).x(x).y(y));
-    }
-    s.width(Length::Fill).height(Length::Fill).into()
-}
-
 // ---------- shared pieces ----------
 
-fn top_bar(p: Pal, screen: Screen, wizard: bool) -> El<'static> {
-    let mark = container(text("G").font(DISPLAY).size(24).color(p.on_gold))
-        .center(40)
+fn top_bar(p: Pal, screen: Screen, wizard: bool, logo: Option<image::Handle>) -> El<'static> {
+    let plain = container(text("G").font(DISPLAY).size(34).color(p.on_gold))
+        .center(54)
         .style(move |_| container::Style {
             background: Some(p.gold.into()),
             border: Border { radius: 12.0.into(), width: 2.0, color: p.gold_edge },
             ..Default::default()
         });
+    // nxeslot.jpg is 420x320 with the logo in the middle; the crop drops the empty sky above and below.
+    let mark: El = match logo {
+        Some(h) => container(image(h).crop(iced::Rectangle { x: 10, y: 52, width: 400, height: 206 }).width(97).height(50).border_radius(10.0))
+            .padding(2)
+            .style(move |_| container::Style { border: Border { radius: 12.0.into(), width: 2.0, color: p.gold_edge }, ..Default::default() })
+            .into(),
+        None => plain.into(),
+    };
     let brand = row![mark, text("GiantsRecomp").font(DISPLAY).size(28).color(p.on_sky)].spacing(12).align_y(Alignment::Center);
     let music_on = !matches!(screen, Screen::Welcome | Screen::Disc);
     let music = container(
@@ -212,7 +230,7 @@ fn top_bar(p: Pal, screen: Screen, wizard: bool) -> El<'static> {
         let on = |s: &[Screen]| s.contains(&screen);
         bar = bar.push(Space::new().width(24)).push(
             row![
-                tab("Play", ic::PLAY, on(&[Screen::Home, Screen::HomeUpdate])),
+                tab("Play", ic::PLAY, on(&[Screen::Home, Screen::HomeNoArt, Screen::HomeUpdate])),
                 tab("Profiles", ic::USERS, on(&[Screen::Profiles])),
                 tab("Settings", ic::SETTINGS, on(&[Screen::SettingsGame, Screen::SettingsLauncher, Screen::SettingsPortal, Screen::SettingsPortalFailed])),
             ]
@@ -221,7 +239,7 @@ fn top_bar(p: Pal, screen: Screen, wizard: bool) -> El<'static> {
     }
     bar = bar.push(Space::new().width(Length::Fill)).push(music);
     bar = bar.push(text(if wizard { "Setup" } else { "Stable · 0.3.0" }).size(14).font(BOLD).color(p.on_sky_muted));
-    container(bar).padding(Padding { top: 18.0, right: 32.0, bottom: 10.0, left: 32.0 }).width(Length::Fill).into()
+    container(bar).padding(Padding { top: 14.0, right: 32.0, bottom: 8.0, left: 32.0 }).width(Length::Fill).into()
 }
 
 const STEPS: [&str; 6] = ["Welcome", "Game disc", "PC check", "Download tools", "Build", "Play"];
@@ -499,7 +517,7 @@ fn disc(p: Pal) -> El<'static> {
     .padding(16)
     .style(move |_| look::inset(p));
     let left = column![
-        heading(p, "Your copy of the game.", "Pick a disc image (.iso) or a folder that holds default.xex. The launcher reads it on this PC and never uploads it."),
+        heading(p, "Your copy of the game.", "Pick a disc image (.iso) or a folder with default.xex. It never leaves this PC."),
         card(p, column![section(p, "Game disc"), drop, section(p, "Found on this PC"), found, other].spacing(14)),
     ]
     .spacing(22);
@@ -748,7 +766,7 @@ fn stage<'a>(p: Pal, t: &'a str, d: &'a str, st: St) -> El<'a> {
 
 fn build(p: Pal) -> El<'static> {
     let left = column![
-        heading(p, "Building your game.", "About 2½ minutes on this PC (12 threads). The build runs at low priority, so you can keep using your PC."),
+        heading(p, "Building your game.", "About 2½ minutes on this PC (12 threads). You can keep using it meanwhile."),
         card(p, column![
             row![
                 text("61 %").font(DISPLAY).size(56).width(Length::Fill),
@@ -881,9 +899,7 @@ fn tip<'a>(p: Pal, ico: char, t: &'a str, d: &'a str) -> El<'a> {
 
 // ---------- after setup ----------
 
-fn home(p: Pal, art: Option<Option<image::Handle>>) -> El<'static> {
-    let update = art.is_some();
-    let art = art.flatten();
+fn home(p: Pal, art: Option<image::Handle>, update: bool) -> El<'static> {
     let play = button(row![icon(ic::PLAY, 30, p.on_gold), text("Play").font(DISPLAY).size(40)].spacing(14).align_y(Alignment::Center))
         .padding([16, 44])
         .on_press(Msg::Nop)
@@ -910,47 +926,35 @@ fn home(p: Pal, art: Option<Option<image::Handle>>) -> El<'static> {
         .width(Length::Fill)
         .into()
     };
-    let stats = card(p, row![stat(ic::CLOCK, "Last played", "Today, 20:12"), stat(ic::SHIELD, "Saves", "3 slots · backed up"), stat(ic::DISC, "Portal", "Virtual portal")].spacing(16)).padding([16, 20]);
-    let news = card(p, column![
-        section(p, "New in 0.3.0"),
-        text("• The portal works with more USB readers").size(14),
-        text("• Fix for the freeze at the Chapter 8 boss").size(14),
-        text("• Big levels load faster").size(14),
-        link(p, "All changes"),
-    ].spacing(8));
-    let quick = card(p, column![
-        section(p, "Before you play"),
-        row![text("Full screen").font(BOLD).size(15).width(Length::Fill), switch(p, true)].align_y(Alignment::Center),
-        row![text("Portal").font(BOLD).size(15).width(Length::Fill), small_choice(p, &["Both", "Virtual", "Real"], "Both")].align_y(Alignment::Center),
-        row![text("FPS limit").font(BOLD).size(15).width(Length::Fill), small_choice(p, &["30", "60", "120", "Off"], "60")].align_y(Alignment::Center),
-    ].spacing(10));
+    let stats = card(p, row![stat(ic::CLOCK, "Last played", "Today, 20:12"), stat(ic::SHIELD, "Saves", "3 slots · backed up"), stat(ic::DISC, "Portal", "Both · none plugged in")].spacing(16)).padding([16, 20]);
     let installed = row![icon(ic::CHECK, 16, p.on_sky_muted), text("Installed · version 0.3.0 · Stable").font(BOLD).size(15).color(p.on_sky_muted)].spacing(8).align_y(Alignment::Center);
     let actions = row![play, column![text("PROFILE").font(XBOLD).size(13).color(p.on_sky_muted), profile].spacing(4)].spacing(24).align_y(Alignment::End);
-    // With art from the player's disc, the picture is the hero and the title moves into its frame.
-    let left = match art {
-        Some(handle) => column![
-            installed,
-            container(image(handle).width(Length::Fill).height(330).content_fit(iced::ContentFit::Cover).border_radius(18.0))
-                .padding(4)
-                .style(move |_| look::panel_rim(p, p.gold)),
-            Space::new().height(4),
-            actions,
-            Space::new().height(8),
-            stats,
-        ]
-        .spacing(16),
-        None => column![
-            Space::new().height(24),
-            installed,
-            text("Ready to play.").font(DISPLAY).size(84).color(p.on_sky).line_height(1.0),
-            Space::new().height(8),
-            actions,
-            Space::new().height(10),
-            stats,
-            row![news, quick].spacing(16),
-        ]
-        .spacing(14),
+    // The hero shows the art from the player's disc; without it, a plain sky card with the title keeps the space calm.
+    let hero: El = match art {
+        Some(handle) => image(handle).width(Length::Fill).height(Length::Fill).content_fit(iced::ContentFit::Cover).border_radius(18.0).into(),
+        None => container(
+            column![
+                text("Ready to play.").font(DISPLAY).size(72).color(p.on_sky),
+                row![icon(ic::INFO, 15, p.on_sky_muted), text("No picture from your disc, so this plain one shows.").size(14).color(p.on_sky_muted)]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+            ]
+            .spacing(8)
+            .align_x(Alignment::Center),
+        )
+        .center(Length::Fill)
+        .style(move |_| container::Style { border: Border { radius: 18.0.into(), ..Border::default() }, ..look::sky(p) })
+        .into(),
     };
+    let left = column![
+        installed,
+        container(hero).padding(4).height(Length::Fill).style(move |_| look::panel_rim(p, p.gold)),
+        Space::new().height(2),
+        actions,
+        Space::new().height(2),
+        stats,
+    ]
+    .spacing(16);
     let right: El = if update {
         let body = column![
             text("Version 0.4.0 · Stable").font(BOLD).size(15).color(p.muted),
@@ -973,6 +977,13 @@ fn home(p: Pal, art: Option<Option<image::Handle>>) -> El<'static> {
             status_row(p, ic::USER, "Profile Noah", "3 save slots · 14 figures", St::Ok),
             status_row(p, ic::SHIELD, "Backups", "5 kept · newest 2 days ago", St::Ok),
             status_row(p, ic::GAMEPAD, "Controller", "Xbox Wireless Controller", St::Ok),
+            Space::new().height(2),
+            section(p, "New in 0.3.0"),
+            container(column![
+                text("• The portal works with more USB readers").size(14),
+                text("• Fix for the freeze at the Chapter 8 boss").size(14),
+                text("• Big levels load faster").size(14),
+            ].spacing(6)).padding(12).width(Length::Fill).style(move |_| look::inset(p)),
             Space::new().height(Length::Fill),
             button(container(row![icon(ic::REFRESH, 16, p.text), text("Check for updates").font(BOLD).size(15)].spacing(8).align_y(Alignment::Center)).center_x(Length::Fill))
                 .width(Length::Fill)
@@ -1025,7 +1036,7 @@ fn settings_shell<'a>(p: Pal, active: &'a str, title: &'a str, sub: &'a str, row
         column![
             text(title).font(DISPLAY).size(36),
             text(sub).size(15).color(p.muted),
-            Space::new().height(14),
+            Space::new().height(8),
             scrollable(rows).spacing(6).height(Length::Fill),
         ]
         .spacing(6),
@@ -1060,22 +1071,6 @@ fn choice<'a>(p: Pal, opts: &[&'a str], pick: &'a str) -> El<'a> {
             handle_color: p.text,
             background: p.second.into(),
             border: Border { radius: 12.0.into(), width: 2.0, color: p.panel_edge },
-        })
-        .into()
-}
-
-fn small_choice<'a>(p: Pal, opts: &[&'a str], pick: &'a str) -> El<'a> {
-    pick_list(opts.iter().map(|s| s.to_string()).collect::<Vec<_>>(), Some(pick.to_string()), Msg::Pick)
-        .width(120)
-        .padding([5, 12])
-        .text_size(14)
-        .font(BOLD)
-        .style(move |_, _| pick_list::Style {
-            text_color: p.text,
-            placeholder_color: p.muted,
-            handle_color: p.text,
-            background: p.second.into(),
-            border: Border { radius: 10.0.into(), width: 2.0, color: p.panel_edge },
         })
         .into()
 }

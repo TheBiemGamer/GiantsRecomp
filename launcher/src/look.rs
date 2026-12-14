@@ -241,3 +241,70 @@ pub fn quiet(p: Pal, color: Color) -> impl Fn(&iced::Theme, button::Status) -> b
 pub fn icon<'a>(c: char, size: impl Into<iced::Pixels>, color: Color) -> text::Text<'a> {
     text(c.to_string()).font(ICONS).size(size).color(color).line_height(1.0)
 }
+
+/// Ways to finish the sky behind every screen. The launcher draws them itself; no picture files.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Backdrop {
+    /// The sky gradient with a warm glow at the horizon.
+    Horizon,
+    /// The horizon glow with three faint mountain ridges along the bottom.
+    Ridges,
+    /// The horizon glow with soft light rays from the top left.
+    Rays,
+}
+
+/// Draws the window background as RGBA pixels.
+pub fn backdrop(p: Pal, kind: Backdrop, w: u32, h: u32) -> Vec<u8> {
+    let c = |c: Color| [c.r, c.g, c.b];
+    let mix = |a: [f32; 3], b: [f32; 3], t: f32| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    let smooth = |e0: f32, e1: f32, x: f32| {
+        let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let (top, bottom) = (c(p.sky_top), c(p.sky_bottom));
+    let glow = if p.dark { c(hex(0x5E3B63)) } else { c(hex(0xFFF0D2)) };
+    // Far to near; each ridge is a little denser than the one behind it.
+    let ridges = if p.dark {
+        [c(hex(0x3A3168)), c(hex(0x2E2858)), c(hex(0x231F47))]
+    } else {
+        [c(hex(0xD5E7F3)), c(hex(0xBFD8EC)), c(hex(0xA7C8E3))]
+    };
+    let ray = if p.dark { 0.10 } else { 0.30 };
+    let (wf, hf) = (w as f32, h as f32);
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let t = y as f32 / hf;
+        let sky = mix(mix(top, bottom, t), glow, smooth(0.5, 1.0, t) * 0.75);
+        for x in 0..w {
+            let xf = x as f32;
+            let mut px = sky;
+            match kind {
+                Backdrop::Horizon => {}
+                Backdrop::Ridges => {
+                    for (i, col) in ridges.iter().enumerate() {
+                        let k = i as f32;
+                        let u = xf / wf * std::f32::consts::TAU;
+                        let crest = hf * (0.80 + 0.055 * k)
+                            - hf * (0.06 - 0.012 * k) * (0.55 * (u * (1.3 + 0.4 * k) + 1.7 * k).sin() + 0.3 * (u * (3.1 + k) + 0.6).sin() + 0.15 * (u * 7.3 + 2.0 * k).sin());
+                        // One pixel of coverage keeps the ridge edge smooth.
+                        let cover = (y as f32 + 0.5 - crest).clamp(0.0, 1.0);
+                        px = mix(px, *col, cover);
+                    }
+                }
+                Backdrop::Rays => {
+                    let (ox, oy) = (wf * 0.12, -hf * 0.25);
+                    let (dx, dy) = (xf - ox, y as f32 - oy);
+                    let a = dy.atan2(dx);
+                    let band = (0.5 + 0.5 * (a * 22.0).sin()).powf(6.0) * (0.6 + 0.4 * (a * 7.0 + 1.0).sin());
+                    let fade = (1.0 - (dx * dx + dy * dy).sqrt() / (wf * 1.1)).clamp(0.0, 1.0);
+                    px = mix(px, [1.0, 1.0, 1.0], band * fade * ray);
+                }
+            }
+            // A little noise stops banding in the long gradients.
+            let n = (((x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663)) % 7) as f32 - 3.0) / 255.0 * 0.5;
+            out.extend(px.iter().map(|v| ((v + n).clamp(0.0, 1.0) * 255.0).round() as u8));
+            out.push(255);
+        }
+    }
+    out
+}
