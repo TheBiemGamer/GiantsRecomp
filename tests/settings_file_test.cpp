@@ -42,6 +42,13 @@ int main() {
   // A commented-out key is not a setting.
   CHECK_EQ(WithSetting("[Graphics]\n# vsync = true\n", "Graphics", "vsync", "false"),
            "[Graphics]\nvsync = false\n# vsync = true\n");
+  // A quoted value with a space or '#' inside is replaced whole.
+  CHECK_EQ(WithSetting("[Graphics]\ncolor_grade = \"my lut\"  # look\n", "Graphics", "color_grade", "\"x\""),
+           "[Graphics]\ncolor_grade = \"x\"  # look\n");
+  CHECK_EQ(WithSetting("[Graphics]\ncolor_grade = 'a #1'\n", "Graphics", "color_grade", "\"b\""),
+           "[Graphics]\ncolor_grade = \"b\"\n");
+  CHECK_EQ(WithSetting("[Graphics]\ncolor_grade = \"a \\\" b\"\n", "Graphics", "color_grade", "\"c\""),
+           "[Graphics]\ncolor_grade = \"c\"\n");
   if (g_failures) std::fprintf(stderr, "%d failure(s)\n", g_failures);
   return g_failures ? 1 : 0;
 }
