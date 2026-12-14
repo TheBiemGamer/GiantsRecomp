@@ -331,7 +331,7 @@ def contact_sheets(results, out):
         for i, r in enumerate(chunk):
             y = i * th
             dr.text((6, y + 6), f"{r['level']}\n{r['kind']}\n{status(r)}\ngameplay {r['gameplay_s']} s\n"
-                    f"warn {r['warnings']} err {r['errors']}", fill=(255, 255, 255))
+                    f"warn {r.get('warnings')} err {r.get('errors')}", fill=(255, 255, 255))
             for j, s in enumerate(r["shots"][:4]):
                 try:
                     img.paste(Image.open(out / s).convert("RGB").resize((tw, th)), (lw + j * tw, y))
@@ -354,9 +354,11 @@ def main():
     ap.add_argument("--hold", type=float, default=360,
                     help="start another level on the same game slot only within this many seconds of taking it")
     ap.add_argument("--resume", action="store_true", help="keep the levels already in <out>/results.json")
-    ap.add_argument("game_args", nargs=argparse.REMAINDER, help="after --: extra game options")
-    a = ap.parse_args()
-    a.game_args = [x for x in a.game_args if x != "--"]
+    # Split at "--" by hand: with nargs="*" levels, argparse put the game options into the level list.
+    argv = sys.argv[1:]
+    game_args = argv[argv.index("--") + 1:] if "--" in argv else []
+    a = ap.parse_args(argv[:argv.index("--")] if "--" in argv else argv)
+    a.game_args = game_args
     names = sorted(p.stem for p in (ROOT / "rom/level").glob("*.bld"))
     if a.levels:
         names = [n for n in names if any(fnmatch.fnmatch(n, g) for g in a.levels)]
