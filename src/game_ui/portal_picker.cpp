@@ -406,7 +406,14 @@ void SetPortraits(GuestCalls& g, const GameArt& art) {
   int shown = 0, changed = 0;
   for (Choice& c : g_choices) {
     if (c.act == Act::kRemove) continue;
-    const uint32_t portrait = Portrait(art, c);
+    uint32_t portrait = Portrait(art, c);
+    // Rename, Delete, Yes, No and the backups act on a slot's figure: they show its portrait.
+    if (const auto data = portrait || c.slot < 0 ? std::nullopt : skylanders::GetSoftwarePortal()->Figure(c.slot)) {
+      Choice figure = c;
+      figure.id = skylanders::portal::ReadFigureId(*data);
+      figure.variant = skylanders::portal::ReadFigureVariant(*data);
+      portrait = Portrait(art, figure);
+    }
     const uint32_t image = portrait ? portrait : g_image;
     if (image != c.image) g.SetRef(Member(c.item_def, "image"), image);
     changed += image != c.image;
