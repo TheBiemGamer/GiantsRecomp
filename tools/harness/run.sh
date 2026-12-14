@@ -15,8 +15,6 @@ cfg=$(dirname "$bin")/giantsrecomp.toml
 # Each run gets its own saves folder: the default one is shared by every instance on the machine.
 userdata="$PWD/out/userdata/${GIANTS_RUN:-run-$(date +%Y%m%d-%H%M%S)-$$}"
 mkdir -p "$userdata"
-# A real portal on this machine must not join a test run: software portal unless the options name a mode.
-case " $* " in *" --portal_mode"*) ;; *) set -- "$@" --portal_mode=software ;; esac
 lock="tools/harness/gamelock.sh"
 [ "${GIANTS_TIMING:-0}" = 1 ] && lock="$lock --timing"
 exec $lock \

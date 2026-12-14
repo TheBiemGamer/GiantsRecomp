@@ -45,8 +45,6 @@ python3 tools/harness/crash_hunt.py --replay out/crash_hunt/<time>/summary.json:
 
 Every script here starts the game with `--physical_input=false`: it opens no controller, keyboard or mouse device, so a pad plugged into the machine cannot drive a test run while someone plays. Only `--harness_script`, `--harness_socket` and `--harness_pad2` press buttons. A new launcher must pass the option too; `common.Game` already does.
 
-Every launcher also adds `--portal_mode=software`, unless the run names a portal mode itself. A USB portal plugged into the machine then cannot join a run ("too many Skylanders on the Portal") or get a test write on a real figure. Python launchers wrap their argument list with `common.software_portal()`; the shell launchers do the same check. Give `--portal_mode` once only: a repeated option breaks option parsing.
-
 The game saves a setting changed in its menus to `giantsrecomp.toml` next to the binary, not to the user data, so it would carry over to every later run. `common.Game` puts that file back as it was when it stops the game. Shell launchers and scripts that start the game without `common.Game` do not: delete the file after such a run.
 
 - `no_pads_check.sh [seconds]`: in one game slot, runs the game with physical input on and off and lists every `/dev/input`, `/dev/hidraw` and `/dev/uinput` device it opens (an `LD_PRELOAD` shim, built with gcc). The `false` run must list none. Writes `out/no_pads/`.

@@ -208,7 +208,7 @@ def run_level(level, a, out):
     r = {"level": level, "kind": kind(level), "reached_gameplay": False, "gameplay_s": None, "crash": False,
          "hang": False, "exit_code": None, "frames": 0, "fps": None, "fps_gameplay": None, "max_stall_s": 0.0,
          "shots": [], "notes": []}
-    proc = subprocess.Popen(common.software_portal(cmd), cwd=ROOT, stdout=open(d / "stdout.log", "w"), stderr=subprocess.STDOUT,
+    proc = subprocess.Popen(cmd, cwd=ROOT, stdout=open(d / "stdout.log", "w"), stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=True)
     pid = None
     while pid is None and proc.poll() is None:

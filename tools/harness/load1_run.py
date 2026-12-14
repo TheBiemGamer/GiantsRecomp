@@ -138,7 +138,7 @@ def main():
     game = [BIN, "--audio_mute", "--physical_input=false", f"--game_data_root={data}", f"--user_data_root={user}",
             f"--cache_root={cache}", f"--portal_figure={figure}", f"--harness_socket={sock}",
             f"--log_file={os.path.join(out, 'log.txt')}"] + a.extra.split()
-    cmd = ["gamescope", "--backend", "headless", "-W", "1280", "-H", "720", "--"] + common.software_portal(game)
+    cmd = ["gamescope", "--backend", "headless", "-W", "1280", "-H", "720", "--"] + game
     # The driver's own pipeline cache lives with ours, so a cold run is cold for both.
     env = dict(os.environ, SDL_VIDEODRIVER="x11", MESA_SHADER_CACHE_DIR=os.path.join(cache, "mesa"),
                LD_LIBRARY_PATH=os.path.dirname(BIN) + ":" + os.path.join(ROOT, "thirdparty/rexglue-sdk/out/linux-amd64"))

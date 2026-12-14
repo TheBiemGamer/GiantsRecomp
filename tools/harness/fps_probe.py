@@ -17,9 +17,6 @@ GAME_ARGS adds game options, such as `--game_step_floor_fix false`.
 import collections, json, math, os, shutil, socket, struct, subprocess, sys, time
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import common  # noqa: E402
-
 ROOT = Path.cwd()
 FIGURE = Path(os.environ.get("GIANTS_FIGURE", ROOT.parent / "GiantsRecomp/out/harness/spyro.dump"))
 SETS_ROOT, NAME, POS, TIMER = 0x82671848, 0x08, 0x3C, 0xB4
@@ -81,7 +78,7 @@ def run(exe_dir, rates, out, reps=3, res="1280x720", scale=1.0):
             "--user_data_root", str(ROOT / "out/userdata" / Path(out).stem),
             "--portal_figure", str(fig), "--log_file", str(work / f"game-{os.getpid()}.log"),
             *os.environ.get("GAME_ARGS", "").split()]
-    proc = subprocess.Popen(["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", *common.software_portal(args)], cwd=ROOT,
+    proc = subprocess.Popen(["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", *args], cwd=ROOT,
                             stdout=open(work / f"run-{os.getpid()}.log", "w"), stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=True)
     res_ = {"rates": rates, "scale": scale, "phases": []}

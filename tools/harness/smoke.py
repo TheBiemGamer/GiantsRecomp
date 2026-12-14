@@ -91,7 +91,7 @@ class Session:
         self.stack = contextlib.ExitStack()
         self.stack.enter_context(common.lock())
         args = ["--harness_socket", os.path.join(self.dir, "ctl.sock"), "--user_data_root", self.user,
-                f"--log_file={self.log}", "--harness_exit", "900", "--portal_mode", "software", *extra, *a.game_args]
+                f"--log_file={self.log}", "--harness_exit", "900", *extra, *a.game_args]
         if rom:
             args += ["--game_data_root", rom]
         self.game = common.Game(args, os.path.join(self.dir, "game.out"), binary=a.bin)

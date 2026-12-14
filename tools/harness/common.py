@@ -111,13 +111,6 @@ def timing_waiting():
             return True
 
 
-def software_portal(argv):
-    """argv with --portal_mode=software unless it names a portal mode: a real portal plugged into the
-    machine must not join a test run (or have its figure written to). Never add a second --portal_mode:
-    a repeated option can make the parser read a separated "--portal_mode usb" as two arguments."""
-    return list(argv) if any(str(a).startswith("--portal_mode") for a in argv) else [*argv, "--portal_mode=software"]
-
-
 def front_end_rom():
     """A copy of rom/ that boots to the title screen; returns its path for --game_data_root."""
     rom = os.path.join(ROOT, "out/fe/rom")
@@ -152,7 +145,7 @@ class Game:
         self.proc = subprocess.Popen(
             ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G",
              "gamescope", "--backend", "headless", "-W", str(size[0]), "-H", str(size[1]), "--",
-             self.binary, "--audio_mute", "--physical_input=false", *software_portal(args)],
+             self.binary, "--audio_mute", "--physical_input=false", *args],
             cwd=ROOT, env=env, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True)
 
     def game_pid(self):

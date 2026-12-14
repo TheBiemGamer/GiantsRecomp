@@ -24,8 +24,6 @@ if [ "$1" = --inside-gamescope ]; then
 fi
 bin=$1 w=$2 h=$3 prefix=$4 times=$5
 shift 5
-# A real portal on this machine must not join a test run: software portal unless the options name a mode.
-case " $* " in *" --portal_mode"*) ;; *) set -- "$@" --portal_mode=software ;; esac
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/../.."
 rm -f "${prefix}"_*.ppm "${prefix}"_*_win.png
