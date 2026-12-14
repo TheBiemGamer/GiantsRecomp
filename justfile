@@ -118,6 +118,7 @@ package-installer: build-release
     cp out/build/win-amd64-release/giantsrecompiled.exe installer/staging/ && \
     cp out/build/win-amd64-release/giantsrecomp_xexcheck.exe installer/staging/ && \
     for lib in out/build/win-amd64-release/*.dll; do [ -e "$lib" ] && cp "$lib" installer/staging/; done && \
+    cp -r data installer/staging/ && \
     iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe" && \
     [ -e "$iscc" ] || iscc="$USERPROFILE/AppData/Local/Programs/Inno Setup 6/ISCC.exe" && \
     [ -e "$iscc" ] || (echo "ISCC.exe not found -- install Inno Setup 6 (winget install JRSoftware.InnoSetup)" && exit 1) && \

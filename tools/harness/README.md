@@ -59,6 +59,7 @@ Pass game options as `--name=value`. The `--name value` form is not parsed for c
 | `gfxp_frame.py <draw_log> [swap]` | One frame of an extended draw log as passes: target, depth state, shaders, textures and every copy with its destination. |
 | `gfxp_draw.py <draw_log> <ps hash> [n] [p\|v\|pv]` | Every draw of one pixel shader with state, textures and constants. |
 | `gfxp_consts.py <consts.txt> <ps hash>` | Non-zero constants of one shader from a `--capture_shader_constants` file. |
+| `gfx3_sheet.py <out.png> <capture dir>...` | One column per `capture.py` run of the same frames, for example colour grading presets side by side. |
 
 ## Repeatable runs
 

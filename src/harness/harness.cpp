@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
 #include <ucontext.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -31,6 +32,7 @@
 #include <rex/input/input_system.h>
 #include <rex/kernel/xboxkrnl/video.h>
 #include <rex/logging.h>
+#include <rex/ppc/context.h>
 #include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xmemory.h>
@@ -61,7 +63,14 @@ REXCVAR_DEFINE_DOUBLE(harness_fps, 30.0, "Harness",
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_STRING(harness_socket, "", "Harness",
                       "Path of a Unix socket that accepts control commands (pause, step, shot, "
-                      "peek, poke, input). Empty turns the control socket off.")
+                      "peek, poke, input, set). Empty turns the control socket off.")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(harness_pad2, false, "Harness",
+                    "Adds a second controller for player 2, driven by the control socket's input2 command.")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_STRING(harness_frametimes, "", "Harness",
+                      "Writes the host time of every guest frame (one nanosecond count per line, "
+                      "from the first frame) to this file when the harness exits.")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(harness_start_paused, false, "Harness",
                     "Pauses the game at its first frame until a control command resumes it.")
@@ -86,6 +95,7 @@ using rex::input::DeviceInfo;
 using Clock = std::chrono::steady_clock;
 
 constexpr DeviceId kHarnessDevice = static_cast<DeviceId>(0x48524E53);
+constexpr DeviceId kHarnessDevice2 = static_cast<DeviceId>(0x48524E54);
 
 // Pad reads off the frame thread see input at a moment that depends on thread timing, so a run
 // with any is not repeatable; the status command reports both counts.
@@ -259,10 +269,10 @@ class HarnessDriver final : public rex::input::InputDriver {
  public:
   HarnessDriver() : InputDriver(nullptr, 0) {}
 
-  void Set(const Pad& pad) {
+  void Set(const Pad& pad, int index = 0) {
     std::lock_guard lock(mutex_);
-    if (std::memcmp(&pad, &pad_, sizeof(Pad)) != 0) ++packet_;
-    pad_ = pad;
+    if (std::memcmp(&pad, &pads_[index], sizeof(Pad)) != 0) ++packet_;
+    pads_[index] = pad;
   }
 
   X_STATUS Setup() override { return X_STATUS_SUCCESS; }
@@ -271,14 +281,20 @@ class HarnessDriver final : public rex::input::InputDriver {
     DeviceInfo info;
     info.id = kHarnessDevice;
     info.name = "Harness controller";
-    info.synthetic = true;
+    // Synthetic devices all feed guest user 0, so two pads must both be physical to get users 0 and 1.
+    info.synthetic = !REXCVAR_GET(harness_pad2);
+    out.push_back(info);
+    if (!REXCVAR_GET(harness_pad2)) return;
+    info.id = kHarnessDevice2;
+    info.name = "Harness controller 2";
     out.push_back(info);
   }
 
   X_RESULT GetDeviceState(DeviceId id, rex::input::X_INPUT_STATE* out) override {
-    if (id != kHarnessDevice) return X_ERROR_DEVICE_NOT_CONNECTED;
+    if (!Ours(id)) return X_ERROR_DEVICE_NOT_CONNECTED;
     ++(on_frame_thread ? pad_reads_frame_thread : pad_reads_other_threads);
     std::lock_guard lock(mutex_);
+    const Pad& pad_ = pads_[id == kHarnessDevice2];
     std::memset(out, 0, sizeof(*out));
     out->packet_number = packet_;
     out->gamepad.buttons = pad_.buttons;
@@ -292,7 +308,7 @@ class HarnessDriver final : public rex::input::InputDriver {
   }
 
   X_RESULT GetDeviceCapabilities(DeviceId id, uint32_t, rex::input::X_INPUT_CAPABILITIES* out) override {
-    if (id != kHarnessDevice) return X_ERROR_DEVICE_NOT_CONNECTED;
+    if (!Ours(id)) return X_ERROR_DEVICE_NOT_CONNECTED;
     std::memset(out, 0, sizeof(*out));
     out->type = 0x01;
     out->sub_type = 0x01;
@@ -307,16 +323,18 @@ class HarnessDriver final : public rex::input::InputDriver {
   }
 
   X_RESULT SetDeviceVibration(DeviceId id, rex::input::X_INPUT_VIBRATION*) override {
-    return id == kHarnessDevice ? X_ERROR_SUCCESS : X_ERROR_DEVICE_NOT_CONNECTED;
+    return Ours(id) ? X_ERROR_SUCCESS : X_ERROR_DEVICE_NOT_CONNECTED;
   }
 
   X_RESULT GetDeviceKeystroke(DeviceId id, uint32_t, rex::input::X_INPUT_KEYSTROKE*) override {
-    return id == kHarnessDevice ? X_ERROR_EMPTY : X_ERROR_DEVICE_NOT_CONNECTED;
+    return Ours(id) ? X_ERROR_EMPTY : X_ERROR_DEVICE_NOT_CONNECTED;
   }
 
  private:
+  static bool Ours(DeviceId id) { return id == kHarnessDevice || (id == kHarnessDevice2 && REXCVAR_GET(harness_pad2)); }
+
   std::mutex mutex_;
-  Pad pad_;
+  Pad pads_[2];
   uint32_t packet_ = 1;
 };
 
@@ -420,7 +438,17 @@ void WriteMemDump(const MemDump& dump) {
   REXLOG_INFO("Harness: wrote {:#x} bytes from {:#x} to {}", dump.length, dump.start, dump.path);
 }
 
+std::vector<uint64_t> g_frame_times;
+
+void WriteFrameTimes() {
+  const std::string path = REXCVAR_GET(harness_frametimes);
+  if (path.empty()) return;
+  std::ofstream out(path);
+  for (uint64_t ns : g_frame_times) out << ns << '\n';
+}
+
 void Exit(double t) {
+  WriteFrameTimes();
   REXLOG_INFO("Harness: exiting at {:.2f}s", t);
   rex::FlushLogging();
   std::_Exit(0);
@@ -444,6 +472,7 @@ struct Hit {
   uintptr_t rip;
   uint32_t guest;
   uint64_t frame;
+  uintptr_t rdi;  // Recompiled functions take the guest PPCContext here, at least on entry.
 };
 
 Range ranges[kMaxRanges];
@@ -485,7 +514,7 @@ void OnSegv(int sig, siginfo_t* info, void* ctx) {
       const int n = hit_count.fetch_add(1);
       if (n < kMaxHits) {
         hits[n] = {uintptr_t(uc->uc_mcontext.gregs[REG_RIP]), uint32_t(r.guest + (addr - r.host)),
-                   g ? g->frames : 0};
+                   g ? g->frames : 0, uintptr_t(uc->uc_mcontext.gregs[REG_RDI])};
       }
     }
     mprotect(reinterpret_cast<void*>(PageOf(addr)), 0x1000, PROT_READ | PROT_WRITE);
@@ -527,9 +556,13 @@ void OnGuestFrame() {
   {
     std::lock_guard lock(g->mutex);
     frame = ++g->frames;
+    g_frame_times.push_back(uint64_t(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch())
+            .count()));
     if (g->release_at && frame >= g->release_at) {
       g->release_at = 0;
-      g->driver->Set(Pad{});
+      g->driver->Set(Pad{}, 0);
+      g->driver->Set(Pad{}, 1);
     }
     if (g->lockstep) {
       const uint64_t freq = rex::chrono::Clock::guest_tick_frequency();
@@ -712,15 +745,18 @@ std::string Handle(const std::string& line) {
     return R"({"ok":true})";
   }
 
-  if (cmd == "input") {
+  if (cmd == "input" || cmd == "input2") {
     // input <spec> [frames]: holds the pad state, then releases it after that many frames.
+    // input2 does the same on the second pad (--harness_pad2).
     if (a.size() < 2) return Error("usage: input <buttons> [frames]");
     Pad pad;
     std::string bad;
     if (!ParsePad(a[1], pad, bad)) return Error("unknown button '" + bad + "'");
+    const int index = cmd == "input2";
+    if (index && !REXCVAR_GET(harness_pad2)) return Error("input2 needs --harness_pad2");
     std::lock_guard lock(g->mutex);
     g->script_done = true;
-    g->driver->Set(pad);
+    g->driver->Set(pad, index);
     g->release_at = a.size() > 2 ? g->frames + std::stoull(a[2]) : 0;
     return R"({"ok":true})";
   }
@@ -756,11 +792,23 @@ std::string Handle(const std::string& line) {
     std::string out = R"({"ok":true,"total":)" + std::to_string(watch::hit_count.load()) + R"(,"hits":[)";
     for (int i = 0; i < n; ++i) {
       const watch::Hit& h = watch::hits[i];
-      out += fmt::format(R"({}{{"rip":"{:x}","addr":"{:08x}","frame":{}}})", i ? "," : "", h.rip - base,
-                         h.guest, h.frame);
+      // RDI may not hold the context mid-function: read it without faulting and let the caller judge.
+      PPCContext ctx;
+      iovec local{&ctx, sizeof(ctx)}, remote{reinterpret_cast<void*>(h.rdi), sizeof(ctx)};
+      const bool ok = process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == ssize_t(sizeof(ctx));
+      out += fmt::format(R"({}{{"rip":"{:x}","addr":"{:08x}","frame":{},"lr":"{:08x}","sp":"{:08x}"}})",
+                         i ? "," : "", h.rip - base, h.guest, h.frame, ok ? uint32_t(ctx.lr) : 0,
+                         ok ? ctx.r1.u32 : 0);
     }
     watch::hit_count = 0;
     return out + "]}";
+  }
+
+  if (cmd == "set") {
+    // set <cvar> <value>: changes a hot-reloadable option while the game runs.
+    if (a.size() < 3) return Error("usage: set <cvar> <value>");
+    if (!rex::cvar::SetFlagByName(a[1], a[2])) return Error("could not set " + a[1]);
+    return R"({"ok":true})";
   }
 
   if (cmd == "quit") Exit(double(g->frames) / g->fps);
@@ -821,7 +869,7 @@ void Install(rex::Runtime* runtime) {
   const std::string socket_path = REXCVAR_GET(harness_socket);
   const double exit_at = REXCVAR_GET(harness_exit);
   if (script.empty() && shots.empty() && dumps.empty() && socket_path.empty() && exit_at <= 0 &&
-      !REXCVAR_GET(harness_lockstep)) {
+      !REXCVAR_GET(harness_lockstep) && REXCVAR_GET(harness_frametimes).empty()) {
     return;
   }
 
