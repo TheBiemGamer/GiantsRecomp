@@ -34,6 +34,7 @@ class GiantsrecompApp : public rex::ReXApp {
   void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override;
   void OnConfigurePaths(rex::PathConfig& paths) override;
   void OnPostInitLogging() override;
+  void OnPostLoadXexImage() override;
 
  private:
   [[noreturn]] static void Fatal(const std::string& message);
