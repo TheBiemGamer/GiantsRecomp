@@ -7,5 +7,5 @@ UI3_OUT=${UI3_OUT:-out/gfx5/menu}
 title_settings
 group Graphics; page "graphics 1"; shot graphics_1
 focus "'focus_text': 'Colour'" ddown; page "graphics 3"; shot graphics_3
-focus "'focus_text': 'Ambient occlusion'" ddown; press dright; page "ambient occlusion on"; shot graphics_3_ao_on
+focus "'focus_text': 'Ambient occlusion" ddown; press dright; page "ambient occlusion on"; shot graphics_3_ao_on
 $S end >/dev/null
