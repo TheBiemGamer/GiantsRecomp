@@ -8,7 +8,8 @@ portal_figures_dir = ""                   # empty = "figures" next to your saves
 
 ["Graphics"]
 resolution = "1920x1080"                  # startup window size
-resolution_scale = 2                      # 1-8 supersample multiplier, 1 = off
+resolution_scale = 1                      # 1-8 supersample multiplier, 1 = off
+scene_resolution = "native"               # 3D picture: "native" fits the window, "console" is 1000x600
 frame_rate_limit = 60                     # 0 = 30 FPS (the console speed)
 gpu_allow_invalid_fetch_constants = true  # works around a GPU quirk, on by default
 ultrawide_fov = true                      # widen the camera to the window's aspect ratio

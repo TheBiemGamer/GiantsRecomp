@@ -34,15 +34,6 @@ python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.jso
 - `input_latency.py socket out-dir wait-frame [button ...]`: at gameplay, pauses, injects each pad input (default `cright a`, or axis values such as `rx=0.3`) and steps one guest frame at a time, printing the frame-to-frame pixel difference; the first frame above the idle noise is the response frame.
 - `input2_probe.py figure.dump out-dir watch|move|rumble [buttons=x,a] [options]`: Level 213 checks through the control socket. `watch` write-watches the game's stick deadzones from boot through 150 s of gameplay; `move` holds stick and button inputs for 30 frames each and prints the player's displacement and direction; `rumble` plays `level213_walk_attack.txt` with debug logging so `game.log` lists each rumble call.
 - `input_trace_patch.py`: patches the SDK sources (uncommitted) so a run with `INPUT1_TRACE=1` prints a line per pad poll, rumble call and frame swap, with time and thread. Undo with the `git checkout` line in the script.
-- `run.sh [game options...]`: runs the game headless and muted in a game slot with its own save folder; `GIANTS_BIN` picks another binary (libraries load from its folder), `GIANTS_TIMING=1` makes it a timing run.
-- `gameplay.sh <figure.dump> <out-dir>`: Level 213 with the figure on the portal; walks and attacks for 3 minutes (`walk_attack.txt`), frames every 15 harness seconds.
-- `perf.sh <figure.dump> <out-dir>`: Level 213 with no frame cap; average and 1% low frame time over 60 s of gameplay (`frametimes.py`). A timing run.
-- `frontend.sh <out-dir>`: boots a copy of `rom/` at the title screen with the intro movies on, for 60 harness seconds.
-- `socket_check.sh <figure.dump> <out-dir>`: Level 213 with the control socket; checks pause, step, shot, peek, poke, resume and quit (`socket_check.py`).
-- `figure_time.sh <figure.dump> <out-dir>`: Level 213; guest frame and seconds until the game first writes the figure (reads it in). A timing run.
-- `frametimes.py <socket> <start-frame> <seconds>`: guest frame times through the control socket.
-- `imgdiff.py <dir-a> <dir-b> [diff-dir]`: mean pixel difference between frames of the same name in two folders.
-- `sheet.py <dir> <out.png>`: contact sheet of the frames in a folder.
 - `tsap1_run.sh <log> [game options...]`: runs the game headless and muted in a game slot; `GIANTS_BIN` picks a baseline binary.
 - `tsap1_sock.py <socket> <command...>`: sends one command to a running game's `--harness_socket`.
 - `tsap1_fe_newgame.sh <out-dir> [game options...]`: front end to a new game on a fresh save (needs `out/fe/rom`), with shots of the title, the difficulty menu and 10 s and 20 s after it.
@@ -81,6 +72,17 @@ Scripts that drive the recomp headless and muted under the machine-wide game loc
 | `patches/sdk-draw-log.patch` | Probe-only SDK patch: `--draw_log=<file>` writes one line per draw, copy and swap; `--draw_log_start=<swap>` and `--draw_log_frames=<n>` limit it to a window. Each draw also lists depth state, viewport, non-zero shader constants (`K`) and the pixel shader's textures (`T`); each copy lists its source and destination. Not for merging. |
 
 Pass game options as `--name=value`. The `--name value` form is not parsed for cvars that register late (the GPU plugin and presenter ones).
+
+
+## GFX2 3D resolution tools
+
+| Script | Does |
+|---|---|
+| `gfx2_matrix.sh WxH out [configs] [frames]` | Captures the same idle Level 213 frames (lockstep, level timeline 4500 and 4650) under A console 1x, B console 2x, C native 1x and D native 2x (`scene_resolution`, `resolution_scale`). Two functional runs at a time are fine. |
+| `gfx2_sheet.py out WxH [--frame f004500] [--zoom 2]` | Crop sheet of a `gfx2_matrix.sh` run: each frame scaled to the window as the presenter does, four regions side by side. |
+| `gfx2_walk.txt` | `gfx1_walk.txt` with a 330 s wait and the walk three times, for `perf.py --frames 11000:12300` on builds where the figure is read late. |
+
+`capture.py --size WxH` and `levels.py --size WxH` set the window size (default 1280x720); `capture.py` also passes `--resolution`.
 
 ## GFXP probe tools
 
