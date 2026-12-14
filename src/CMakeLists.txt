@@ -13,6 +13,7 @@ set(GIANTSRECOMP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/nightmare_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/step_floor_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/fps_motion_hook.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/hooks/scene_size_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/ultrawide_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/world_query_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/game_ui/button_glyphs.cpp

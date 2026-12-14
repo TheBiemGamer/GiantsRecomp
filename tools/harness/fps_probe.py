@@ -4,7 +4,7 @@
   fps_probe.py run <exe-dir> <rates> <out.json> [reps] [resolution] [step-scale]
   fps_probe.py report <out.json>...
 
-<exe-dir> holds giantsrecompiled (out/build/rel); the SDK's shared libraries come from <exe-dir>/lib or
+<exe-dir> holds giantsrecompiled (out/build/rel); the SDK's shared libraries come from <exe-dir>/lib, <exe-dir> or
 thirdparty/rexglue-sdk/out/linux-amd64. Run it from the repository
 root under `gamelock.sh --timing`. For each rate (changed live through the
 harness `set` command) it records: FPS and game clock per wall second while idle, walk speed and
@@ -67,7 +67,7 @@ class Game:
 
 def run(exe_dir, rates, out, reps=3, res="1280x720", scale=1.0):
     exe_dir = Path(exe_dir).resolve()
-    lib = exe_dir / "lib" if (exe_dir / "lib").exists() else ROOT / "thirdparty/rexglue-sdk/out/linux-amd64"
+    lib = exe_dir / "lib" if (exe_dir / "lib").exists() else f"{exe_dir}:{ROOT / 'thirdparty/rexglue-sdk/out/linux-amd64'}"
     work = ROOT / "out/probe"; work.mkdir(parents=True, exist_ok=True)
     sock, fig = work / f"ctl-{os.getpid()}.sock", work / f"fig-{os.getpid()}.dump"
     shutil.copyfile(FIGURE, fig); sock.unlink(missing_ok=True)
