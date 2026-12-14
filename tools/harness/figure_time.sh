@@ -9,7 +9,7 @@ shift 2
 mkdir -p "$out"
 cp "$fig" "$out/figure.dump"
 rm -f "$out/ctl.sock"
-GIANTS_TIMING=1 "$here/run.sh" --portal_figure "$out/figure.dump" --harness_socket "$out/ctl.sock" \
+GIANTS_TIMING=${GIANTS_TIMING:-1} "$here/run.sh" --portal_figure "$out/figure.dump" --harness_socket "$out/ctl.sock" \
   --harness_exit 600 "$@" > "$out/log.txt" 2>&1 &
 python3 - "$out/ctl.sock" "$out/figure.dump" <<'PY'
 import json, os, socket, sys, time
