@@ -16,7 +16,9 @@
 //     call site that runs again on the next frame gets the full push on every 30 Hz tick of game time
 //     instead of a scaled push per frame: the console adds it at the start of each 1/30 s frame, and a
 //     push spread over the frame travels less (Spyro's lunge: 8 % less at 240 FPS). A single push is
-//     left as it is, and so is mode 1, which sets the velocity instead of adding to it.
+//     left as it is, and so is mode 1, which sets the velocity instead of adding to it. Calls from
+//     movementUpdate.ai itself ("Update Force on Mover": gravity x frame time) are left alone too:
+//     pushed once per tick they left a falling player hanging in the air above 30 FPS.
 // The same op classes also place things at fixed offsets elsewhere, so only these instances change.
 
 #include <algorithm>
@@ -53,7 +55,7 @@ constexpr double kLerp = 0.1;
 
 uint32_t g_camera = 0, g_movement = 0;  // the two scripts, once found
 uint32_t g_frame = 0;
-struct Push { uint32_t call, actor, frame; double due, factor; };
+struct Push { uint32_t call, actor, frame; double due, factor, last; bool own; };
 Push g_pushes[64] = {};
 uint32_t g_rejected[64] = {};
 int g_rejected_count = 0;
@@ -97,6 +99,17 @@ uint32_t CallSite(uint8_t* base) {
   return 0;
 }
 
+// True when op is in the script's own op list (macro bodies included).
+bool InScript(uint8_t* base, uint32_t script, uint32_t op) {
+  uint32_t list = 0, count = 0, items = 0;
+  if (!op || !ReadU32(base, script + 0x14, list) || !ReadU32(base, list + 8, count) || !ReadU32(base, list + 0x14, items) ||
+      !Readable(base, items, 4 * std::min(count, 65536u)))
+    return false;
+  for (uint32_t i = 0; i < std::min(count, 65536u); ++i)
+    if (U32(base, items + 4 * i) == op) return true;
+  return false;
+}
+
 // Runs for an OpDisplace at one of the fixed indices, in a script not looked at yet.
 void Identify(uint8_t* base, uint32_t script) {
   for (int i = 0; i < g_rejected_count; ++i)
@@ -134,18 +147,22 @@ REX_HOOK_RAW(sub_821CD6B8) {
           if (p.call == call && p.actor == actor) { slot = &p; break; }
           if (p.frame < slot->frame) slot = &p;
         }
-        if (slot->call != call || slot->actor != actor) *slot = {call, actor, g_frame - 2, 0.0, 1.0};
+        if (slot->call != call || slot->actor != actor) *slot = {call, actor, g_frame - 2, 0.0, 1.0, 0.0, InScript(base, g_movement, call)};
         const double n = Ticks(base);
-        if (slot->frame + 1 != g_frame && slot->frame != g_frame) {
+        if (slot->own) {
+          slot->factor = 1.0;  // movementUpdate.ai's own pushes (gravity, forces) already scale by the frame time
+        } else if (slot->frame + 1 != g_frame && slot->frame != g_frame) {
           slot->due = 0.0, slot->factor = 1.0;  // a push's first run, or a single push: as on console
         } else if (slot->frame + 1 == g_frame && n > 0.9) {
           slot->factor = n;
         } else if (slot->frame + 1 == g_frame) {
-          // shortcut: the 0.02 tolerance absorbs frame-step jitter; a push that ends on a tick edge may gain or lose one tick.
-          slot->due += n;
-          slot->factor = std::floor(slot->due + 0.02);
+          // Ticks start where the previous frames' steps add up, as the attack's timer counts them: adding this
+          // frame's own step gave a lunge that ended mid-frame an extra tick (11 pushes instead of 10).
+          slot->due += slot->last;
+          slot->factor = std::floor(slot->due + 0.002);
           slot->due -= slot->factor;
         }
+        if (slot->frame != g_frame) slot->last = n;
         slot->frame = g_frame;
         g_factor = slot->factor;
         g_scaling_length = U32(base, ctx.r3.u32 + kLengthField);
