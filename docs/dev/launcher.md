@@ -13,6 +13,7 @@ The player's PC makes everything that comes from the game: codegen from the play
 | `src/main.cpp`, `src/app/giantsrecomp_app.cpp` (they include generated headers) and `src/**.h` | source | kit `src/` |
 | Codegen, compile of `generated/`, link | the launcher, with `player/CMakeLists.txt` | never shipped |
 | clang, lld, cmake, ninja | upstream, pinned in `launcher/toolchain.toml` | downloaded once |
+| vgmstream-cli (menu music) | upstream r2168, pinned in `launcher/toolchain.toml` | downloaded once, after the disc step |
 
 `player/CMakeLists.txt` runs codegen at configure time, so one configure and one build make the game. It finds only the kit's SDK (`CMAKE_FIND_USE_PACKAGE_REGISTRY OFF`).
 
@@ -27,7 +28,8 @@ One root per user: `~/.local/share/giantsrecomp-launcher` on Linux, `%LOCALAPPDA
 | `data/game/` | The game files, copied from the folder or extracted from the ISO (`xdvdfs` finds the XGD2 and XGD3 game partition). |
 | `data/profiles/<name>/` | `giantsrecomp.toml` and `userdata/` (saves, figures, caches). Kept by updates and by uninstall unless the player asks. |
 | `data/versions/<version>/` | The built game. The installed version and the one before it stay. |
-| `cache/` | Build tools, downloads, build trees. |
+| `data/music/` | `title.wav` and `versus.wav`, converted from the player's `level/Title.arc`. |
+| `cache/` | Build tools, vgmstream, downloads, build trees. |
 | `save-backups/` | A copy of `data/profiles` from before each update; the five newest stay. |
 | `logs/` | `launcher.log`, with the full build output. |
 
@@ -56,7 +58,7 @@ Upload every file in `out/release` (kit, AppImage, `release.json`, `SHA256SUMS`)
 | `GIANTSRECOMP_KEEP_BUILD=1` | Keeps the build tree in `cache/build` after a build. |
 | `GIANTSRECOMP_GAME_ARGS="..."` | Adds game options on Play, such as `--harness_exit=30`. Test runs on a desk with a real portal also pass `--portal_mode=software`. |
 | `GIANTSRECOMP_GAME_WRAPPER=<cmd>` | Starts the game through a command, such as `tools/harness/gamelock.sh`. |
-| `GIANTSRECOMP_AUTOPILOT=<disc>` with `GIANTSRECOMP_SHOTS=<dir>` | Walks the window through disc, build, settings and Play, and saves a screenshot of each screen. |
+| `GIANTSRECOMP_AUTOPILOT=<disc>` with `GIANTSRECOMP_SHOTS=<dir>` | Walks the window through the setup steps, Play, Home and Settings, and saves a screenshot of each screen as PPM. It skips the install choice, so it adds no menu entry. |
 
 `giantsrecomp-launcher --headless <command>` runs the same steps without a window; `--help` lists them.
 
@@ -92,9 +94,22 @@ The launcher shows game art only from the player's own files, read at run time. 
 
 The STFS header also has a thumbnail at `0x171A`; in this game it is the same image. Before the disc step, or when `nxeart` is missing or can't be read, the gold square shows a G, the window uses `packaging/giantsrecomp-launcher.png`, and Home shows a plain sky card with "Ready to play.".
 
-## Portal access on Linux (planned)
+## Menu music
 
-The game opens a Portal of Power through libusb, so the user needs write access to its USB device node. `packaging/linux/70-skylanders-portal.rules` gives it to the logged-in user (`TAG+="uaccess"`). The PC check step and Settings › Sound and portal offer to install that rule with one password prompt. Windows needs no rule and shows none of this.
+After the disc step the launcher converts two sounds from the player's `level/Title.arc` to WAV, once, in the background:
+
+| Sound in `Title.arc` | File in `data/music/` | Use |
+|---|---|---|
+| `mu_title_main_loop` | `title.wav` | Plays while the launcher is open. |
+| `mu_title_pvp_loop` | `versus.wav` | Not played yet. |
+
+`Title.arc` is an IGA v8 archive. The launcher finds each sound by its name in the archive's name table and copies the uncompressed FSB5 bank (XMA2, 48 kHz stereo, 54.9 s) to `cache/music/`. The pinned `vgmstream-cli` converts the bank to WAV. rodio plays `title.wav` in a loop on its own thread. The music stops while the game runs. Without a sound device the launcher stays silent. Settings › Music and look turns it on or off and sets the volume; both are saved in `launcher.toml`.
+
+`--headless music` runs the conversion without a window.
+
+## Portal access on Linux
+
+The game opens a Portal of Power through libusb, so the user needs write access to its USB device node. `packaging/linux/70-skylanders-portal.rules` gives it to the logged-in user (`TAG+="uaccess"`). The PC check step and Settings › Audio offer to install that rule with one password prompt. Windows needs no rule and shows none of this.
 
 ### Detection
 
