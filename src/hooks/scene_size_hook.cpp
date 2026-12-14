@@ -142,9 +142,11 @@ void EdramTilingHook(PPCRegister& r5) {
 }
 
 // Before 0x822FA8A8: r9 = 2048 - r11 is the depth surface's EDRAM base, r11 its tile count; the
-// next store saves r9. With the larger EDRAM, depth goes to the top of that instead.
+// next store saves r9. A pass whose colour (as large as its depth: one 32bpp target, 2x MSAA) and
+// depth don't fit 2048 tiles gets its depth at the top of the larger EDRAM. Passes that fit keep
+// the game's plan: moving them too doubled the depth transfers between passes (+3.9 ms at scale 2).
 void EdramDepthBaseHook(PPCRegister& r9, PPCRegister& r11) {
   const uint32_t tiles = rex::graphics::ActiveEdramLayout().tile_count;
-  if (tiles <= kGameEdramTiles || r11.u32 > tiles) return;
+  if (tiles <= kGameEdramTiles || 2 * r11.u32 <= kGameEdramTiles || r11.u32 > tiles) return;
   r9.u64 = tiles - r11.u32;
 }
