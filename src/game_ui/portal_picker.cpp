@@ -5,6 +5,9 @@
 
 #include "game_ui/portal_picker.h"
 
+#include <algorithm>
+#include <cctype>
+#include <chrono>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -29,12 +32,14 @@ namespace {
 constexpr uint32_t kFnListRemove = 0x822593D0;  // (list, index)
 constexpr uint32_t kVtScriptValue = 0x820DF500;
 constexpr uint32_t kVtSpriteInfo = 0x820E22E8;
+constexpr const char* kPromptText = "203_PortalError_TagTypeNotOnPortal";
 
 struct Choice {
   uint32_t item_def;
   std::filesystem::path path;
   uint16_t id;
   uint16_t variant;
+  uint32_t image = 0;  // what the button shows now
 };
 
 uint32_t g_pause = 0;        // the "Game Paused" page def our item and page were made for
@@ -45,9 +50,9 @@ uint32_t g_item_swap = 0;
 std::vector<Choice> g_choices;
 uint32_t g_image = 0;               // the Collections button's image, shown when no portrait is loaded
 std::filesystem::path g_placed;     // the figure we placed last
-std::filesystem::path g_portraits;  // the placed figure whose portrait the buttons last showed
 bool g_unpause = false;  // a figure was picked; unpause once "Game Paused" is back on top
 bool g_unpause_set = false;
+std::vector<std::filesystem::path> g_paths;  // the figure files our page was built from
 
 uint32_t TitleOf(uint32_t def) { return Target(Member(def, "title")); }
 
@@ -168,18 +173,66 @@ std::u16string Text(uint32_t string_info) {
 struct GameArt {
   std::map<std::string, uint32_t> strings;
   std::map<std::string, uint32_t> sprites;
+  uint32_t trigger = 0;  // the Pause Controller's "trigger unpause"
+  int scans = 0;
 };
+GameArt g_art;
+int g_art_tries = 0;  // scans left to find the placed figure's portrait (its archive loads after the pick)
 
-GameArt ScanArt() {
+bool Readable(uint32_t a) {
+  auto* heap = rex::system::kernel_state()->memory()->LookupHeap(a);
+  uint32_t protect = 0;
+  return heap && heap->QueryProtect(a, &protect) && (protect & rex::memory::kMemoryProtectRead);
+}
+
+// A cached object is used again only while its page is mapped and it still has its type and name.
+bool Still(uint32_t a, uint32_t vtable, const std::string& name) {
+  return Readable(a) && U32(a) == vtable && Readable(U32(a + 8)) && Name(a) == name;
+}
+
+bool ArtStill() {
+  for (const auto& [key, a] : g_art.strings) {
+    if (!Still(a, kVtStringInfo, key)) return false;
+  }
+  for (const auto& [key, a] : g_art.sprites) {
+    if (!Still(a, kVtSpriteInfo, key)) return false;
+  }
+  return g_art.scans > 0;
+}
+
+uint32_t Portrait(const GameArt& art, const Choice& c);
+
+bool PlacedShown() {
+  for (const Choice& c : g_choices) {
+    if (c.path == g_placed) return Portrait(g_art, c) != 0;
+  }
+  return g_placed.empty();
+}
+
+// The scan reads 512 MB of guest heap (~50 ms on the game thread), so its result is kept until an
+// entry moves or a pick loads and unloads character archives (Pick clears the sprites).
+const GameArt& Art() {
+  if (ArtStill() && (g_art_tries == 0 || PlacedShown())) return g_art;
+  const auto t0 = std::chrono::steady_clock::now();
   GameArt art;
+  art.scans = g_art.scans + 1;
   ScanHeap([&](uint32_t a, uint32_t vt) {
-    if (vt != kVtStringInfo && vt != kVtSpriteInfo) return false;
+    if (vt != kVtStringInfo && vt != kVtSpriteInfo && vt != kVtScriptValue) return false;
     const std::string n = Name(a);
-    if (vt == kVtStringInfo && (n.ends_with("_Toy_Name") || n == "ToyType_Legendary")) art.strings.emplace(n, a);
+    if (vt == kVtStringInfo && (n.ends_with("_Toy_Name") || n.starts_with("ToyType_") || n == kPromptText)) {
+      art.strings.emplace(n, a);
+    }
     if (vt == kVtSpriteInfo && n.find("_MinionHead") != std::string::npos) art.sprites.emplace(n, a);
+    if (vt == kVtScriptValue && n == "trigger unpause" && !art.trigger) art.trigger = a;
     return false;
   });
-  return art;
+  g_art = std::move(art);
+  if (g_art_tries > 0 && !PlacedShown()) --g_art_tries;
+  else g_art_tries = 0;
+  REXLOG_INFO("portal picker: heap scan {} took {} ms ({} strings, {} sprites)", g_art.scans,
+              std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(),
+              g_art.strings.size(), g_art.sprites.size());
+  return g_art;
 }
 
 // Legendaries of Spyro's Adventure have ids 400 + n (404 Legendary Bash); Giants' have the
@@ -214,17 +267,18 @@ uint32_t Portrait(const GameArt& art, const Choice& c) {
 }
 
 // Points each button at its figure's portrait when that character is loaded, else at the
-// Collections image. Only the placed figure's archive is loaded and a swapped-out one is unloaded,
-// so every button is set again.
+// Collections image. Only the placed figure's archive is loaded and a swapped-out one is unloaded.
 void SetPortraits(GuestCalls& g, const GameArt& art) {
-  int shown = 0;
-  for (const Choice& c : g_choices) {
+  int shown = 0, changed = 0;
+  for (Choice& c : g_choices) {
     const uint32_t portrait = Portrait(art, c);
-    g.SetRef(Member(c.item_def, "image"), portrait ? portrait : g_image);
+    const uint32_t image = portrait ? portrait : g_image;
+    if (image != c.image) g.SetRef(Member(c.item_def, "image"), image);
+    changed += image != c.image;
+    c.image = image;
     shown += portrait != 0;
-    // The placed figure's archive loads after the pick; try again on the next page until it is in.
-    if (c.path == g_placed && portrait) g_portraits = g_placed;
   }
+  if (!changed) return;
   std::string loaded;
   for (const auto& [key, sprite] : art.sprites) loaded += " " + key;
   REXLOG_INFO("portal picker: {} of {} buttons show a portrait (loaded:{})", shown, g_choices.size(), loaded);
@@ -242,10 +296,26 @@ uint32_t NewTitle(GuestCalls& g, uint32_t source, const char16_t* text) {
   return title;
 }
 
+// The figure files, sorted, without reading them (ScanFigureCatalog reads each one).
+std::vector<std::filesystem::path> FigurePaths() {
+  std::vector<std::filesystem::path> paths;
+  std::error_code ec;
+  const auto root = skylanders::Utf8ToPath(REXCVAR_GET(portal_figures_dir));
+  std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec);
+  for (; !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+    std::string ext = it->path().extension().string();
+    for (char& ch : ext) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    if (ext == ".dump" && it->is_regular_file(ec)) paths.push_back(it->path());
+  }
+  std::sort(paths.begin(), paths.end());
+  return paths;
+}
+
 // shortcut: the clones below keep one extra reference each (a few hundred bytes per pause page), as in options_menu.cpp.
 uint32_t BuildPage(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t source) {
   const auto figures =
       skylanders::portal::ScanFigureCatalog(skylanders::Utf8ToPath(REXCVAR_GET(portal_figures_dir)));
+  g_paths = FigurePaths();
   const uint32_t close_menu = SetAt(Member(pause, "back actions"), 0);
   const int scroll_index = WithMember(Member(pause, "extra def data"), "cols");
   const uint32_t scroll_src = scroll_index < 0 ? 0 : SetAt(Member(pause, "extra def data"), scroll_index);
@@ -269,7 +339,7 @@ uint32_t BuildPage(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t source
   ClearSet(cols);
   g_choices.clear();
   g_image = Target(Member(source, "image"));
-  const GameArt art = ScanArt();
+  const GameArt& art = Art();
   for (const auto& figure : figures) {
     const auto data = skylanders::portal::LoadFigureFile(figure.path);
     const Choice choice{0, figure.path, data ? skylanders::portal::ReadFigureId(*data) : uint16_t(0xFFFF),
@@ -300,20 +370,30 @@ void AddPauseItem(GuestCalls& g, uint32_t defs) {
   const uint32_t pause = ByTitle(defs, "Game Paused");
   const uint32_t options = Member(pause, "menu options");
   const bool placed = PlacedSlot() >= 0;
+  // Right after a pick the new character is not loaded yet; its portrait is looked for on the next pause.
+  const bool portraits = !g_unpause;
   for (uint32_t i = 0; pause == g_pause && IndexOf(defs, g_page) >= 0 && i < SetCount(options); ++i) {
     const uint32_t title_ref = Member(SetAt(options, i), "title");
     const uint32_t title = Target(title_ref);
     if (!title || (title != g_item_choose && title != g_item_swap)) continue;
     const uint32_t want = placed ? g_item_swap : g_item_choose;
     if (title != want) g.SetRef(title_ref, want);
+    if (portraits) SetPortraits(g, Art());
     return;
   }
   const uint32_t source = ByTitle(options, "UI_Paused_Collection");
   if (!source) return;
   const int old = IndexOf(defs, g_page);
-  if (old >= 0) g.Call(kFnListRemove, U32(defs + 0x18), uint32_t(old));
+  const bool keep = old >= 0 && FigurePaths() == g_paths;
+  REXLOG_INFO("portal picker: new Game Paused {:08X} (was {:08X}), page {}", pause, g_pause,
+              keep ? "kept" : old >= 0 ? "rebuilt, figure files changed" : "built");
   g_pause = pause;
-  g_page = BuildPage(g, defs, pause, source);
+  if (keep) {
+    if (portraits) SetPortraits(g, Art());
+  } else {
+    if (old >= 0) g.Call(kFnListRemove, U32(defs + 0x18), uint32_t(old));
+    g_page = BuildPage(g, defs, pause, source);
+  }
   if (!g_page) {
     REXLOG_WARN("portal picker: could not build the page (no figure files, or Game Paused changed)");
     return;
@@ -347,8 +427,8 @@ void AddPauseItem(GuestCalls& g, uint32_t defs) {
 // The Pause Controller's "trigger unpause", which the pause menu's back-out sets. A macro cannot be
 // run instead: "Pause Menu - Pause Menu Back-Out" as a button action got the wrong parameters and faulted.
 uint32_t TriggerUnpause() {
-  static uint32_t found = 0;
-  if (found && U32(found) == kVtScriptValue && Name(found) == "trigger unpause") return found;
+  uint32_t& found = g_art.trigger;
+  if (found && Still(found, kVtScriptValue, "trigger unpause")) return found;
   found = FindNamed(kVtScriptValue, "trigger unpause");
   REXLOG_INFO("portal picker: trigger unpause {:08X}", found);
   return found;
@@ -359,7 +439,8 @@ void HintAtPrompt() {
   static bool done = false;
   if (done) return;
   done = true;
-  const uint32_t text = FindNamed(kVtStringInfo, "203_PortalError_TagTypeNotOnPortal");
+  const auto it = Art().strings.find(kPromptText);
+  const uint32_t text = it == g_art.strings.end() ? 0 : it->second;
   const uint32_t chars = U32(text + 0x18);
   if (!chars) {
     REXLOG_WARN("portal picker: prompt text not found ({:08X})", text);
@@ -402,6 +483,8 @@ void Pick(const Choice& c) {
     REXLOG_INFO("portal picker: placed {} in slot {}", c.path.string(), slot);
     g_placed = c.path;
     g_unpause = true;
+    g_art.sprites.clear();  // the swapped-out character's sprites are freed, even when the same figure comes back
+    g_art_tries = 3;
   } else {
     REXLOG_WARN("portal picker: could not place {}: {}", c.path.string(), error);
   }
@@ -425,7 +508,6 @@ void PortalPickerOnMacro(PPCContext& ctx, uint8_t* base, uint32_t root, uint32_t
   if (Wanted()) {
     HintAtPrompt();
     AddPauseItem(g, defs);
-    if (g_page && name == "Menu - Show Menu Page" && g_portraits != g_placed) SetPortraits(g, ScanArt());
     return;
   }
   const int index = IndexOf(defs, g_page);

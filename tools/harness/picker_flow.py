@@ -1,8 +1,13 @@
 # picker_game.py script: portal prompt -> Start -> "Choose a Skylander" -> pick -> gameplay -> Start -> "Swap Skylander" -> pick.
-# PICKER_FLOW=full|back|absent (absent: only checks the pause items). Shots and result.txt go to out/picker/<run>/.
+# PICKER_FLOW=full|back|absent|hitch (absent: only checks the pause items; hitch: after the pick, opens and
+# closes the pause menu 5 times in gameplay and reports the worst frame after each Start; run it with --timing).
+# Shots and result.txt go to out/picker/<run>/.
 import glob, re
 flow = os.environ.get("PICKER_FLOW", "full")
 T_START = time.time()
+FRAMES = os.path.join(out, "frametimes.txt")
+if flow == "hitch":
+    extra = [*extra, f"--harness_frametimes={FRAMES}"]
 g = boot(run, extra, 560 if os.environ.get("PICKER_SWAP2") else 420, figures=os.environ.get("PICKER_FIGURES"))
 m = Mem(g)
 res = []
@@ -105,44 +110,60 @@ else:
         time.sleep(3)
         say(f"+33s: page {page()[0]} | {portal()}")
         png(g, out, "6_gameplay")
-        press("start", 3)
-        say(f"start in game: page {page()} focus '{focus()}'")
-        say(f"to ours: {to_ours()} focus '{focus()}'")
-        png(g, out, "7_pause_swap")
-        press("a", 3)
-        say(f"after A: page {page()} focus '{focus()}'")
-        png(g, out, "8_picker_swap")
-        say(f"picked '{pick(3)}'")
-        say(f"after pick: page {page()} | {portal()}")
-        time.sleep(12)
-        png(g, out, "9_after_swap")
-        time.sleep(12)
-        g.cmd("input lx=0.0,ly=1.0 60")
-        time.sleep(3)
-        say(f"+27s: page {page()[0]} | {portal()}")
-        png(g, out, "10_swapped")
-        if os.environ.get("PICKER_SWAP2"):
+        if flow == "hitch":
+            presses = []
+            for i in range(5):
+                presses.append(g.cmd("status")["frame"])
+                press("start", 3)
+                say(f"pause {i}: page {page()[0]} items {page()[1]}")
+                press("b", 3)
+            png(g, out, "7_after_pauses")
+            g.close()
+            stamps = [int(x) for x in open(FRAMES)]  # host ns at each guest frame
+            ft = [(b - a) / 1e6 for a, b in zip(stamps, stamps[1:])]
+            base = sorted(ft[presses[0] - 600:presses[0]])
+            say(f"gameplay before pauses: p50 {base[len(base) // 2]:.1f} ms, worst {base[-1]:.1f} ms")
+            for i, f in enumerate(presses):
+                say(f"pause {i} (frame {f}): worst frame in the 120 after Start {max(ft[f - 1:f + 120]):.1f} ms")
+        else:
             press("start", 3)
+            say(f"start in game: page {page()} focus '{focus()}'")
             say(f"to ours: {to_ours()} focus '{focus()}'")
+            png(g, out, "7_pause_swap")
             press("a", 3)
             say(f"after A: page {page()} focus '{focus()}'")
-            png(g, out, "11_picker_swap2")
-            for _ in range(6):
-                if focus() == "Legendary Bash":
-                    break
-                press("right", 1.0)
-            say(f"picked '{pick(0)}'")
-            time.sleep(24)
+            png(g, out, "8_picker_swap")
+            say(f"picked '{pick(3)}'")
+            say(f"after pick: page {page()} | {portal()}")
+            time.sleep(12)
+            png(g, out, "9_after_swap")
+            time.sleep(12)
             g.cmd("input lx=0.0,ly=1.0 60")
             time.sleep(3)
             say(f"+27s: page {page()[0]} | {portal()}")
-            png(g, out, "12_swapped2")
-            press("start", 3)
-            say(f"to ours: {to_ours()} focus '{focus()}'")
-            press("a", 3)
-            png(g, out, "13_picker_swap3")
-            press("b", 2)
-            press("b", 2)
+            png(g, out, "10_swapped")
+            if os.environ.get("PICKER_SWAP2"):
+                press("start", 3)
+                say(f"to ours: {to_ours()} focus '{focus()}'")
+                press("a", 3)
+                say(f"after A: page {page()} focus '{focus()}'")
+                png(g, out, "11_picker_swap2")
+                for _ in range(6):
+                    if focus() == "Legendary Bash":
+                        break
+                    press("right", 1.0)
+                say(f"picked '{pick(0)}'")
+                time.sleep(24)
+                g.cmd("input lx=0.0,ly=1.0 60")
+                time.sleep(3)
+                say(f"+27s: page {page()[0]} | {portal()}")
+                png(g, out, "12_swapped2")
+                press("start", 3)
+                say(f"to ours: {to_ours()} focus '{focus()}'")
+                press("a", 3)
+                png(g, out, "13_picker_swap3")
+                press("b", 2)
+                press("b", 2)
 av = 0
 for f in glob.glob(os.path.join(ROOT, "out/build/rel/logs/*.log")):
     if os.path.getmtime(f) < T_START:
