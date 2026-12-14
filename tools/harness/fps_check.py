@@ -15,6 +15,7 @@ import json, math, os, re, signal, struct, subprocess, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import common  # noqa: E402
 from fps_probe import FIGURE, POS, SPAWN, TIMER, Game  # noqa: E402
 
 ROOT = Path.cwd()
@@ -51,7 +52,7 @@ def launch(exe_dir, rate, opts, work, out):
             f"--frame_rate_motion_fix={opts.get('motion', 'true')}", "--audio_mute", "--physical_input=false", "--skip_intro", "--game_clock_log", "true", "--harness_socket", str(sock),
             "--user_data_root", str(ROOT / "out/userdata" / Path(out).stem),
             "--portal_figure", str(fig), "--log_file", str(log)]
-    proc = subprocess.Popen(["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", *args], cwd=ROOT,
+    proc = subprocess.Popen(["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", *common.software_portal(args)], cwd=ROOT,
                             stdout=open(work / f"run-{os.getpid()}.log", "w"), stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=True)
     # timeout(1) sends SIGTERM: exit through the caller's finally so the game (own session) is stopped too.

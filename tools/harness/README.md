@@ -24,7 +24,7 @@ python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.jso
 
 | Command | Covers | Run it |
 |---|---|---|
-| `smoke.py [--bin <binary>] [--only 3,4]` | Title, new save into Level 213, library pick, Skylander Info pages incl. Hats, one Start after the pick opens the pause menu, swap at 120 FPS, walk speed after it at 120 and 30 FPS (FAIL when 120 is over 10 % slower per game second, or per wall second when the machine held 120 FPS), Create (Earth), every Settings and PC Settings page opened with one A and closed with one B, back to play. About 7 minutes, one functional slot per game. | Before every merge of a gameplay or UI change, next to `check.py`. |
+| `smoke.py [--bin <binary>] [--only 3,4]` | Title, new save into Level 213, library pick, Skylander Info pages incl. Hats, one Start after the pick opens the pause menu, swap at 120 FPS, walk speed after it at 120 and 30 FPS (FAIL when 120 is over 10 % slower per game second, or per wall second when the machine held 120 FPS), Create (Earth), every Settings and PC Settings page opened with one A and closed with one B, back to play. About 6 minutes, one functional slot per game. | Before every merge of a gameplay or UI change, next to `check.py`. |
 | `crash_hunt.py --minutes 30 [--seed N] [--levels 'Level_*,PvP_*']` | Seeded random pad input (stick, buttons, Start, Back, D-pad in menus; pad 2 joins and works the library, 30 % of inputs in battle levels) on the title screen and story, battle, heroic challenge and arena levels (`--levels`), in sessions of 3 to 6 minutes. In a level, player 1 first picks a figure at the portal prompt; in a battle level player 2 then opens its library. | Nightly, or when the machine is idle. |
 
 ```sh
@@ -34,7 +34,7 @@ python3 tools/harness/crash_hunt.py --replay out/crash_hunt/<time>/summary.json:
 ```
 
 - Every step and session runs under `health.py`: more than 50 access violations (`--av-limit`), no new frame for 25 s (`--stall`) or an exited game fails it. The game is then killed by PID, because a game in an access-violation loop ignores `--harness_exit`. `<step>_fail.log.txt` holds the last 200 log lines and `<step>_fail.png` the screen.
-- After a failure, smoke runs the next steps on a new game: Level 213 booted directly, Eruptor picked at the portal prompt. The row says "(recovery game N)". "Start after the pick" always gets such a new game, because the step before it pressed Start.
+- After a failure, smoke runs the next steps on a new game: Level 213 booted directly, Eruptor picked at the portal prompt. The row says "(recovery game N)". "Start after the pick" always gets such a new game: it needs a game that has had no Start press since its pick.
 - Each game gets its own `out/userdata/smoke-*` folder with copies of the figure files (Spyro from `out/figure.src.dump` and a blank Eruptor, or `--figures <dir>`), `--portal_mode software` and an empty portal.
 - A crash-hunt session draws from its own seed, the same number of random values per input whatever the game shows. A replay presses the same inputs in the same order, but the game's timing still differs, so it can miss a rare failure. `summary.md` lists each failure with its last 10 inputs and the replay command.
 - Other scripts can use the watchdog: `h = health.Health(ctl, log_file, game)`, then `h.poll()`, `h.wait(frames)` or `h.sleep(s)` raise `health.Unhealthy`; `h.dump(dir)` and `h.kill()` clean up. It reads the SDK's collapsed `(repeated N more times)` lines and rotated logs.
@@ -44,6 +44,8 @@ python3 tools/harness/crash_hunt.py --replay out/crash_hunt/<time>/summary.json:
 ## Input isolation
 
 Every script here starts the game with `--physical_input=false`: it opens no controller, keyboard or mouse device, so a pad plugged into the machine cannot drive a test run while someone plays. Only `--harness_script`, `--harness_socket` and `--harness_pad2` press buttons. A new launcher must pass the option too; `common.Game` already does.
+
+Every launcher also adds `--portal_mode=software`, unless the run names a portal mode itself. A USB portal plugged into the machine then cannot join a run ("too many Skylanders on the Portal") or get a test write on a real figure. Python launchers wrap their argument list with `common.software_portal()`; the shell launchers do the same check. Give `--portal_mode` once only: a repeated option breaks option parsing.
 
 - `no_pads_check.sh [seconds]`: in one game slot, runs the game with physical input on and off and lists every `/dev/input`, `/dev/hidraw` and `/dev/uinput` device it opens (an `LD_PRELOAD` shim, built with gcc). The `false` run must list none. Writes `out/no_pads/`.
 

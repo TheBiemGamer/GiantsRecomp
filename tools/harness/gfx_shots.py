@@ -9,6 +9,9 @@ Example:
 """
 import argparse, fcntl, glob, os, shutil, signal, socket, subprocess, sys, time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import common  # noqa: E402
+
 CLONE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "giants-recomp.lock")
 
@@ -71,7 +74,7 @@ def main():
     # "--name value" is not parsed for late-registered cvars, so every option uses "--name=value".
     game = [os.path.join(CLONE, a.build, "giantsrecompiled"), "--audio_mute", "--physical_input=false"]
     game += [f"--{k}={v}" for k, v in opts.items()] + a.extra.split()
-    cmd = ["gamescope", "--backend", "headless", "-W", w, "-H", h, "--"] + game
+    cmd = ["gamescope", "--backend", "headless", "-W", w, "-H", h, "--"] + common.software_portal(game)
     env = dict(os.environ, SDL_VIDEODRIVER="x11",
                LD_LIBRARY_PATH=os.path.join(CLONE, "thirdparty/rexglue-sdk/out/linux-amd64"))
     lock = open(LOCK, "a")

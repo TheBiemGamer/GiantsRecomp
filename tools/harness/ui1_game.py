@@ -41,7 +41,9 @@ class Game:
                "--harness_socket", SOCK,
                "--user_data_root", os.path.join(ROOT, "out", "userdata", os.environ.get("UI_RUN_NAME", "ui_session")),
                "--harness_exit", str(exit_after), *extra]
-        self.proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=open(os.path.join(ROOT, log), "w"),
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import common
+        self.proc = subprocess.Popen(common.software_portal(cmd), cwd=ROOT, env=env, stdout=open(os.path.join(ROOT, log), "w"),
                                      stderr=subprocess.STDOUT)
         for _ in range(600):
             if os.path.exists(SOCK):

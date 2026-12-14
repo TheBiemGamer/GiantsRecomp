@@ -38,7 +38,7 @@ for mode in true false; do
   rm -rf "$out/userdata-$mode"
   systemd-run --user --scope -q -p MemoryMax=8G env SDL_VIDEODRIVER=x11 LD_LIBRARY_PATH="$(dirname "$bin")" \
     gamescope --backend headless -W 1280 -H 720 -- env LD_PRELOAD="$out/devopen.so" DEVOPEN_LOG="$log" \
-    "$bin" --audio_mute --physical_input=$mode --user_data_root="$out/userdata-$mode" \
+    "$bin" --audio_mute --physical_input=$mode --portal_mode=software --user_data_root="$out/userdata-$mode" \
     --harness_script="none:5,a:0.5" --harness_exit="$secs" > "$out/game-$mode.log" 2>&1 || true
   echo "physical_input=$mode: $(sort -u "$log" | wc -l) device opens ($log)"
   sort -u "$log" | sed 's/^/  /'

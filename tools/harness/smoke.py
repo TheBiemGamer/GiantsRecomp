@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test of the player paths that broke in play: one command, a PASS/FAIL table, about 6-8 minutes.
+"""Smoke test of the player paths that broke in play: one command, a PASS/FAIL table, about 6 minutes.
 
     smoke.py [--bin <binary>] [--figures <dir>] [--out <dir>] [--only step,...] [-- game options]
 
