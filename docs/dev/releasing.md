@@ -1,13 +1,32 @@
 # Releasing
 
-How to cut a release: build the binary, package the Windows installer, and publish it. No CI is
-involved — every step here runs on the maintainer's own machine, against their own legally-owned
-copy of the game. The installer never bundles game data; it extracts it from the user's own ISO/XEX.
+This page helps you publish a release. The launcher release is the main one; the Windows installer below stays until the Windows launcher passes its first test on a real PC.
 
-The launcher release (a build kit per platform, the launcher, `release.json` and `SHA256SUMS`) has
-its own steps in [launcher.md](launcher.md#make-a-release).
+## Launcher release
 
-## Build and package
+The **release** workflow builds the launcher and a build kit for Linux and Windows, writes `release.json` and `SHA256SUMS`, and publishes them. A release never holds game data or generated code. Inputs, jobs and the by-hand steps are in [launcher.md](launcher.md#make-a-release).
+
+1. Merge the branch to release into `main` (the workflow file must be on `main` to run).
+2. Optional: run `channel=main` first. It publishes the prerelease `main-latest`; test it with the launcher's Main channel.
+3. Run the workflow with `channel=stable` and `version=<x.y.z>`:
+
+   ```sh
+   gh workflow run release.yml -f channel=stable -f version=0.2.0
+   ```
+
+4. Check the draft release `v<x.y.z>`: two kits, `GiantsRecomp-Launcher-x86_64.AppImage`, `GiantsRecomp-Launcher.exe`, `release.json` and `SHA256SUMS`.
+5. Publish the draft as a full release (not a prerelease). The launcher's Stable channel then finds it.
+
+Nightly: `gh workflow run release.yml -f channel=nightly` builds `next` into the prerelease `nightly`.
+
+> [!WARNING]
+> Never mark `nightly` or `main-latest` as a full release, and never publish an installer release with a `release.json` asset. The Stable channel takes the newest full release that has a `release.json`.
+
+## Windows installer (old)
+
+How to build the Inno Setup installer. Every step runs on the maintainer's own machine, against their own copy of the game. The installer never bundles game data; it extracts it from the user's own ISO/XEX.
+
+### Build and package
 
 ```
 just package-installer
@@ -29,7 +48,7 @@ The installer writes `giantsrecomp.toml` from `giantsrecomp.toml.example`. It re
 the lines `portal_mode = "software"`, `resolution = "1920x1080"` and `resolution_scale = 1` with the
 player's choices, so change those lines in both files together.
 
-## Before publishing, verify
+### Before publishing, verify
 
 - Fresh, clean Windows VM (no Visual Studio/CMake/Ninja installed) — install with a real ISO, and
   separately with an already-extracted folder; confirm the game launches both ways.
@@ -43,11 +62,11 @@ player's choices, so change those lines in both files together.
 - The Start Menu shortcut launches the game, and an "Uninstall GiantsRecomp" entry appears in both
   the Start Menu and Windows' Add/Remove Programs.
 
-## Publish
+### Publish
 
 Upload `installer/Output/GiantsRecompSetup.exe` to a new GitHub Release. Note in the release
 description which exact game version/region the installer was built and tested against.
 
-## Bump the version
+### Bump the version
 
 `installer/GiantsRecomp.iss`'s `MyAppVersion` define should match the release tag before compiling.
