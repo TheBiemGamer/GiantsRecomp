@@ -132,6 +132,14 @@ pub fn unpack(archive: &Path, dest: &Path, strip: usize, keep: &dyn Fn(&str) -> 
         if out_rel.is_empty() || !keep(&rel) {
             continue;
         }
+        // A link that points out of dest would let a later entry write through it.
+        if let Some(target) = entry.link_name().map_err(|e| e.to_string())? {
+            // A symlink resolves from its own folder, a hard link from the archive root.
+            let start = if entry.header().entry_type().is_symlink() { out_rel.matches('/').count() } else { 0 };
+            if !stays_inside(start, &target) {
+                return Err(format!("{rel}: link to {} leaves the folder", target.display()));
+            }
+        }
         let out = dest.join(&out_rel);
         if let Some(parent) = out.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -141,9 +149,19 @@ pub fn unpack(archive: &Path, dest: &Path, strip: usize, keep: &dyn Fn(&str) -> 
     Ok(())
 }
 
+fn stays_inside(mut depth: usize, target: &std::path::Path) -> bool {
+    use std::path::Component;
+    target.components().all(|c| match c {
+        Component::Normal(_) => { depth += 1; true }
+        Component::CurDir => true,
+        Component::ParentDir => depth.checked_sub(1).map(|d| depth = d).is_some(),
+        _ => false,
+    })
+}
+
 fn strip_path(path: &str, strip: usize) -> Option<String> {
-    let parts: Vec<&str> = path.trim_start_matches("./").split('/').filter(|s| !s.is_empty()).collect();
-    if parts.len() < strip {
+    let parts: Vec<&str> = path.trim_start_matches("./").split('/').filter(|s| !s.is_empty() && *s != ".").collect();
+    if parts.len() < strip || parts.contains(&"..") {
         return None;
     }
     Some(parts[strip..].join("/"))
@@ -168,5 +186,22 @@ impl<R: Read> Read for CountingReader<R> {
 impl<R: std::io::Seek> std::io::Seek for CountingReader<R> {
     fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
         self.inner.seek(pos)
+    }
+}
+
+#[cfg(test)]
+mod unpack_tests {
+    use super::{stays_inside, strip_path};
+    use std::path::Path;
+
+    #[test]
+    fn archive_paths() {
+        assert!(stays_inside(1, Path::new("../lib/x.so")));
+        assert!(stays_inside(0, Path::new("clang")));
+        assert!(!stays_inside(0, Path::new("../x")));
+        assert!(!stays_inside(1, Path::new("a/../../../x")));
+        assert!(!stays_inside(2, Path::new("/etc/passwd")));
+        assert_eq!(strip_path("kit/a/../../x", 1), None);
+        assert_eq!(strip_path("./kit/./a/b", 1).as_deref(), Some("a/b"));
     }
 }

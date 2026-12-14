@@ -93,8 +93,10 @@ fn list_files(root: &Path, rel: &Path, out: &mut Vec<(PathBuf, u64)>) -> std::io
     for e in std::fs::read_dir(root.join(rel))? {
         let e = e?;
         let r = rel.join(e.file_name());
-        let md = e.metadata()?;
-        if md.is_dir() {
+        let md = e.metadata()?; // DirEntry metadata does not follow links
+        if md.is_symlink() {
+            continue;
+        } else if md.is_dir() {
             list_files(root, &r, out)?;
         } else {
             out.push((r, md.len()));
@@ -128,7 +130,7 @@ fn extract_iso(iso_path: &Path, dst: &Path, progress: &Progress) -> Result<(), S
     let mut done = 0u64;
     for (i, f) in files.iter().enumerate() {
         progress.set(done as f32 / total.max(1) as f32, format!("Extracting {} ({}/{})", f.path, i + 1, files.len()));
-        let to = dst.join(&f.path);
+        let to = dst.join(iso_rel_path(&f.path).ok_or_else(|| format!("The disc has an unsafe file name: {:?}", f.path))?);
         std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| e.to_string())?;
         let mut out = std::io::BufWriter::new(File::create(&to).map_err(|e| e.to_string())?);
         iso.read_file(f, |chunk| out.write_all(chunk).map_err(|e| e.to_string()))?;
@@ -138,6 +140,13 @@ fn extract_iso(iso_path: &Path, dst: &Path, progress: &Progress) -> Result<(), S
     }
     progress.log(format!("Extracted {} files ({} MB)", files.len(), total >> 20));
     Ok(())
+}
+
+/// A disc entry name as a relative path; None when a part could leave the target folder.
+fn iso_rel_path(name: &str) -> Option<PathBuf> {
+    let parts: Vec<&str> = name.split('/').collect();
+    let bad = |p: &str| p.is_empty() || p == "." || p == ".." || p.contains(['\\', ':', '\0']);
+    (!parts.iter().any(|p| bad(p))).then(|| parts.iter().collect())
 }
 
 struct FileDev(File);
@@ -220,5 +229,20 @@ impl IsoImage {
             pos += n as u64;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::iso_rel_path;
+    use std::path::PathBuf;
+
+    #[test]
+    fn iso_paths() {
+        assert_eq!(iso_rel_path("default.xex"), Some(PathBuf::from("default.xex")));
+        assert_eq!(iso_rel_path("level/a/b.arc"), Some(PathBuf::from("level/a/b.arc")));
+        for bad in ["", "/etc/passwd", "../x", "a/../../x", "a/./b", "a//b", "..", "a\\..\\b", "C:/x", "C:x", "a/"] {
+            assert_eq!(iso_rel_path(bad), None, "{bad:?}");
+        }
     }
 }

@@ -52,6 +52,12 @@ impl Release {
         let base = channel_base(channel)?;
         let info: ReleaseInfo = serde_json::from_str(&crate::net::get_text(&format!("{base}/release.json"))?)
             .map_err(|e| format!("release.json: {e}"))?;
+        // The version and asset names become paths under the launcher root, and release.json has no checksum.
+        for name in std::iter::once(&info.version).chain(info.kits.values()).chain(info.launcher.values()) {
+            if !safe_name(name) {
+                return Err(format!("release.json has an unsafe name: {name:?}"));
+            }
+        }
         let mut sums = HashMap::new();
         for line in crate::net::get_text(&format!("{base}/SHA256SUMS"))?.lines() {
             let mut it = line.split_whitespace();
@@ -91,6 +97,11 @@ impl Release {
     }
 }
 
+/// A plain file or folder name: letters, digits and `._+-`, not starting with a dot.
+pub fn safe_name(s: &str) -> bool {
+    !s.is_empty() && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
+}
+
 /// Linux keeps a running file open after a rename; Windows lets a running .exe be renamed aside.
 fn replace_running_launcher(current: &std::path::Path, new: &std::path::Path) -> Result<(), String> {
     let staged = current.with_extension("new");
@@ -105,7 +116,12 @@ fn replace_running_launcher(current: &std::path::Path, new: &std::path::Path) ->
         let old = current.with_extension("old.exe");
         let _ = std::fs::remove_file(&old);
         std::fs::rename(current, &old).map_err(|e| e.to_string())?;
+        if let Err(e) = std::fs::rename(&staged, current) {
+            let _ = std::fs::rename(&old, current);
+            return Err(e.to_string());
+        }
     }
+    #[cfg(unix)]
     std::fs::rename(&staged, current).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(new);
     Ok(())
@@ -118,5 +134,20 @@ pub fn is_newer(candidate: &str, installed: Option<&str>) -> bool {
     match (parse(candidate), parse(installed)) {
         (Some(a), Some(b)) => a > b,
         _ => candidate != installed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_name;
+
+    #[test]
+    fn release_names() {
+        for good in ["0.0.5", "1.2.3-rc1+g12ab", "giantsrecomp-kit-0.0.5-linux-x64.tar.gz", "GiantsRecomp-Launcher-x86_64.AppImage"] {
+            assert!(safe_name(good), "{good}");
+        }
+        for bad in ["", ".", "..", "../..", "../x", "a/b", "a\\b", "/etc", "C:x", ".hidden", "a b", "x\0"] {
+            assert!(!safe_name(bad), "{bad:?}");
+        }
     }
 }

@@ -20,6 +20,22 @@ pub struct Progress {
 
 const MAX_LOG_LINES: usize = 400;
 
+/// Set by Ctrl-C or SIGTERM in headless mode; stops every job like the Stop button.
+static STOP_ALL: AtomicBool = AtomicBool::new(false);
+
+/// Headless mode: Ctrl-C and SIGTERM stop the running job, and run_logged takes its build tools down with it.
+#[cfg(unix)]
+pub fn stop_on_signals() {
+    extern "C" fn on_signal(_: libc::c_int) {
+        STOP_ALL.store(true, Ordering::Relaxed);
+    }
+    let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+    unsafe {
+        libc::signal(libc::SIGINT, handler);
+        libc::signal(libc::SIGTERM, handler);
+    }
+}
+
 impl Progress {
     pub fn new() -> Progress {
         Progress::default()
@@ -76,7 +92,7 @@ impl Progress {
     }
 
     pub fn cancelled(&self) -> bool {
-        self.cancel.load(Ordering::Relaxed)
+        self.cancel.load(Ordering::Relaxed) || STOP_ALL.load(Ordering::Relaxed)
     }
 
     pub fn check_cancel(&self) -> Result<(), String> {
