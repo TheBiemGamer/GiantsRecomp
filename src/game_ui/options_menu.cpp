@@ -424,7 +424,7 @@ int ShownChoice(uint32_t info) {
 
 void ReadChoice(GuestCalls& g) {
   const uint32_t def = Target(Member(g_item_info, "item def"));
-  const int index = Target(Member(Path(MenuRoot(), {"current menu"}), "menu def")) ? SettingIndex(def) : -1;
+  const int index = Target(Member(Path(MenuRoot(false), {"current menu"}), "menu def")) ? SettingIndex(def) : -1;
   if (index < 0) {
     g_item_info = 0;  // page closed; the info is gone
     return;
@@ -474,15 +474,17 @@ REX_HOOK_RAW(ScriptOpUseMacro) {
   const Action action = Classify(op);
   if (cur == last && action == Action::kOther) return;
   last = cur;
-  const uint32_t root = MenuRoot();
+  const std::string name = Name(cur);
+  const bool page_macro = name == "Menu - Show Menu Page" || name == "Menu - Control Menus";
+  // A failed scan costs ~60 ms, and boot runs many other macros before Menus.ai is loaded.
+  const uint32_t root = MenuRoot(page_macro || action != Action::kOther);
   if (!root) return;
   PortalPickerOnMacro(ctx, base, root, cur, action == Action::kAccept);
   if (action == Action::kDpad) {
     const uint32_t info = Path(root, {"input scratch", "selection cur"});
     if (SettingIndex(Target(Member(info, "item def"))) >= 0) g_item_info = info;  // read once the macro has run
   }
-  const std::string name = Name(cur);
-  if (name == "Menu - Show Menu Page" || name == "Menu - Control Menus") {
+  if (page_macro) {
     GuestCalls g(ctx, base);
     Update(g, root);
   }

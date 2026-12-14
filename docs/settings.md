@@ -59,6 +59,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | Setting | Default | Settings file | What it does |
 | --- | --- | --- | --- |
 | `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. |
+| `fast_boot` | `true` | | Faster startup: the copyright screen closes as soon as the title screen is loaded, instead of staying for 6 seconds. |
 | `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
 | `game_step_floor_fix` | `true` | | Keeps the game at its normal speed above 120 FPS. The console game never moves time forward by less than 1/120 s per frame, so at a higher frame rate it runs too fast. Turn it off only to get the console behavior back. |
 | `movie_skip_button` | `"off"` | | The controller button that ends the movie that is playing: `"off"`, `"start"`, `"a"` or `"start_or_a"`. |

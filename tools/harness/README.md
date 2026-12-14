@@ -42,7 +42,7 @@ python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.jso
 - `fps_pace_probe.patch`: temporary SDK patch (apply in `thirdparty/rexglue-sdk`, never commit) that logs the frame limiter every 5 s: how late frames reach it, sleep overshoot and frame-interval percentiles.
 - `fps_writers.py <exe-dir> <out.json> <button> <ticks> <spec>...`: steps the game one tick at a time around a button tap and lists which recompiled functions write the given guest ranges (player offsets, a struct the player points to, or absolute) on each tick. Symbolise the rips with `nm` on the executable.
 - `fps_lunge_velocity.py <exe-dir> <out.json> <rates> [fix=true] [step_scale=1]`: samples the player's movement controller (velocity at +0x58) and position during an X tap at each rate, in one launch.
-- `load1_run.py --out <dir> [--front-end] [--cache <dir> --cold-cache] [--press ...] [--shot-every s]`: runs the game once as a timing run and logs guest frames, file reads and thread CPU every 5 ms, with scripted pad presses and small shots.
+- `load1_run.py --out <dir> [--front-end] [--cache <dir> --cold-cache] [--press ...] [--shot-every s] [--bin <saved build>/giantsrecompiled]`: runs the game once as a timing run and logs guest frames, file reads and thread CPU every 5 ms, with scripted pad presses and small shots. `--bin` runs a build copied elsewhere (with its `.so` files and `giantsrecomp.toml`), to time two commits from one clone.
 - `load1_batch.sh <warm cache> <runs> [out]`: repeats `load1_run.py` for the direct Level 213 boot and the front-end path to gameplay, with a cold and a warm shader cache.
 - `load1_milestones.py <run>...`: first frame, title screen, gameplay HUD, load spans and frames over 50 ms in the first 60 s of gameplay, with medians per run group.
 - `load1_bins.py <run> [bin_s] [from] [to]`: frames, longest frame, reads, MB read and CPU per time bin of one run.
@@ -50,6 +50,7 @@ python3 tools/harness/perf.py --table out/perf/s1/perf.json out/perf/s2/perf.jso
 - `load1_run.py --functional`: the same run in a shared game slot, for checks that need no wall-clock numbers.
 - `load2_probe.py --out <dir> [--front-end] --events 400:press:y,460:shot --until <frame>`: a functional run in lockstep with presses and shots at guest frames, so a busy machine cannot move them; writes `frames.csv` (script clock, player position).
 - `load2_batch.sh <warm cache> <runs> [out]`: LOAD1's direct and front-end timelines with LOAD1's presses and with the fast presses (Y skips the Level 213 intro, A skips FMV01), plus FMV01 A-press runs with and without shots.
+- `load3_watch.py --out <dir> --addr <hex> [--front-end] [--from f] [--to f]`: finds the writer of a guest address with the socket write watch. The socket `hits` command reports, per write, the host instruction, the guest frame and the writer's guest LR and stack pointer.
 
 ## GFX1 probe tools
 

@@ -36,6 +36,8 @@ def parse_args():
     p.add_argument("--shot-every", type=float, default=0, help="Wall seconds between 320 px shots.")
     p.add_argument("--figure", default=os.path.join(ROOT, "out/load1/figure.src.dump"))
     p.add_argument("--extra", default="", help="Extra game flags, space separated.")
+    p.add_argument("--bin", default=BIN,
+                   help="Game binary; its folder is the run's working folder and is searched for libraries first.")
     p.add_argument("--functional", action="store_true",
                    help="Take a shared game slot instead of running alone (no wall-clock numbers).")
     return p.parse_args()
@@ -102,7 +104,9 @@ def thread_cpu(pid):
 
 
 def main():
+    global BIN
     a = parse_args()
+    BIN = os.path.abspath(a.bin)
     out = os.path.abspath(a.out)
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(os.path.join(out, "shots"))
@@ -137,7 +141,7 @@ def main():
     cmd = ["gamescope", "--backend", "headless", "-W", "1280", "-H", "720", "--"] + game
     # The driver's own pipeline cache lives with ours, so a cold run is cold for both.
     env = dict(os.environ, SDL_VIDEODRIVER="x11", MESA_SHADER_CACHE_DIR=os.path.join(cache, "mesa"),
-               LD_LIBRARY_PATH=os.path.join(ROOT, "thirdparty/rexglue-sdk/out/linux-amd64"))
+               LD_LIBRARY_PATH=os.path.dirname(BIN) + ":" + os.path.join(ROOT, "thirdparty/rexglue-sdk/out/linux-amd64"))
 
     slot = common.lock(timing=not a.functional)
     slot.__enter__()
@@ -146,7 +150,7 @@ def main():
     tl.write("t,frame,gpu_frame,syscr,rchar,read_bytes,cpu_main,cpu_total,top_thread,top_ticks\n")
     ev.write("t,kind,detail\n")
     t0 = time.monotonic()
-    proc = subprocess.Popen(cmd, cwd=os.path.join(ROOT, "out/build/rel"), env=env,
+    proc = subprocess.Popen(cmd, cwd=os.path.dirname(BIN), env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             start_new_session=True)
     ctl = Ctl(sock)
