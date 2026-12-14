@@ -1620,8 +1620,7 @@ std::string PortalState() {
 // the portal ("Press A to use this Skylander, or choose another").
 bool WantsFigure(const std::string& state) {
   if (state.empty()) return OccupiedSlots().empty();
-  // Not "Idle P2 Only": a battle's player 2 carousel loops on guest access violations (read of 0x8).
-  return state.ends_with("Idle P1 Only");
+  return state.ends_with("Idle P1 Only") || state.ends_with("Idle P2 Only");
 }
 
 // The prompt runs the game's own Collections > Skylanders load, as our pause item does: "Pause Menu - Toy
