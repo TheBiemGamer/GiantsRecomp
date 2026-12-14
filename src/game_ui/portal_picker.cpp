@@ -110,6 +110,7 @@ struct FileEntry {
   std::string display_name;
   uint16_t id, variant;
   int element;  // the game's element index (0 magic .. 7 life), -1 for none
+  std::string nickname;  // empty when the figure has none
 };
 std::vector<FileEntry> g_files;
 uint32_t g_toy_screen = 0;     // "Pause Menu - Toy Collection Screen", the Collections > Skylanders action
@@ -559,9 +560,14 @@ std::string Signature() {
   // The game makes a figure's first backup when it first saves to it, after the pages were built.
   for (int slot : OccupiedSlots()) {
     if (const auto source = skylanders::GetSoftwarePortal()->Source(slot)) sig += fmt::format("b{};", BackupsOf(*source).size());
+    // A rename changes the names on the pages.
+    const auto data = skylanders::GetSoftwarePortal()->Figure(slot);
+    if (const auto stats = data ? skylanders::portal::ParseFigureStats(*data) : std::nullopt) sig += "n" + stats->nickname + ";";
   }
   return sig;
 }
+
+std::u16string SlotName(int slot);
 
 std::u16string FigureName(const GameArt& art, const Choice& c, const std::string& fallback) {
   const std::u16string name = GameName(art, c);
@@ -681,7 +687,8 @@ bool AddFileButtons(GuestCalls& g, const Source& src, uint32_t page, uint32_t sc
                     const std::vector<FileEntry>& files, int slot) {
   for (const FileEntry& f : files) {
     Choice c{0, Act::kPlace, slot, f.path, f.id, f.variant};
-    if (!(c.item_def = AddButton(g, src, page, scroll, FigureName(art, c, f.display_name)))) return false;
+    const std::u16string name = f.nickname.empty() ? FigureName(art, c, f.display_name) : Utf16(f.nickname);
+    if (!(c.item_def = AddButton(g, src, page, scroll, name))) return false;
     SetOnly(g, Member(c.item_def, "button action macros"), PickClose());
     g_choices.push_back(c);
   }
@@ -695,7 +702,8 @@ std::vector<FileEntry> ScanFiles() {
     const auto data = skylanders::portal::LoadFigureFile(figure.path);
     const uint16_t id = data ? skylanders::portal::ReadFigureId(*data) : uint16_t(0xFFFF);
     const uint16_t variant = data ? skylanders::portal::ReadFigureVariant(*data) : uint16_t(0);
-    files.push_back({figure.path, figure.display_name, id, variant, GameElement(id, variant)});
+    const auto stats = data ? skylanders::portal::ParseFigureStats(*data) : std::nullopt;
+    files.push_back({figure.path, figure.display_name, id, variant, GameElement(id, variant), stats ? stats->nickname : ""});
   }
   return files;
 }
@@ -749,7 +757,7 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
     const int player = PlayerOf(slot);
     Choice c{0, real ? Act::kNone : Act::kOpenSlot, slot, source.value_or(std::filesystem::path()),
              skylanders::portal::ReadFigureId(*data), skylanders::portal::ReadFigureVariant(*data)};
-    const std::u16string name = FigureName(art, c, skylanders::portal::FigureDisplayName(*data));
+    const std::u16string name = SlotName(slot);
     std::u16string label = player >= 0 ? (player ? u"P2 " : u"P1 ") + name : name;
     REXLOG_INFO("portal picker: slot {} uid {:08X} player {}{}", slot, skylanders::portal::RealPortalBridge::UidOf(*data),
                 player, real ? " (real toy)" : "");
@@ -1294,8 +1302,16 @@ void RewriteCarousel(GuestCalls& g, uint32_t page) {
     if (uint32_t portrait = CollPortrait(f)) g.SetRef(Member(item, "image"), portrait);
     const uint32_t slot = EntryWithMember(Member(item, "extra def data"), "toy is collected");
     if (const uint32_t owned = Member(slot, "toy is collected")) W32(owned + 0x20, 1);
-    // The name plate reads the character's name from the base item; a variant adds its type ("Legendary").
-    if (const uint32_t subtype = SubtypeString(f.id, f.variant)) g.SetRef(Member(slot, "subtype string"), subtype);
+    // The name plate reads the character's name from the base item; the line above it shows a nickname in
+    // quotes, as Skylander Info does, else a variant's type ("Legendary").
+    const uint32_t subtype_ref = Member(slot, "subtype string");
+    const uint32_t nick = f.nickname.empty() || !subtype_ref ? 0 : NewTitle(g, TitleOf(item), Utf16("\"" + f.nickname + "\""));
+    if (nick) {
+      g.SetRef(subtype_ref, nick);
+      g.Release(nick);
+    } else if (const uint32_t subtype = SubtypeString(f.id, f.variant)) {
+      g.SetRef(subtype_ref, subtype);
+    }
     // A places the figure: no "Play Movie" prompt or movie badge.
     if (const uint32_t movie = Member(slot, "movie ref")) g.SetRef(movie, 0);
     // With these two cleared the badge is gone and the name plate stays ("Series 1"); which one draws it is not known.
@@ -1333,8 +1349,35 @@ void UpdateCollection(GuestCalls& g, uint32_t defs) {
 }
 
 // The game frees the archive after this; nothing of ours points into it.
+uint32_t g_total_page = 0;  // the carousel whose header count is ours
+
+// The carousel header ("Fire: 0 TOTAL") counts the game's own collected toys. Once the carousel is up,
+// its number becomes the number of figures to pick, or of characters to create.
+void FixTotal(uint32_t root) {
+  const uint32_t top = Path(root, {"current menu", "menu def"});
+  if (top == g_total_page || Name(TitleOf(top)) != "Sky2CollectionMenu_TitleAll" ||
+      SetCount(Member(root, "current page animations"))) {
+    return;
+  }
+  const uint32_t sprite = Target(Member(Sub(root, "framing control"), "title text sprite"));
+  const uint32_t text_info = sprite ? U32(sprite + 0xD4) : 0;
+  if (!Readable(text_info) || U32(text_info) != kVtStringInfo) return;
+  g_total_page = top;
+  const uint32_t options = Member(top, "menu options");
+  int n = 0;
+  for (const Choice& c : g_coll_choices) {
+    if ((c.act == Act::kPlace || c.act == Act::kCreate) && IndexOf(options, c.item_def) >= 0) ++n;
+  }
+  // The text is "Fire: @ TOTAL"; the sprite draws its number (an integer at +0xD8) in place of the '@'.
+  if (Text(text_info).find(u'@') == std::u16string::npos) return;
+  W32(sprite + 0xD8, uint32_t(n));
+  W32(sprite + 0xA8, U32(sprite + 0xA8) | 0x20000000);  // redraw the text
+  REXLOG_INFO("portal picker: carousel header count {}", n);
+}
+
 void EndCollection() {
   if (g_library) REXLOG_INFO("portal picker: Collection closed");
+  g_total_page = 0;
   if (g_pause_off && Still(g_pause_off, kVtScriptValue, "pause disabled")) W32(g_pause_off + 0x20, 0);
   g_pause_off = 0;
   g_library = false;
@@ -1771,6 +1814,7 @@ void PortalPickerOnMacro(PPCContext& ctx, uint8_t* base, uint32_t root, uint32_t
     }
     EndCollection();
   }
+  if (g_library && name == "Menu - Control Menus") FixTotal(root);
   if (g_library && name == "Menu - Show Menu Page") {
     GuestCalls g(ctx, base);
     UpdateCollection(g, Member(root, "menu page definitions"));
