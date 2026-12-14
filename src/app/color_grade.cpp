@@ -23,9 +23,9 @@ namespace giantsrecomp {
 namespace {
 
 // The frontbuffer copy (scene x c255.xxxy x tint c0 x vertex colour). The game also runs it in the
-// depth-of-field chain, so only draws after the depth-of-field pass (tfb_dof_PS) are graded.
+// depth-of-field and pause-menu blur chains with tint alpha 1; only the final scene copy has tint
+// alpha 0, in play and in the pause menu (which skips depth of field), so only that one is graded.
 constexpr uint64_t kFrontbufferCopyPs = 0xDB0CFCBAA4D9CFD7ull;
-constexpr uint64_t kDepthOfFieldPs = 0x1ABE8431B29F3C7Aull;
 
 constexpr const char kGradeShader[] = R"(
 layout(location = 0) in vec4 xe_in_interpolator_0;
@@ -44,9 +44,11 @@ void main() {
   vec2 uv = xe_in_interpolator_0.xy + 0.00146484375 / size;
   vec4 c = xe_texture_result(0u, texture(sampler2D(scene_u, scene_sampler), uv),
                              texture(sampler2D(scene_s, scene_sampler), uv));
-  float n = float(textureSize(sampler3D(lut, lut_sampler), 0).x);
-  c.rgb = texture(sampler3D(lut, lut_sampler),
-                  clamp(c.rgb, 0.0, 1.0) * ((n - 1.0) / n) + 0.5 / n).rgb;
+  if (xe_float_constants[0].w == 0.0) {
+    float n = float(textureSize(sampler3D(lut, lut_sampler), 0).x);
+    c.rgb = texture(sampler3D(lut, lut_sampler),
+                    clamp(c.rgb, 0.0, 1.0) * ((n - 1.0) / n) + 0.5 / n).rgb;
+  }
   c *= xe_float_constants[1].xxxy * xe_float_constants[0] * xe_in_interpolator_1;
   xe_out_color_0 = xe_color_output0(c);
 }
@@ -88,7 +90,6 @@ void Apply() {
   }
   rex::graphics::PixelShaderOverride ov;
   ov.ucode_hash = kFrontbufferCopyPs;
-  ov.after_ucode_hash = kDepthOfFieldPs;
   ov.glsl = kGradeShader;
   ov.textures.push_back({lut.size, lut.size, lut.size, std::move(lut.rgba8)});
   rex::graphics::SetPixelShaderOverride(std::move(ov));

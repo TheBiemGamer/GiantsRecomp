@@ -51,6 +51,12 @@ ultrawide_hud = true
 # The .cube file that color_grade = "custom" uses.
 # color_grade_file = ""
 
+# Soft shade where objects meet the ground and in corners of the 3D scene.
+# ambient_occlusion = false
+
+# Softer edges on the shadows that characters and objects cast.
+# soft_shadows = false
+
 ["GPU"]
 # Texture sharpness at a shallow angle: 5 = 16x, 4 = 8x, 3 = 4x, 2 = 2x, 0 = off, -1 = the game's choice.
 anisotropic_override = 5
