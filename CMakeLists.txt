@@ -77,6 +77,19 @@ target_sources(giantsrecomp_verify PRIVATE "${REXSDK_DIR}/thirdparty/crypto/sha2
 
 target_link_libraries(giantsrecompiled PRIVATE giantsrecomp_verify skylanders_portal_rex)
 
+# The launcher's player build links this prebuilt library; only the two files that include generated
+# headers are compiled on the player's PC (see player/CMakeLists.txt).
+option(GIANTSRECOMP_KIT "Build the giantsrecomp_app library that release kits ship" OFF)
+if(GIANTSRECOMP_KIT)
+    set(GIANTSRECOMP_APP_SOURCES ${GIANTSRECOMP_SOURCES})
+    list(FILTER GIANTSRECOMP_APP_SOURCES EXCLUDE REGEX "/(main|app/giantsrecomp_app)\\.cpp$")
+    add_library(giantsrecomp_app STATIC ${GIANTSRECOMP_APP_SOURCES})
+    target_include_directories(giantsrecomp_app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} src "${REXSDK_DIR}/thirdparty/imgui" "${REXSDK_DIR}/thirdparty/stb")
+    target_link_libraries(giantsrecomp_app PRIVATE rex::runtime giantsrecomp_verify skylanders_portal_rex)
+    target_compile_definitions(giantsrecomp_app PRIVATE GIANTSRECOMP_XEX_SHA256="${GIANTSRECOMP_XEX_SHA256}")
+    rexglue_apply_target_settings(giantsrecomp_app)
+endif()
+
 # The game's logo from the player's disc (rom/nxeart) is the window icon, read when the game
 # starts. On Windows the build also makes it the exe's icon. The picture is never in the repository.
 target_include_directories(giantsrecompiled PRIVATE "${REXSDK_DIR}/thirdparty/stb")
