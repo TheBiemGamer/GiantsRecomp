@@ -72,6 +72,8 @@ fn headless(args: &[String]) -> Result<(), String> {
     paths.ensure().map_err(|e| e.to_string())?;
     let mut cfg = Config::load(&paths);
     let progress = Progress::with_log_file(&paths.logs().join("launcher.log"));
+    #[cfg(unix)]
+    progress::stop_on_signals();
     // SAFETY: no other thread runs yet.
     unsafe { std::env::set_var("GIANTSRECOMP_LAUNCHER_ECHO", "1") };
     let arg = |i: usize| args.get(i).cloned().ok_or_else(|| "missing argument; see --help".to_string());

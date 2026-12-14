@@ -289,6 +289,10 @@ impl App {
             }
             Message::Tab(t) => self.tab = t,
             Message::Page(p) => self.page = p,
+            // The game's own copy is copied back over the profile on exit, so a change now would be lost.
+            Message::SetSetting(..) if self.playing() => {
+                self.message = Some((false, "Close the game first: it saves its own settings when it exits.".into()));
+            }
             Message::SetSetting(i, value) => {
                 let def = &SETTINGS[i];
                 match crate::game::ensure_profile(&self.paths, &self.cfg.profile, self.cfg.installed_version.as_deref())
@@ -658,6 +662,10 @@ impl App {
             Tab::Launcher => self.launcher_settings(),
         };
         column![tabs, body].spacing(16).into()
+    }
+
+    fn playing(&self) -> bool {
+        matches!(&self.job, Some(j) if j.kind == JobKind::Play)
     }
 
     fn game_settings(&self) -> Element<'_, Message> {

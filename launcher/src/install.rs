@@ -57,8 +57,8 @@ fn add_menu_entry(exe: &Path) -> Result<(), String> {
     let lnk = programs.join("GiantsRecomp.lnk");
     let script = format!(
         "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.Save()",
-        lnk.display(),
-        exe.display()
+        lnk.display().to_string().replace('\'', "''"),
+        exe.display().to_string().replace('\'', "''")
     );
     let ok = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &script]).status().map(|s| s.success()).unwrap_or(false);
     if !ok {
@@ -89,7 +89,6 @@ fn remove_menu_entry() {
 /// Removes everything the launcher made. Profiles (saves and settings) stay unless `delete_profiles`.
 /// Returns what stayed behind.
 pub fn uninstall(paths: &Paths, delete_profiles: bool) -> Result<Vec<PathBuf>, String> {
-    remove_menu_entry();
     let mut errors = vec![];
     let mut remove = |p: PathBuf| {
         let r = if p.is_dir() { std::fs::remove_dir_all(&p) } else if p.exists() { std::fs::remove_file(&p) } else { Ok(()) };
@@ -103,7 +102,13 @@ pub fn uninstall(paths: &Paths, delete_profiles: bool) -> Result<Vec<PathBuf>, S
     remove(paths.logs());
     remove(paths.save_backups());
     remove(paths.config());
-    remove(paths.root.join("launcher"));
+    let launcher_dir = paths.root.join("launcher");
+    // Windows cannot delete the running .exe, so a detached command removes it after this process exits.
+    if cfg!(windows) && crate::paths::launcher_file().is_some_and(|f| f.starts_with(&launcher_dir)) {
+        schedule_removal(&launcher_dir, &paths.root);
+    } else {
+        remove(launcher_dir);
+    }
     if delete_profiles {
         remove(paths.profiles());
     }
@@ -120,8 +125,21 @@ pub fn uninstall(paths: &Paths, delete_profiles: bool) -> Result<Vec<PathBuf>, S
     if !errors.is_empty() {
         return Err(errors.join("\n"));
     }
+    // Only now: with files left, the Apps list entry must stay so the player can run uninstall again.
+    remove_menu_entry();
     Ok(if paths.profiles().exists() { vec![paths.profiles()] } else { vec![] })
 }
+
+#[cfg(windows)]
+fn schedule_removal(dir: &Path, root: &Path) {
+    use std::os::windows::process::CommandExt;
+    let line = format!("/C ping -n 4 127.0.0.1 >nul & rmdir /s /q \"{}\" & rmdir \"{}\"", dir.display(), root.display());
+    // DETACHED_PROCESS | CREATE_NO_WINDOW; raw_arg because cmd does not read Rust's argument quoting.
+    let _ = std::process::Command::new("cmd").raw_arg(line).creation_flags(0x0000_0008 | 0x0800_0000).spawn();
+}
+
+#[cfg(not(windows))]
+fn schedule_removal(_: &Path, _: &Path) {}
 
 /// Copies every profile to save-backups/<unix time>/ before an update.
 pub fn backup_profiles(paths: &Paths) -> Result<Option<PathBuf>, String> {

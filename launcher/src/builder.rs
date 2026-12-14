@@ -118,35 +118,67 @@ fn low_priority(exe: PathBuf) -> Command {
 
 fn run_logged(mut cmd: Command, progress: &Progress, parse: impl Fn(&str) -> Option<(f32, String)>) -> Result<(), String> {
     progress.log(format!("> {cmd:?}"));
+    // Own process group, so Stop reaches ninja and the compilers too, not only cmake.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Could not start {:?}: {e}", cmd.get_program()))?;
+    let (tx, rx) = std::sync::mpsc::channel::<(bool, String)>();
+    let out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
-    let p2 = progress.clone();
-    let err_thread = std::thread::spawn(move || {
-        for line in BufReader::new(err).lines().map_while(Result::ok) {
-            p2.log(line);
+    let tx2 = tx.clone();
+    std::thread::spawn(move || BufReader::new(out).lines().map_while(Result::ok).for_each(|l| drop(tx.send((true, l)))));
+    std::thread::spawn(move || BufReader::new(err).lines().map_while(Result::ok).for_each(|l| drop(tx2.send((false, l)))));
+    loop {
+        match rx.recv_timeout(std::time::Duration::from_millis(200)) {
+            Ok((is_out, line)) => {
+                if let Some((f, status)) = parse(&line).filter(|_| is_out) {
+                    progress.set(f, status);
+                }
+                progress.log(line);
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         }
-    });
-    for line in BufReader::new(child.stdout.take().unwrap()).lines().map_while(Result::ok) {
-        if let Some((f, status)) = parse(&line) {
-            progress.set(f, status);
-        }
-        progress.log(line);
         if progress.cancelled() {
-            let _ = child.kill();
+            kill_tree(&mut child);
+            break;
         }
     }
     let status = child.wait().map_err(|e| e.to_string())?;
-    let _ = err_thread.join();
     progress.check_cancel()?;
     if !status.success() {
         let name = cmd.get_args().find(|a| a.to_string_lossy().contains("cmake")).map(|a| a.to_owned()).unwrap_or(cmd.get_program().to_owned());
         return Err(format!("{} failed ({status}). The build log has the details.", std::path::Path::new(&name).file_name().unwrap_or_default().to_string_lossy()));
     }
     Ok(())
+}
+
+/// Stops the child and everything it started: SIGTERM to its group, then SIGKILL after a short wait.
+fn kill_tree(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        let pg = -(child.id() as i32);
+        unsafe { libc::kill(pg, libc::SIGTERM) };
+        for _ in 0..30 {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        // Children can outlive the group leader, so the group always gets the SIGKILL.
+        unsafe { libc::kill(pg, libc::SIGKILL) };
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // shortcut: taskkill /T walks the process tree; untested on Windows, a job object is the robust upgrade.
+        let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).creation_flags(0x0800_0000).status();
+        let _ = child.kill();
+    }
 }
 
 /// Parallel jobs: one core stays free, and each job gets about 2 GB of RAM.
