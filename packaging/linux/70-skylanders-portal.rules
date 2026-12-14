@@ -1,0 +1,10 @@
+# Lets the logged-in user open a Skylanders Portal of Power without root.
+# The game opens the portal through libusb, so the USB device node needs access; the hidraw rule covers HID tools.
+# Install: sudo cp 70-skylanders-portal.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+
+# PS3, Wii and Wii U portals (Spyro's Adventure to Imaginators).
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1430", ATTR{idProduct}=="0150", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="1430", ATTRS{idProduct}=="0150", TAG+="uaccess"
+
+# Xbox 360 portal.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1430", ATTR{idProduct}=="1f17", TAG+="uaccess"

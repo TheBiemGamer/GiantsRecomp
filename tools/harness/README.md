@@ -43,7 +43,7 @@ python3 tools/harness/crash_hunt.py --replay out/crash_hunt/<time>/summary.json:
 
 ## Input isolation
 
-Every script here starts the game with `--physical_input=false`: it opens no controller, keyboard or mouse device, so a pad plugged into the machine cannot drive a test run while someone plays. Only `--harness_script`, `--harness_socket` and `--harness_pad2` press buttons. A new launcher must pass the option too; `common.Game` already does.
+Every script here starts the game with `--physical_input=false`: it opens no controller, keyboard or mouse device, so a pad plugged into the machine cannot drive a test run while someone plays. Only `--harness_script`, `--harness_socket` and `--harness_pad2` press buttons. With it, `portal_mode` defaults to `software`, so a harness game leaves a real Portal of Power on the machine alone (a `giantsrecomp.toml` next to the binary still sets it, so delete that file after each build); pass `--portal_mode usb` or `hybrid` to test one. A new launcher must pass the option too; `common.Game` already does.
 
 The game saves a setting changed in its menus to `giantsrecomp.toml` next to the binary, not to the user data, so it would carry over to every later run. `common.Game` puts that file back as it was when it stops the game. Shell launchers and scripts that start the game without `common.Game` do not: delete the file after such a run.
 
