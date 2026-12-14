@@ -134,6 +134,7 @@ $G stop
 - `ui3_restart.sh`: on a fresh `ui1_session` run, shows the title screen's PC Settings pages, to check that a restart shows the saved values.
 - `ui3_lib.sh`: shell steps the `ui3_*` checks share (state, press, shot, open a page, focus an item, reach the title or pause Settings page).
 - `ui3_dump.py`: `exec` script: appends the open page's item defs, grid rows and item infos to `out/ui3/dump.txt`.
+- `ui4_check.sh`: on a fresh `ui1_session` run with the shipped `giantsrecomp.toml`, shows the PC Settings tile and the five-row Display page, sets the frame rate limit to Unlimited and changes the new movie and startup rows; shots in `out/ui3/` (`UI3_OUT`). `ui4_restart.sh` on the next run shows the values come back and the frame rate readout.
 - `ui2_intro.sh`: boots the title screen with the current `giantsrecomp.toml` and prints `skip_intro` and the logo movies cut, and saves the frame at 8 s.
 - `ui2_dump.py`: `exec` script: appends the open menu page, its item infos and their members as a tree to `out/ui2/dump.txt`.
 - `perfhud_run.py <name> <seconds> [--from s] [--every s] [--shots s,...] [--timing] [game options]`: Level 213 run that reads the perf readout text from guest memory and the harness frame count every few seconds and compares their FPS; writes `out/perfhud/<name>/result.json` and shots. Readout on with `--perf_overlay=true`.

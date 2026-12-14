@@ -40,16 +40,14 @@ struct Choice {
 constexpr Choice kOnOff[] = {{u"No", "false"}, {u"Yes", "true"}};  // shown with the game's own No/Yes
 constexpr Choice kScale[] = {{u"1x", "1"}, {u"2x", "2"}, {u"3x", "3"}, {u"4x", "4"}};
 constexpr Choice kFps[] = {{u"30", "0"},    {u"60", "60"},   {u"120", "120"},
-                           {u"144", "144"}, {u"165", "165"}, {u"240", "240"}};
+                           {u"144", "144"}, {u"165", "165"}, {u"240", "240"}, {u"Unlimited", "1000"}};  // 1000 never caps
 constexpr Choice kAniso[] = {{u"Game", "-1"}, {u"Off", "0"}, {u"2x", "2"},
                              {u"4x", "3"},    {u"8x", "4"},  {u"16x", "5"}};
 constexpr Choice kBloom[] = {{u"Off", "0"}, {u"0.5", "0.5"}, {u"1.0", "1"}, {u"1.5", "1.5"},
                              {u"2.0", "2"}, {u"2.5", "2.5"}, {u"3.0", "3"}};
-constexpr Choice kMouse[] = {{u"0.25", "0.25"}, {u"0.5", "0.5"}, {u"0.75", "0.75"}, {u"1.0", "1"},
-                             {u"1.5", "1.5"},   {u"2.0", "2"},   {u"3.0", "3"}};
 constexpr Choice kSkipButton[] = {{u"Off", "off"}, {u"Start", "start"}, {u"A", "a"}, {u"Start or A", "start_or_a"}};
 
-// One row on one of our pages. A page holds at most 4 rows: more would run into the prompt bar.
+// One row on one of our pages. A page holds at most 5 rows: more would run into the title or the prompt bar.
 struct Setting {
   PageId page;
   const char16_t* label;
@@ -60,6 +58,7 @@ struct Setting {
 const Setting kSettings[] = {
     {PageId::kDisplay, u"Render scale (restart)", "resolution_scale", kScale, true},
     {PageId::kDisplay, u"Frame rate limit (restart)", "frame_rate_limit", kFps, true},
+    {PageId::kDisplay, u"Correct game speed at high frame rates", "game_step_floor_fix", kOnOff, false},
     {PageId::kDisplay, u"Fit picture to window", "present_use_actual_aspect", kOnOff, false},
     {PageId::kDisplay, u"Show performance", "perf_overlay", kOnOff, false},
     {PageId::kGraphics, u"Texture filter (restart)", "anisotropic_override", kAniso, true},
@@ -67,17 +66,18 @@ const Setting kSettings[] = {
     {PageId::kGraphics, u"Wide view", "ultrawide_fov", kOnOff, false},
     {PageId::kGraphics, u"Wide HUD", "ultrawide_hud", kOnOff, false},
     {PageId::kControls, u"Keyboard as controller", "mnk_mode", kOnOff, false},
-    {PageId::kControls, u"Mouse moves camera", "mnk_mouse", kOnOff, false},
-    {PageId::kControls, u"Mouse speed", "mnk_sensitivity", kMouse, false},
+    {PageId::kControls, u"Movie skip button", "movie_skip_button", kSkipButton, false},
+    {PageId::kControls, u"A skips story movies", "movie_skip_with_a", kOnOff, false},
+    {PageId::kControls, u"Allow skipping every cutscene", "cutscene_skip_always", kOnOff, false},
     {PageId::kGame, u"Skip intro movies", "skip_intro", kOnOff, false},
     {PageId::kGame, u"Skip opening movie", "skip_opening_movie", kOnOff, false},
-    {PageId::kGame, u"Movie skip button", "movie_skip_button", kSkipButton, false},
+    {PageId::kGame, u"Faster startup", "fast_boot", kOnOff, false},
     {PageId::kGame, u"Nightmare from start", "nightmare_from_start", kOnOff, false},
 };
 
 // Rows of the General page in the pause menu: 49 high, 8 apart. The title screen's page has one
 // taller row, so our pages use these sizes in both menus. Four rows from the game's first row
-// position run into the prompt bar, so ours start higher.
+// position run into the prompt bar, so ours start higher, and a fifth row starts one row higher.
 constexpr float kRowHeight = 49.0f, kRowStep = 57.0f, kFirstRow = -8.0f;
 constexpr uint32_t kBarSize = (400u * 16) << 16 | 49u * 16;  // 2D size, 12.4 fixed point per axis
 
@@ -315,9 +315,12 @@ void BuildPage(GuestCalls& g, uint32_t defs, uint32_t general, uint32_t pc_item,
   SetF32(Member(grid, "row base height"), kRowHeight);
   Clear(g, rows);
   Clear(g, options);
+  size_t count = id == PageId::kTop ? std::size(kGroups) : 0;
+  for (const Setting& s : kSettings) count += s.page == id;
+  const float first = kFirstRow - kRowStep * float(count > 4 ? count - 4 : 0);
   auto add = [&](uint32_t item) {
     if (!item) return;
-    const uint32_t row = NewRow(g, SetAt(template_rows, 0), item, kFirstRow + kRowStep * SetCount(options), kRowHeight);
+    const uint32_t row = NewRow(g, SetAt(template_rows, 0), item, first + kRowStep * SetCount(options), kRowHeight);
     if (row) {
       g.Append(rows, row);
       g.Release(row);
