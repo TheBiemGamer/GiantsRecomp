@@ -4,11 +4,12 @@
 #   UI_LEVEL=1 UI_RUN_NAME=live1 python3 tools/harness/ui1_session.py 900 --fullscreen=false --portal_figure out/live1/fig.dump &
 # Changes each live row of Settings > Graphics and Audio in the pause menu and plays on: frame rate, RSS, VRAM and
 # the window after each change (live1_stats.py), and shots in out/live1/ (UI3_OUT). Each part fits one 10-minute
-# game slot: LIVE1_PART=video (frame rate, filter, window), audio (sound and portal rows and 10 changes of each
-# live setting in a row); empty runs both.
+# game slot: LIVE1_PART=fps (frame rate), picture (filter, window size, full screen), audio (sound and portal rows,
+# then 10 changes of each live setting in a row); empty runs all three.
 UI3_OUT=${UI3_OUT:-out/live1}
 . "$(dirname "$0")/ui3_lib.sh"
-group() { { focus "'focus_text': '$1'" ddown || focus "'focus_text': '$1'" dup; } && open_text "$1"; }
+# focus as in ui3_lib.sh, with room for the third page of Graphics.
+focus() { i=0; until state | grep -q "$1"; do i=$((i+1)); [ $i -gt 20 ] && { echo "no focus $1"; return 1; }; press "$2" 1; done; }
 unpause() { for k in 1 2 3 4 5 6; do state | grep -q "Game Paused" && break; press b 2; done; press start 3; }
 settings() {
   i=0; until state | grep -q "Game Paused"; do i=$((i+1)); [ $i -gt 4 ] && break; press start 3; done
@@ -24,10 +25,12 @@ row() {
 mkdir -p out/ui1/shots
 $S "sleep 75" >/dev/null; press a 3; $S "sleep 5" >/dev/null
 stats before; shot gp_before
-if [ "${LIVE1_PART:-video}" = video ]; then
+if [ "${LIVE1_PART:-fps}" = fps ]; then
 row Graphics "FPS limit" dright 1; $S "sleep 3" >/dev/null; stats fps60
 row Graphics "FPS limit" dright 5; $S "sleep 3" >/dev/null; stats fps_off
 row Graphics "FPS limit" dleft 6; $S "sleep 3" >/dev/null; stats fps30
+fi
+if [ "${LIVE1_PART:-picture}" = picture ]; then
 shot gp_aniso16
 row Graphics "Filtering" dleft 4; $S "sleep 2" >/dev/null; shot gp_aniso_off; stats aniso_off
 row Graphics "Filtering" dright 4; $S "sleep 2" >/dev/null; shot gp_aniso16_again; stats aniso16
