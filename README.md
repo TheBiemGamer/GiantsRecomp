@@ -32,7 +32,7 @@ Pick how you want to use the portal with `portal_mode`. You can set it in the in
 | Mode | What it does |
 | --- | --- |
 | `"hybrid"` (default) | The virtual portal, plus a real Portal of Power as soon as you plug one in. Without a real portal it works like `"software"`. |
-| `"software"` | A virtual portal with your own figures, up to 16 at once. Press **F6** to pick figures. |
+| `"software"` | A virtual portal with your own figures, up to 16 at once. Pick figures in the pause menu under **Skylanders**, or press **F6**. |
 | `"usb"` | Uses only a real Portal of Power over USB. Just plug it in, no driver changes needed. Tested with a Wii U Traptanium portal. |
 | `"none"` | No portal at all. |
 
