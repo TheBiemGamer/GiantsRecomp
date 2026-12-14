@@ -54,15 +54,16 @@ class Menu(menu.Menu):
     def wait(self, frames, timeout=120):
         self.h.wait(frames, timeout)
 
-    def seek(self, text, keys=("right", "down", "left", "up"), n=5, exact=True):
-        """Moves focus until the focused item's key or text is text (contains it unless exact)."""
-        for k in (None, *keys):
-            for _ in range(n if k else 1):
-                if k:
-                    self.press(k, wait=20)
-                s = self.state()
-                if text in (s["focus"], s["focus_text"]) or not exact and text in s["focus_text"]:
-                    return s
+    def seek(self, text, keys=("right", "down", "left", "up"), n=5, exact=True, cycle=False):
+        """Moves focus until the focused item's key or text is text (contains it unless exact). Presses
+        each key n times in turn, or with cycle each key once per round (for grids)."""
+        order = [None] + ([*keys] * n if cycle else [k for k in keys for _ in range(n)])
+        for k in order:
+            if k:
+                self.press(k, wait=20)
+            s = self.state()
+            if text in (s["focus"], s["focus_text"]) or not exact and text in s["focus_text"]:
+                return s
         raise AssertionError(f"no item {text!r} on page {self.state()['page']!r}")
 
     def expect(self, button, page, wait=60):
@@ -136,7 +137,13 @@ class Session:
         self.grid_to(element)
         self.m.expect("a", CAROUSEL_PAGE)
         self.m.seek(figure, ("right",), 12, exact=False)
-        self.m.expect("a", GRID_PAGE)
+        self.pick_a()
+
+    def pick_a(self):
+        """A on a carousel figure goes back to the grid, or on newer builds closes every menu."""
+        st = self.m.press("a", wait=90)
+        if st["page"] not in (GRID_PAGE, *IN_PLAY):
+            raise AssertionError(f"A on the figure gave page {st['page']!r}")
 
     def centre(self):
         return next((i["text"] for i in self.m.items() if i["key"] == "Sky2CollectionMenu_ItemTotal"), None)
@@ -250,7 +257,7 @@ def step_pick(s):
     if s.m.state()["page"] != GRID_PAGE:
         raise AssertionError(f"library not open: {s.m.state()}")
     s.carousel_pick("Fire", "Eruptor")
-    s.m.expect("b", "PortalPrompt_AtoJoin", wait=90)
+    s.to_play()
     s.h.sleep(8)
     d = s.walk(45)
     if d < 1:
@@ -274,7 +281,7 @@ def step_info(s):
     s.m.expect("back", INFO_PAGE, wait=90)
     opened = []
     for key in [i["key"] for i in s.m.items()]:
-        s.m.seek(key)
+        s.m.seek(key, cycle=True)
         st = s.m.press("a", wait=60)
         if st["page"] == INFO_PAGE:
             raise AssertionError(f"A on {key} did not open a page")
@@ -341,7 +348,7 @@ def step_create(s):
     s.grid_to("Earth")
     s.m.expect("a", CAROUSEL_PAGE)
     name = s.m.state()["focus_text"].lstrip("0")
-    s.m.expect("a", GRID_PAGE)
+    s.pick_a()
     s.to_play()
     s.h.sleep(6)
     new = sorted(set(s.figures()) - set(files))

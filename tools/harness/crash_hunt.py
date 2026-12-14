@@ -71,7 +71,7 @@ def warm_up(s, rng, battle, rec):
         return
     try:
         s.carousel_pick(element, figure)
-        s.m.press("b", wait=90)
+        s.to_play()
         rec["warm_up"] = f"player 1 picked {figure}"
         if battle:
             s.h.sleep(5)
