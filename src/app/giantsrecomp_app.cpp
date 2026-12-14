@@ -14,6 +14,7 @@
 #include "game_ui/game_ui.h"
 #include "generated/default/giantsrecomp_pch.h"
 #include "harness/harness.h"
+#include "portal_rex/portal_overlay_dialog.h"
 #include "portal_rex/portal_rex.h"
 
 // Manual override for the ImGui overlay's size, since there's no reliable way to auto-detect "the
@@ -104,7 +105,9 @@ void GiantsrecompApp::OnConfigureStyle(ImGuiStyle& imgui_style, rex::ui::Style& 
 }
 
 void GiantsrecompApp::OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) {
-  skylanders::RegisterPortalOverlay(drawer);
+  // Figures are managed in the pause menu; only the warning that a figure file could not be saved stays.
+  // Never freed, like the portals: destroying it during static destruction would touch a drawer that is gone.
+  new skylanders::SaveErrorBanner(drawer);
 }
 
 void GiantsrecompApp::OnConfigurePaths(rex::PathConfig& paths) {

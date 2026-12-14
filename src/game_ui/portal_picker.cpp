@@ -4,7 +4,9 @@
 // the game's element grid and portrait carousel are then rewritten to list the figure files. The
 // grid's centre card opens our page, a clone of "Game Paused" (a row that scrolls) with the portal
 // figures and the figure files. A second item, "Create a Skylander", runs the same load; there the
-// game's own carousels list every character, and A writes a new blank figure file.
+// game's own carousels list every character, and A writes a new blank figure file. A portal figure's
+// page also deletes its file (moved to Backups/Deleted; the library lists it to restore) and restores
+// one of its backups.
 
 #include "game_ui/portal_picker.h"
 
@@ -40,8 +42,9 @@ constexpr uint32_t kVtSpriteInfo = 0x820E22E8;
 constexpr const char* kPromptText = "203_PortalError_TagTypeNotOnPortal";
 
 // What a button does: put its file on the portal, open a slot's page, take a slot's figure off, make
-// a new figure file, or nothing (a real toy).
-enum class Act { kPlace, kOpenSlot, kRemove, kCreate, kNone };
+// a new figure file, move a slot's file to the deleted folder, put a backup back, bring a deleted file
+// back, or nothing (a real toy).
+enum class Act { kPlace, kOpenSlot, kRemove, kCreate, kDelete, kRestore, kUndelete, kNone };
 
 struct Choice {
   uint32_t item_def;
@@ -57,6 +60,8 @@ uint32_t g_pause = 0;            // the "Game Paused" page def our item and page
 std::vector<uint32_t> g_pages;   // our page defs (library first, then one per slot) while in "menu page definitions"
 uint32_t g_title = 0;            // the library's title, kept for the whole run
 uint32_t g_slot_titles[skylanders::portal::kMaxFigures] = {};
+uint32_t g_delete_titles[skylanders::portal::kMaxFigures] = {};  // "Delete <name>?"
+uint32_t g_backup_titles[skylanders::portal::kMaxFigures] = {};  // "Backups of <name>"
 uint32_t g_item_choose = 0;      // pause item titles: a player needs a figure / the library
 uint32_t g_item_library = 0;
 std::vector<Choice> g_choices;   // every button of every page
@@ -394,6 +399,52 @@ std::vector<std::filesystem::path> FigurePaths() {
   return paths;
 }
 
+// Deleted figure files: Backups/Deleted next to the figures folder (outside it, so the library does not
+// list them), at the same path they had under it.
+std::filesystem::path TrashDir() { return FiguresDir().parent_path() / "Backups" / "Deleted"; }
+
+std::vector<std::filesystem::path> Trashed() {
+  std::vector<std::filesystem::path> paths;
+  std::error_code ec;
+  std::filesystem::recursive_directory_iterator it(TrashDir(), std::filesystem::directory_options::skip_permission_denied, ec);
+  for (; !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+    if (it->path().extension() == ".dump" && it->is_regular_file(ec) &&
+        it->file_size(ec) == skylanders::portal::kFigureSize) {
+      paths.push_back(it->path());
+    }
+  }
+  std::sort(paths.begin(), paths.end());
+  return paths;
+}
+
+std::vector<std::filesystem::path> BackupsOf(const std::filesystem::path& file) {
+  return skylanders::portal::ListFigureBackups(skylanders::portal::FigureBackupDir(file, FiguresDir()));
+}
+
+// Moves `from` to `to`, picking " (2)" and on when `to` is taken; a copy when they are on different drives.
+bool MoveFigureFile(const std::filesystem::path& from, std::filesystem::path to) {
+  std::error_code ec;
+  std::filesystem::create_directories(to.parent_path(), ec);
+  if (std::filesystem::exists(to, ec)) to = skylanders::portal::UniqueFigurePath(to.parent_path(), skylanders::Utf8Path(to.stem()));
+  std::filesystem::rename(from, to, ec);
+  if (ec) {
+    ec.clear();
+    if (!std::filesystem::copy_file(from, to, ec) || !std::filesystem::remove(from, ec)) {
+      REXLOG_WARN("portal picker: could not move {} to {}", skylanders::Utf8Path(from), skylanders::Utf8Path(to));
+      return false;
+    }
+  }
+  REXLOG_INFO("portal picker: moved {} to {}", skylanders::Utf8Path(from), skylanders::Utf8Path(to));
+  return true;
+}
+
+std::filesystem::path RelativeTo(const std::filesystem::path& file, const std::filesystem::path& dir) {
+  std::error_code ec;
+  std::filesystem::path rel = std::filesystem::relative(file, dir, ec);
+  if (ec || rel.empty() || *rel.begin() == "..") rel = std::filesystem::path("Other") / file.filename();
+  return rel;
+}
+
 uint32_t PortalData() {
   const uint32_t ref = g_art.portal;
   return ref && Still(ref, kVtScriptReference, "portal control data") ? Target(ref) : 0;
@@ -450,6 +501,11 @@ std::string Signature() {
     sig += fmt::format("{}:{}:{};", slot, source ? source->string() : "", PlayerOf(slot));
   }
   for (const auto& path : FigurePaths()) sig += path.string() + ";";
+  for (const auto& path : Trashed()) sig += "deleted " + path.string() + ";";
+  // The game makes a figure's first backup when it first saves to it, after the pages were built.
+  for (int slot : OccupiedSlots()) {
+    if (const auto source = skylanders::GetSoftwarePortal()->Source(slot)) sig += fmt::format("b{};", BackupsOf(*source).size());
+  }
   return sig;
 }
 
@@ -644,9 +700,22 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
   }
   g_portal_buttons = g_choices.size();
   if (!AddFileButtons(g, src, library, scroll, art, files, -1)) return false;
+  for (const auto& path : Trashed()) {
+    const auto data = skylanders::portal::LoadFigureFile(path);
+    if (!data) continue;
+    Choice c{0, Act::kUndelete, -1, path, skylanders::portal::ReadFigureId(*data), skylanders::portal::ReadFigureVariant(*data)};
+    if (!(c.item_def = AddButton(g, src, library, scroll, u"Restore " + FigureName(art, c, skylanders::Utf8Path(path.stem()))))) {
+      return false;
+    }
+    SetOnly(Member(c.item_def, "button action macros"), src.close_menu);
+    g_choices.push_back(c);
+  }
   if (g_choices.empty()) return false;
   g.SetRef(Member(library, "default menu option"), g_choices.front().item_def);
 
+  // Each slot's page: Remove, Delete (a Yes/No page), Backups (a page with one button per backup), the files.
+  // Delete and a restore close only their own page, so they return to the slot's page (as a swap does).
+  std::vector<uint32_t> more;
   for (const Slot& s : slot_pages) {
     const uint32_t page = NewPage(g, src, g_slot_titles[s.slot], &scroll);
     if (!page) return false;
@@ -656,10 +725,59 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
     remove.image = remove_image;
     SetOnly(Member(remove.item_def, "button action macros"), src.close_menu);
     g_choices.push_back(remove);
+    const auto source = skylanders::GetSoftwarePortal()->Source(s.slot);
+    const std::u16string name = Text(g_slot_titles[s.slot]);
+    if (source) {
+      uint32_t& ask_title = g_delete_titles[s.slot];
+      if (!ask_title && !(ask_title = NewTitle(g, TitleOf(item_src), u""))) return false;
+      SetStringText(ask_title, Utf16Keep(u"Delete " + name + u"?"));
+      Choice del{0, Act::kNone, s.slot, *source, 0xFFFF, 0};
+      if (!(del.item_def = AddButton(g, src, page, scroll, u"Delete"))) return false;
+      if (remove_image) g.SetRef(Member(del.item_def, "image"), remove_image);
+      del.image = remove_image;
+      OpensPage(g, src, del.item_def, ask_title);
+      g_choices.push_back(del);
+      uint32_t scroll2 = 0;
+      const uint32_t ask = NewPage(g, src, ask_title, &scroll2);
+      if (!ask) return false;
+      Choice yes{0, Act::kDelete, s.slot, *source, 0xFFFF, 0}, no{0, Act::kNone, s.slot, {}, 0xFFFF, 0};
+      if (!(yes.item_def = AddButton(g, src, ask, scroll2, u"Yes"))) return false;
+      if (!(no.item_def = AddButton(g, src, ask, scroll2, u"No"))) return false;
+      SetOnly(Member(yes.item_def, "button action macros"), src.close_menu);
+      SetOnly(Member(no.item_def, "button action macros"), src.close_menu);
+      g_choices.push_back(yes);
+      g_choices.push_back(no);
+      g.SetRef(Member(ask, "default menu option"), no.item_def);  // as the game's own Yes/No prompts
+      more.push_back(ask);
+
+      const auto backups = BackupsOf(*source);
+      if (!backups.empty()) {
+        uint32_t& list_title = g_backup_titles[s.slot];
+        if (!list_title && !(list_title = NewTitle(g, TitleOf(item_src), u""))) return false;
+        SetStringText(list_title, Utf16Keep(u"Backups of " + name));
+        Choice open{0, Act::kNone, s.slot, {}, 0xFFFF, 0};
+        if (!(open.item_def = AddButton(g, src, page, scroll, u"Backups"))) return false;
+        OpensPage(g, src, open.item_def, list_title);
+        g_choices.push_back(open);
+        const uint32_t list = NewPage(g, src, list_title, &scroll2);
+        if (!list) return false;
+        for (const auto& backup : backups) {
+          std::string when = skylanders::Utf8Path(backup.stem());  // "2026-12-14 15-04-05"
+          if (when.size() == 19) when[13] = when[16] = ':';
+          Choice c{0, Act::kRestore, s.slot, backup, 0xFFFF, 0};
+          if (!(c.item_def = AddButton(g, src, list, scroll2, Utf16(when)))) return false;
+          SetOnly(Member(c.item_def, "button action macros"), src.close_menu);
+          if (backup == backups.front()) g.SetRef(Member(list, "default menu option"), c.item_def);
+          g_choices.push_back(c);
+        }
+        more.push_back(list);
+      }
+    }
     if (!AddFileButtons(g, src, page, scroll, art, files, s.slot)) return false;
     g.SetRef(Member(page, "default menu option"), remove.item_def);
     g_pages.push_back(page);
   }
+  g_pages.insert(g_pages.end(), more.begin(), more.end());
   for (uint32_t page : g_pages) g.Append(defs, page);
   SetPortraits(g, art);
   REXLOG_INFO("portal picker: library {:08X} with {} on the portal and {} files, {} slot pages", library,
@@ -1034,6 +1152,10 @@ void RewriteCarousel(GuestCalls& g, uint32_t page) {
     if (const uint32_t subtype = SubtypeString(f.id, f.variant)) g.SetRef(Member(slot, "subtype string"), subtype);
     // A places the figure: no "Play Movie" prompt or movie badge.
     if (const uint32_t movie = Member(slot, "movie ref")) g.SetRef(movie, 0);
+    // With these two cleared the badge is gone and the name plate stays ("Series 1"); which one draws it is not known.
+    for (const char* flag : {"has soul gem", "is 2011 toy"}) {
+      if (const uint32_t v = Member(slot, flag)) W32(v + 0x20, 0);
+    }
     ClearSet(Member(item, "adds prompts"));
     SetAction(g, Member(item, "button action macros"), g_close_menu);
     g_coll_choices.push_back({item, Act::kPlace, -1, f.path, f.id, f.variant});
@@ -1107,6 +1229,37 @@ void Accept(const Choice& c) {
   }
   if (c.act == Act::kCreate) {
     CreateFigureFile(c.id);
+    return;
+  }
+  if (c.act == Act::kDelete) {
+    // Lifted off first, so the game cannot save into the file after it moved.
+    skylanders::RemoveFigureFromSlot(c.slot);
+    g_placed.clear();
+    Changed();
+    if (MoveFigureFile(c.path, TrashDir() / RelativeTo(c.path, FiguresDir()))) g_files_changed = true;
+    return;
+  }
+  if (c.act == Act::kUndelete) {
+    if (MoveFigureFile(c.path, FiguresDir() / RelativeTo(c.path, TrashDir()))) g_files_changed = true;
+    return;
+  }
+  if (c.act == Act::kRestore) {
+    // Taken off first, so the game cannot save over the restored file; then placed again like a swap (a swap
+    // in place, as the F6 overlay did, left the figure on the portal with no player). The file as it was
+    // becomes the newest backup.
+    const auto source = skylanders::GetSoftwarePortal()->Source(c.slot);
+    if (!source) return;
+    skylanders::RemoveFigureFromSlot(c.slot);
+    const bool restored =
+        skylanders::portal::RestoreFigureBackup(c.path, *source, skylanders::portal::FigureBackupDir(*source, FiguresDir()));
+    std::string error;
+    if (!skylanders::PlaceFigureFromFile(c.slot, *source, &error)) {
+      REXLOG_WARN("portal picker: could not put {} back: {}", skylanders::Utf8Path(*source), error);
+    }
+    if (restored) REXLOG_INFO("portal picker: restored {} from backup {}", skylanders::Utf8Path(*source), skylanders::Utf8Path(c.path.stem()));
+    else REXLOG_WARN("portal picker: could not restore {} from {}", skylanders::Utf8Path(*source), skylanders::Utf8Path(c.path));
+    g_placed = *source;
+    Changed();
     return;
   }
   if (c.act != Act::kPlace) return;
