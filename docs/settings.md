@@ -49,6 +49,7 @@ Change settings in-game with **F4**, in `giantsrecomp.toml`, or as a command-lin
 | `fast_boot` | `true` | | Faster startup: the copyright screen closes as soon as the title screen is loaded, instead of staying for 6 seconds. |
 | `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
 | `game_step_floor_fix` | `true` | | Keeps the game at its normal speed above 120 FPS. The console game never moves time forward by less than 1/120 s per frame, so at a higher frame rate it runs too fast. Turn it off only to get the console behavior back. |
+| `frame_rate_motion_fix` | `true` | | Keeps the camera follow and attack lunges at the console's speed at any frame rate. The game moves them a fixed step per frame, so above 30 FPS the camera catches up too fast and attacks push the player too far. Turn it off only to get the console behavior back. |
 | `movie_skip_button` | `"off"` | | The controller button that ends the movie that is playing: `"off"`, `"start"`, `"a"` or `"start_or_a"`. |
 | `perf_overlay` | `false` | | Shows the frame rate, frame time and 1% low frame rate in the top-left corner, in the game's own font. Also in the game's Settings > General as "Show performance"; a change there takes effect at once and is saved to `giantsrecomp.toml`. |
 | `movie_skip_with_a` | `true` | | **A** skips a story movie, as **Start** does. The Skylander movies in the menus are not affected. |
