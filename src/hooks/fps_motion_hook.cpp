@@ -55,7 +55,7 @@ constexpr double kLerp = 0.1;
 
 uint32_t g_camera = 0, g_movement = 0;  // the two scripts, once found
 uint32_t g_frame = 0;
-struct Push { uint32_t call, actor, frame; double due, factor; bool own; };
+struct Push { uint32_t call, actor, frame; double due, factor, last; bool own; };
 Push g_pushes[64] = {};
 uint32_t g_rejected[64] = {};
 int g_rejected_count = 0;
@@ -147,7 +147,7 @@ REX_HOOK_RAW(sub_821CD6B8) {
           if (p.call == call && p.actor == actor) { slot = &p; break; }
           if (p.frame < slot->frame) slot = &p;
         }
-        if (slot->call != call || slot->actor != actor) *slot = {call, actor, g_frame - 2, 0.0, 1.0, InScript(base, g_movement, call)};
+        if (slot->call != call || slot->actor != actor) *slot = {call, actor, g_frame - 2, 0.0, 1.0, 0.0, InScript(base, g_movement, call)};
         const double n = Ticks(base);
         if (slot->own) {
           slot->factor = 1.0;  // movementUpdate.ai's own pushes (gravity, forces) already scale by the frame time
@@ -156,11 +156,13 @@ REX_HOOK_RAW(sub_821CD6B8) {
         } else if (slot->frame + 1 == g_frame && n > 0.9) {
           slot->factor = n;
         } else if (slot->frame + 1 == g_frame) {
-          // shortcut: the 0.02 tolerance absorbs frame-step jitter; a push that ends on a tick edge may gain or lose one tick.
-          slot->due += n;
-          slot->factor = std::floor(slot->due + 0.02);
+          // Ticks start where the previous frames' steps add up, as the attack's timer counts them: adding this
+          // frame's own step gave a lunge that ended mid-frame an extra tick (11 pushes instead of 10).
+          slot->due += slot->last;
+          slot->factor = std::floor(slot->due + 0.002);
           slot->due -= slot->factor;
         }
+        if (slot->frame != g_frame) slot->last = n;
         slot->frame = g_frame;
         g_factor = slot->factor;
         g_scaling_length = U32(base, ctx.r3.u32 + kLengthField);

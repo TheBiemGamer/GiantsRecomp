@@ -133,7 +133,7 @@ def run(exe_dir, rates, out, reps=3, res="1280x720", scale=1.0):
                 for k in ("walkA", "walkB"):
                     tele(); ph[k] = phase(1.0 + 2.2 * st, "input up", 1.0, 1.0 + 0.8 * st)
                 for k in ("fallA", "fallB"):
-                    tele(); ph[k] = phase(1.0 + 2.0 * st, f"poke {box[0] + POS:x} " +
+                    tele(); ph[k] = phase(1.0 + 3.5 * st, f"poke {box[0] + POS:x} " +
                                           struct.pack(">3f", SPAWN[0], SPAWN[1] + 15, SPAWN[2]).hex(), 1.0)
                 res_["phases"].append(ph); print("phase", r, rep, flush=True)
         res_["load"] = os.getloadavg()
@@ -161,8 +161,9 @@ def metrics(ph, st=1.0):
         o[k + "_speed"] = math.dist(w[0][3:6], w[-1][3:6]) / (w[-1][0] - w[0][0])
         o[k + "_dist"] = math.dist(p0, s[-1][3:6])
     for k in ("fallA", "fallB"):
-        s = ph[k]; base = s[0][4]; t0 = next(x for x in s if x[4] > base + 5)[0]
-        land = next((x for x in s if x[0] > t0 and x[4] < base + 0.4), None)
+        # The ground is where the player ends up: the start sample can be mid-settle after the teleport.
+        s = ph[k]; base = s[-1][4]; t0 = next(x for x in s if x[4] > base + 5)[0]
+        land = next((x for x in s if x[0] > t0 and x[4] < base + 0.05), None)
         o[k + "_t"] = land[0] - t0 if land else float("nan")
         o[k + "_y04"] = min(s, key=lambda x: abs(x[0] - t0 - 0.4 * st))[4] - base
     return o
