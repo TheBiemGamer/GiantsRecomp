@@ -12,6 +12,7 @@
 #include "game_ui/portal_picker.h"
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <chrono>
 #include <filesystem>
@@ -110,6 +111,7 @@ struct FileEntry {
   std::string display_name;
   uint16_t id, variant;
   int element;  // the game's element index (0 magic .. 7 life), -1 for none
+  std::string nickname;  // empty when the figure has none
 };
 std::vector<FileEntry> g_files;
 uint32_t g_toy_screen = 0;     // "Pause Menu - Toy Collection Screen", the Collections > Skylanders action
@@ -125,6 +127,7 @@ int g_open_element = -1;
 std::vector<Choice> g_coll_choices;      // carousel items (game page defs, deleted with the Collection)
 uint32_t g_elem_titles[8] = {};
 uint32_t g_portal_title = 0;
+uint32_t g_portal_item = 0, g_card_page = 0;  // the grid's centre card, and the grid page whose card was sized
 // "Create a Skylander": a second pause item that runs the same Collection load, where the game's own
 // carousels (every character of the element) make a new figure file instead.
 uint32_t g_item_create = 0;      // its title
@@ -405,7 +408,14 @@ void SetPortraits(GuestCalls& g, const GameArt& art) {
   int shown = 0, changed = 0;
   for (Choice& c : g_choices) {
     if (c.act == Act::kRemove) continue;
-    const uint32_t portrait = Portrait(art, c);
+    uint32_t portrait = Portrait(art, c);
+    // Rename, Delete, Yes, No and the backups act on a slot's figure: they show its portrait.
+    if (const auto data = portrait || c.slot < 0 ? std::nullopt : skylanders::GetSoftwarePortal()->Figure(c.slot)) {
+      Choice figure = c;
+      figure.id = skylanders::portal::ReadFigureId(*data);
+      figure.variant = skylanders::portal::ReadFigureVariant(*data);
+      portrait = Portrait(art, figure);
+    }
     const uint32_t image = portrait ? portrait : g_image;
     if (image != c.image) g.SetRef(Member(c.item_def, "image"), image);
     changed += image != c.image;
@@ -559,9 +569,14 @@ std::string Signature() {
   // The game makes a figure's first backup when it first saves to it, after the pages were built.
   for (int slot : OccupiedSlots()) {
     if (const auto source = skylanders::GetSoftwarePortal()->Source(slot)) sig += fmt::format("b{};", BackupsOf(*source).size());
+    // A rename changes the names on the pages.
+    const auto data = skylanders::GetSoftwarePortal()->Figure(slot);
+    if (const auto stats = data ? skylanders::portal::ParseFigureStats(*data) : std::nullopt) sig += "n" + stats->nickname + ";";
   }
   return sig;
 }
+
+std::u16string SlotName(int slot);
 
 std::u16string FigureName(const GameArt& art, const Choice& c, const std::string& fallback) {
   const std::u16string name = GameName(art, c);
@@ -681,7 +696,8 @@ bool AddFileButtons(GuestCalls& g, const Source& src, uint32_t page, uint32_t sc
                     const std::vector<FileEntry>& files, int slot) {
   for (const FileEntry& f : files) {
     Choice c{0, Act::kPlace, slot, f.path, f.id, f.variant};
-    if (!(c.item_def = AddButton(g, src, page, scroll, FigureName(art, c, f.display_name)))) return false;
+    const std::u16string name = f.nickname.empty() ? FigureName(art, c, f.display_name) : Utf16(f.nickname);
+    if (!(c.item_def = AddButton(g, src, page, scroll, name))) return false;
     SetOnly(g, Member(c.item_def, "button action macros"), PickClose());
     g_choices.push_back(c);
   }
@@ -695,7 +711,8 @@ std::vector<FileEntry> ScanFiles() {
     const auto data = skylanders::portal::LoadFigureFile(figure.path);
     const uint16_t id = data ? skylanders::portal::ReadFigureId(*data) : uint16_t(0xFFFF);
     const uint16_t variant = data ? skylanders::portal::ReadFigureVariant(*data) : uint16_t(0);
-    files.push_back({figure.path, figure.display_name, id, variant, GameElement(id, variant)});
+    const auto stats = data ? skylanders::portal::ParseFigureStats(*data) : std::nullopt;
+    files.push_back({figure.path, figure.display_name, id, variant, GameElement(id, variant), stats ? stats->nickname : ""});
   }
   return files;
 }
@@ -749,7 +766,7 @@ bool BuildPages(GuestCalls& g, uint32_t defs, uint32_t pause, uint32_t item_src)
     const int player = PlayerOf(slot);
     Choice c{0, real ? Act::kNone : Act::kOpenSlot, slot, source.value_or(std::filesystem::path()),
              skylanders::portal::ReadFigureId(*data), skylanders::portal::ReadFigureVariant(*data)};
-    const std::u16string name = FigureName(art, c, skylanders::portal::FigureDisplayName(*data));
+    const std::u16string name = SlotName(slot);
     std::u16string label = player >= 0 ? (player ? u"P2 " : u"P1 ") + name : name;
     REXLOG_INFO("portal picker: slot {} uid {:08X} player {}{}", slot, skylanders::portal::RealPortalBridge::UidOf(*data),
                 player, real ? " (real toy)" : "");
@@ -1117,8 +1134,8 @@ std::u16string SlotName(int slot) {
   return FigureName(Art(), c, skylanders::portal::FigureDisplayName(*data));
 }
 
-// The grid's centre card shows who is on the portal: player 1's figure (portrait and name), player 2's
-// name under it, or "Portal empty".
+// The grid's centre card names who is on the portal: player 1's figure, player 2's name under it, or
+// "Portal empty".
 void PortalCard(GuestCalls& g, uint32_t item) {
   int first = -1, second = -1;
   const std::vector<int> slots = OccupiedSlots();
@@ -1130,20 +1147,12 @@ void PortalCard(GuestCalls& g, uint32_t item) {
   std::u16string text = u"Portal empty";
   if (first >= 0) text = SlotName(first);
   if (second >= 0) text = first >= 0 ? text + u"\nP2: " + SlotName(second) : u"P2: " + SlotName(second);
-  if (first < 0) first = second;
   if (!g_portal_title) g_portal_title = NewTitle(g, TitleOf(item), u"");
   if (g_portal_title) {
     SetStringText(g_portal_title, Utf16Keep(text));
     g.SetRef(Member(item, "title"), g_portal_title);
   }
-  SetMinionCount(item, int(slots.size()));  // the card always draws its big number
-  if (first < 0) return;
-  const auto data = skylanders::GetSoftwarePortal()->Figure(first);
-  const uint32_t portrait = data ? CollPortrait({{}, {}, skylanders::portal::ReadFigureId(*data),
-                                                 skylanders::portal::ReadFigureVariant(*data), -1}) : 0;
-  if (const uint32_t sprite = EntryWithMember(Member(item, "extra def data"), "image sprite"); sprite && portrait) {
-    g.SetRef(Member(sprite, "image sprite"), portrait);
-  }
+  SetMinionCount(item, int(slots.size()));  // the card always draws its big number, so no portrait under it
 }
 
 // The element grid: cards of elements with figure files light up and show the count, the others
@@ -1196,6 +1205,7 @@ void RewriteGrid(GuestCalls& g, uint32_t grid) {
     } else if (key == "Sky2CollectionMenu_ItemTotal") {
       g_grid_elem[item] = -1;
       PortalCard(g, item);
+      g_portal_item = item;
       // Opening the portal page with nothing on the portal floods access violations (seen at the prompt).
       if (OccupiedSlots().empty()) {
         ClearSet(g, Member(item, "button action macros"));
@@ -1294,8 +1304,16 @@ void RewriteCarousel(GuestCalls& g, uint32_t page) {
     if (uint32_t portrait = CollPortrait(f)) g.SetRef(Member(item, "image"), portrait);
     const uint32_t slot = EntryWithMember(Member(item, "extra def data"), "toy is collected");
     if (const uint32_t owned = Member(slot, "toy is collected")) W32(owned + 0x20, 1);
-    // The name plate reads the character's name from the base item; a variant adds its type ("Legendary").
-    if (const uint32_t subtype = SubtypeString(f.id, f.variant)) g.SetRef(Member(slot, "subtype string"), subtype);
+    // The name plate reads the character's name from the base item; the line above it shows a nickname in
+    // quotes, as Skylander Info does, else a variant's type ("Legendary").
+    const uint32_t subtype_ref = Member(slot, "subtype string");
+    const uint32_t nick = f.nickname.empty() || !subtype_ref ? 0 : NewTitle(g, TitleOf(item), Utf16("\"" + f.nickname + "\""));
+    if (nick) {
+      g.SetRef(subtype_ref, nick);
+      g.Release(nick);
+    } else if (const uint32_t subtype = SubtypeString(f.id, f.variant)) {
+      g.SetRef(subtype_ref, subtype);
+    }
     // A places the figure: no "Play Movie" prompt or movie badge.
     if (const uint32_t movie = Member(slot, "movie ref")) g.SetRef(movie, 0);
     // With these two cleared the badge is gone and the name plate stays ("Series 1"); which one draws it is not known.
@@ -1333,8 +1351,58 @@ void UpdateCollection(GuestCalls& g, uint32_t defs) {
 }
 
 // The game frees the archive after this; nothing of ours points into it.
+uint32_t g_total_page = 0;  // the carousel whose header count is ours
+
+// Two names ("P2: ...") on the centre card run past its bottom edge; the name sprite is drawn smaller then
+// (its scale is a percentage).
+void FitCardName(uint32_t root) {
+  const uint32_t top = Path(root, {"current menu", "menu def"});
+  if (!g_portal_item || top == g_card_page || Name(TitleOf(top)) != "Sky2CollectionMenu_Title" ||
+      SetCount(Member(root, "current page animations"))) {
+    return;
+  }
+  g_card_page = top;
+  if (Text(TitleOf(g_portal_item)).find(u'\n') == std::u16string::npos) return;
+  const uint32_t items = Member(Target(Member(root, "current menu")), "items");
+  uint32_t info = 0;
+  for (uint32_t i = 0; i < SetCount(items) && !info; ++i) {
+    if (Target(Member(SetAt(items, i), "item def")) == g_portal_item) info = SetAt(items, i);
+  }
+  const uint32_t extra = Member(info, "extra data");
+  uint32_t name = 0;
+  for (uint32_t i = 0; i < SetCount(extra) && !name; ++i) name = Target(Member(SetAt(extra, i), "element name ref"));
+  if (!Readable(name)) return;
+  W32(name + 0xBC, std::bit_cast<uint32_t>(62.0f));
+  W32(name + 0xC0, std::bit_cast<uint32_t>(62.0f));
+}
+
+// The carousel header ("Fire: 0 TOTAL") counts the game's own collected toys. Once the carousel is up,
+// its number becomes the number of figures to pick, or of characters to create.
+void FixTotal(uint32_t root) {
+  const uint32_t top = Path(root, {"current menu", "menu def"});
+  if (top == g_total_page || Name(TitleOf(top)) != "Sky2CollectionMenu_TitleAll" ||
+      SetCount(Member(root, "current page animations"))) {
+    return;
+  }
+  const uint32_t sprite = Target(Member(Sub(root, "framing control"), "title text sprite"));
+  const uint32_t text_info = sprite ? U32(sprite + 0xD4) : 0;
+  if (!Readable(text_info) || U32(text_info) != kVtStringInfo) return;
+  g_total_page = top;
+  const uint32_t options = Member(top, "menu options");
+  int n = 0;
+  for (const Choice& c : g_coll_choices) {
+    if ((c.act == Act::kPlace || c.act == Act::kCreate) && IndexOf(options, c.item_def) >= 0) ++n;
+  }
+  // The text is "Fire: @ TOTAL"; the sprite draws its number (an integer at +0xD8) in place of the '@'.
+  if (Text(text_info).find(u'@') == std::u16string::npos) return;
+  W32(sprite + 0xD8, uint32_t(n));
+  W32(sprite + 0xA8, U32(sprite + 0xA8) | 0x20000000);  // redraw the text
+  REXLOG_INFO("portal picker: carousel header count {}", n);
+}
+
 void EndCollection() {
   if (g_library) REXLOG_INFO("portal picker: Collection closed");
+  g_total_page = g_portal_item = g_card_page = 0;
   if (g_pause_off && Still(g_pause_off, kVtScriptValue, "pause disabled")) W32(g_pause_off + 0x20, 0);
   g_pause_off = 0;
   g_library = false;
@@ -1403,6 +1471,8 @@ void CloseAll(PPCContext& ctx, uint8_t* base, uint32_t root, const std::string& 
   if (!closable || now - g_close_t0 > std::chrono::seconds(10)) {
     if (closable) REXLOG_WARN("portal picker: the menus did not close");
     REXLOG_INFO("portal picker: close-all ends on '{}'", Name(TitleOf(top)));
+    // A library the prompt opened has no pause menu under it; a pending unpause would close the next one at once.
+    if (!g_unpause_set) g_unpause = false;
     g_close_all = false;
     GuestCalls g(ctx, base);
     RestoreBacks(g);
@@ -1770,6 +1840,10 @@ void PortalPickerOnMacro(PPCContext& ctx, uint8_t* base, uint32_t root, uint32_t
       ReturnPortraits(g);
     }
     EndCollection();
+  }
+  if (g_library && name == "Menu - Control Menus") {
+    FixTotal(root);
+    FitCardName(root);
   }
   if (g_library && name == "Menu - Show Menu Page") {
     GuestCalls g(ctx, base);
