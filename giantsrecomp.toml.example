@@ -18,13 +18,13 @@ portal_figures_dir = ""
 # portal_speaker_volume = 1.0
 
 ["Graphics"]
-# The window size at startup, such as "1920x1080", "1440p" or "4k"; empty picks one for you.
+# The window size, such as "1920x1080", "1440p" or "4k"; empty picks one for you.
 resolution = "1920x1080"
 
-# Renders at 1x to 8x the resolution, then scales down to the window.
+# Renders at 1x to 8x the resolution, then scales down to the window; a change takes effect after a restart.
 resolution_scale = 1
 
-# The 3D picture size: "native" fits the window, "console" is the Xbox 360's 1000x600.
+# The 3D picture size: "native" fits the window, "console" is the Xbox 360's 1000x600; a change takes effect after a restart.
 scene_resolution = "native"
 
 # The frame rate limit, from 1 to 1000; 0 means 30 FPS, the console speed.
@@ -95,7 +95,7 @@ mnk_mode = true
 # pad_bind_x = "x"
 
 ["Game"]
-# The game's text and voice language, such as "english", "german" or "dutch".
+# The game's text and voice language, such as "english", "german" or "dutch"; a change takes effect after a restart.
 # language = "english"
 
 # Skips the Activision and Toys for Bob logo movies at startup.

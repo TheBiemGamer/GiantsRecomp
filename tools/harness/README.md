@@ -198,6 +198,7 @@ $G stop
 - `ui2_intro.sh`: boots the title screen with the current `giantsrecomp.toml` and prints `skip_intro` and the logo movies cut, and saves the frame at 8 s.
 - `ui2_dump.py`: `exec` script: appends the open menu page, its item infos and their members as a tree to `out/ui2/dump.txt`.
 - `perfhud_run.py <name> <seconds> [--from s] [--every s] [--shots s,...] [--timing] [game options]`: Level 213 run that reads the perf readout text from guest memory and the harness frame count every few seconds and compares their FPS; writes `out/perfhud/<name>/result.json` and shots. Readout on with `--perf_overlay=true`.
+- `live1_check.sh`: on a fresh `ui1_session` run in Level 213 (`UI_LEVEL=1`, a figure on the portal, windowed), changes each live row of Settings > Graphics and Audio in the pause menu and plays on, then sets each live cvar 10 times over the socket; prints frame rate, RSS, VRAM and the window size after each step (`live1_stats.py`, an `exec` script). `LIVE1_PART=video` or `audio` runs one half, to fit one game slot. Shots in `out/live1/`.
 - `perfhud_menu.sh`: on a fresh `ui1_session` run with `--perf_overlay=true`, turns "Show performance" off and on in the title screen's Settings > Graphics; shots in `out/perfhud/menu/`.
 - `ppm2png.py <in.ppm>...`: converts harness frames to PNG next to them.
 

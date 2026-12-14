@@ -83,7 +83,6 @@ struct Setting {
 };
 constexpr const char* kButtonLayout = "button_layout";
 constexpr Choice kLayout[] = {{u"Standard", "standard"}, {u"Swap A-B", "swap"}, {u"Custom", "custom"}};
-// Full screen is a restart setting: its live change would resize the window from the guest thread.
 const Setting kSettings[] = {
     {Group::kGeneral, u"Language (restart)", "language", kLanguage, true},
     {Group::kGeneral, u"Skip intro movies", "skip_intro", kOnOff, false},
@@ -92,10 +91,10 @@ const Setting kSettings[] = {
     {Group::kGeneral, u"Nightmare from start", "nightmare_from_start", kOnOff, false},
     {Group::kGeneral, u"Fix speed at high FPS", "game_step_floor_fix", kOnOff, false},
     {Group::kGeneral, u"Fix motion at high FPS", "frame_rate_motion_fix", kOnOff, false},
-    {Group::kAudio, u"Surround (restart)", "audio_channels", kSurround, true},
-    {Group::kAudio, u"Portal (restart)", "portal_mode", kPortalMode, true},
-    {Group::kAudio, u"Portal sound (restart)", "portal_audio", kPortalSound, true},
-    {Group::kAudio, u"Portal volume (restart)", "portal_speaker_volume", kVolume, true},
+    {Group::kAudio, u"Surround", "audio_channels", kSurround, false},
+    {Group::kAudio, u"Portal", "portal_mode", kPortalMode, false},
+    {Group::kAudio, u"Portal sound", "portal_audio", kPortalSound, false},
+    {Group::kAudio, u"Portal volume", "portal_speaker_volume", kVolume, false},
     {Group::kControls, u"Button layout", kButtonLayout, kLayout, false},
     {Group::kControls, u"Rumble", "rumble_strength", kPercent, false},
     {Group::kControls, u"Stick deadzone", "stick_deadzone", kDeadzone, false},
@@ -106,13 +105,13 @@ const Setting kSettings[] = {
     {Group::kControls, u"Keyboard as controller", "mnk_mode", kOnOff, false},
     {Group::kGraphics, u"Render scale (restart)", "resolution_scale", kScale, true},
     {Group::kGraphics, u"3D res. (restart)", "scene_resolution", kScene, true},
-    {Group::kGraphics, u"FPS limit (restart)", "frame_rate_limit", kFps, true},
-    {Group::kGraphics, u"Window size (restart)", "resolution", kWindowSize, true},
-    {Group::kGraphics, u"Full screen (restart)", "fullscreen", kOnOff, true},
+    {Group::kGraphics, u"FPS limit", "frame_rate_limit", kFps, false},
+    {Group::kGraphics, u"Window size", "resolution", kWindowSize, false},
+    {Group::kGraphics, u"Full screen", "fullscreen", kOnOff, false},
     {Group::kGraphics, u"VSync", "vsync", kOnOff, false},
     {Group::kGraphics, u"Fit picture to window", "present_use_actual_aspect", kOnOff, false},
     {Group::kGraphics, u"Show performance", "perf_overlay", kOnOff, false},
-    {Group::kGraphics, u"Filtering (restart)", "anisotropic_override", kAniso, true},
+    {Group::kGraphics, u"Filtering", "anisotropic_override", kAniso, false},
     {Group::kGraphics, u"Glow strength", "bloom_strength", kBloom, false},
     {Group::kGraphics, u"Wide view", "ultrawide_fov", kOnOff, false},
     {Group::kGraphics, u"Wide HUD", "ultrawide_hud", kOnOff, false},
