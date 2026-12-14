@@ -37,7 +37,8 @@ REXCVAR_DEFINE_DOUBLE(ui_scale, 1.0, "UI",
 
 REXCVAR_DEFINE_BOOL(physical_input, true, "Input",
                     "Reads controllers, the keyboard and the mouse. Off: the game sees one idle "
-                    "controller, and only the test harness can press buttons")
+                    "controller, only the test harness can press buttons, and portal_mode "
+                    "defaults to software")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 std::unique_ptr<rex::ui::WindowedApp> GiantsrecompApp::Create(rex::ui::WindowedAppContext& ctx) {
@@ -79,6 +80,10 @@ std::optional<rex::PathConfig> GiantsrecompApp::OnFinalizePaths(
 }
 
 void GiantsrecompApp::OnPostSetup() {
+  // Harness games run without physical input; the default hybrid mode would claim the player's real
+  // portal and could save to a figure on it. A portal_mode from the command line or config still wins.
+  if (!REXCVAR_GET(physical_input) && rex::cvar::SetFlagAsProgramDefault("portal_mode", "software"))
+    REXLOG_INFO("Portal: software, because physical_input is off and nothing set portal_mode");
   skylanders::InstallPortal(user_data_root() / "figures");
   giantsrecomp::harness::Install(runtime());
   giantsrecomp::InstallColorGrading(rex::filesystem::GetExecutableFolder() / "data" / "color_grading");
