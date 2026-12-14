@@ -163,12 +163,14 @@ fn through_link(dest: &Path, rel: &str) -> bool {
     })
 }
 
+/// `..` only at the start: after a name, `..` would step back out of that name, which may itself be a link.
 fn stays_inside(mut depth: usize, target: &std::path::Path) -> bool {
     use std::path::Component;
+    let mut named = false;
     target.components().all(|c| match c {
-        Component::Normal(_) => { depth += 1; true }
+        Component::Normal(_) => { named = true; depth += 1; true }
         Component::CurDir => true,
-        Component::ParentDir => depth.checked_sub(1).map(|d| depth = d).is_some(),
+        Component::ParentDir => !named && depth.checked_sub(1).map(|d| depth = d).is_some(),
         _ => false,
     })
 }
@@ -249,11 +251,20 @@ mod unpack_tests {
     }
 
     #[test]
+    fn link_through_link_rejected() {
+        use tar::EntryType::Symlink;
+        let (root, r) = unpack_tar("via", &[("kit/x", Some("."), Symlink), ("kit/y", Some("x/.."), Symlink)]);
+        assert!(r.is_err(), "{r:?}");
+        assert!(!root.join("box/dest/y").exists());
+    }
+
+    #[test]
     fn plain_symlinks_still_unpack() {
         use tar::EntryType::{Regular, Symlink};
-        let (root, r) = unpack_tar("plain", &[("kit/bin/clang", None, Regular), ("kit/bin/clang++", Some("clang"), Symlink)]);
+        let (root, r) = unpack_tar("plain", &[("kit/bin/clang", None, Regular), ("kit/bin/clang++", Some("clang"), Symlink), ("kit/lib/x", Some("../bin/clang"), Symlink)]);
         assert!(r.is_ok(), "{r:?}");
         assert_eq!(std::fs::read(root.join("box/dest/bin/clang++")).unwrap(), b"owned");
+        assert_eq!(std::fs::read(root.join("box/dest/lib/x")).unwrap(), b"owned");
     }
 
     #[test]
@@ -263,6 +274,9 @@ mod unpack_tests {
         assert!(!stays_inside(0, Path::new("../x")));
         assert!(!stays_inside(1, Path::new("a/../../../x")));
         assert!(!stays_inside(2, Path::new("/etc/passwd")));
+        assert!(!stays_inside(0, Path::new("x/..")), "y -> x/.. after x -> . points at dest's parent");
+        assert!(!stays_inside(2, Path::new("a/../b")));
+        assert!(stays_inside(1, Path::new("../bin/clang")), "lib/x -> ../bin/clang");
         assert_eq!(strip_path("kit/a/../../x", 1), None);
         assert_eq!(strip_path("./kit/./a/b", 1).as_deref(), Some("a/b"));
     }
