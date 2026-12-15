@@ -3,12 +3,14 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstring>
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/memory/utils.h>
 #include <rex/runtime.h>
 #include <rex/system/interfaces/graphics.h>
+#include <rex/system/kernel_state.h>
 #include <rex/ui/presenter.h>
 
 REXCVAR_DEFINE_BOOL(ultrawide_hud, true, "Graphics",
@@ -143,4 +145,23 @@ REX_HOOK_RAW(BuildPerspectiveProjectionMatrix) {
   }
 
   __imp__BuildPerspectiveProjectionMatrix(ctx, base);
+}
+
+// After 0x821916AC in sub_821915A8, which emits one UI element's world matrix (r22) each frame; the
+// element is at r1+92. The portal backdrop models are sized for 16:9, so on wider screens their sides
+// and the scene behind them show. Widen only those models; sprites and text keep their size.
+void PortalBackdropHook(PPCRegister& r1, PPCRegister& r22) {
+  const double k = UiAspect() / (16.0 / 9.0);
+  if (k <= 1.0) return;
+  uint8_t* base = rex::system::kernel_state()->memory()->virtual_membase();
+  const uint32_t element = rex::memory::load_and_swap<uint32_t>(base + r1.u32 + 92);
+  const uint32_t name = element ? rex::memory::load_and_swap<uint32_t>(base + element + 8) : 0;
+  if (!name) return;
+  const char* n = reinterpret_cast<const char*>(base + name);
+  if (std::strcmp(n, "portal_clouds_doughnut") && std::strncmp(n, "portal_element_background_", 26))
+    return;
+  for (uint32_t i = 0; i < 12; i += 4) {
+    const float v = rex::memory::load_and_swap<float>(base + r22.u32 + i);
+    rex::memory::store_and_swap<float>(base + r22.u32 + i, float(v * k));
+  }
 }

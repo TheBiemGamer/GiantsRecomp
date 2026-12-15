@@ -167,6 +167,13 @@ address = 0x8219E12C
 name = "SceneWidthHook"
 registers = ["r11"]
 
+# 0x821916AC is in sub_821915A8, after the call that writes a UI element's world matrix (r22);
+# src/hooks/ultrawide_hook.cpp widens the portal backdrop models on wide screens.
+[[midasm_hook]]
+address = 0x821916AC
+name = "PortalBackdropHook"
+registers = ["r1", "r22"]
+
 # 0x822FB2B8 is in sub_822FB260, the render context's SetViewport (r4..r7 = x, y, w, h), after the
 # null checks of the bound target (r3); src/hooks/scene_size_hook.cpp fits the scene's viewport.
 [[midasm_hook]]
