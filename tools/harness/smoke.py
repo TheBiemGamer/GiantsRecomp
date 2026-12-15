@@ -7,7 +7,7 @@ Steps: boot to the title; new save into Level 213 (the portal prompt opens the f
 figure in the library; Skylander Info pages incl. Hats; on a fresh game, one Start opens the pause menu
 after the pick; swap to a second figure at 120 FPS; walk speed after the
 swap at 120 and 30 FPS (FAIL when 120 is over 10 % slower per game second, or per wall second when the
-machine held 120); Create a Skylander (Earth);
+machine held 120); Skylanders > Earth > + New Skylander;
 pause > Settings and each of its pages, opened with one A and closed with one B; back to play.
 
 Every step runs under health.Health: an access-violation flood, a frame stall or a crash fails the step;
@@ -149,7 +149,10 @@ class Session:
             raise AssertionError(f"A on the figure gave page {st['page']!r}")
 
     def centre(self):
-        return next((i["text"] for i in self.m.items() if i["key"] == "Sky2CollectionMenu_ItemTotal"), None)
+        """The figure the grid's centre card names (its title is the player), from the game log."""
+        self.h.sleep(1)
+        found = [line.rsplit("'", 2)[-2] for line in open(self.log, errors="replace") if "centre card for player" in line]
+        return found[-1] if found else None
 
     def to_play(self):
         """Closes menus with B (Start on the pause menu, A on a Yes/No question) until none is open."""
@@ -343,15 +346,29 @@ def step_walk_speed(s):
 
 
 def step_create(s):
+    """Earth's carousel ends with "+ New Skylander" (an element without figures shows the create carousel
+    itself, whose last character then gets made); A on the create carousel makes the focused character."""
     s.to_play()
     files = s.figures()
-    s.pause_item("Create a Skylander", GRID_PAGE)
-    if s.centre() != "Create a Skylander":
-        raise AssertionError(f"Create opened the grid with centre {s.centre()!r}")
+    s.pause_item("Skylanders", GRID_PAGE)
     s.grid_to("Earth")
     s.m.expect("a", CAROUSEL_PAGE)
+    s.h.sleep(1)
+    options = s.m.set_items(s.m.member(s.m.page_def(), "menu options"))
+
+    def focus():
+        return s.m.get(s.m.root(), "input scratch", "selection cur", "item def")
+
+    for _ in range(len(options)):
+        if focus() == options[-1]:
+            break
+        s.m.press("right", wait=20)
     name = s.m.state()["focus_text"].lstrip("0")
-    s.pick_a()
+    st = s.m.press("a", wait=120)
+    if st["page"] == CAROUSEL_PAGE:
+        s.h.sleep(1)
+        name = s.m.state()["focus_text"].lstrip("0")
+        s.pick_a()
     s.to_play()
     s.h.sleep(6)
     new = sorted(set(s.figures()) - set(files))

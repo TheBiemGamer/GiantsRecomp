@@ -1,6 +1,5 @@
-// Skylander picker in the pause menu ("Choose a Skylander" at the portal prompt, "Swap Skylander"
-// in play): a page in the game's own look that lists the figure files and puts the chosen one on
-// the software portal.
+// The figure library ("Skylanders" in the pause menu, and at the portal prompt): the game's own Collection
+// menus list the figure files per element and put the chosen one on the software portal.
 
 #pragma once
 

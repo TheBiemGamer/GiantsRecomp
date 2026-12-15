@@ -33,9 +33,10 @@ The game checks your copy at start and refuses any other version.
 You don't need the toy. The game has a **virtual portal** and a **figure library**:
 
 - When the game asks for a Skylander, the library opens by itself. Pick one and you are back in play.
-- In the pause menu, **Choose a Skylander** swaps figures and **Create a Skylander** makes a new one and puts it on the portal.
-- The middle card of the library shows who is on the portal. From there you can rename, delete or restore a figure, or roll back to a backup.
-- A second player picks a figure the same way.
+- In the pause menu, **Skylanders** opens the library: one card per element. Pick a figure and you are back in play. **+ New Skylander** at the end of an element makes a new one; an element with no figures goes straight to making one.
+- The middle card shows the chosen player's figure. Press A on it to rename it, take it off the portal, or give player 2 a figure.
+- Press Y on a figure to rename or delete it, or to roll back to a backup. Deleted figures stay at the end of their element, to restore.
+- LB and RB choose player 1 or player 2. The header shows who you pick for. A second player can also open the library with their own pad.
 
 A **real Portal of Power** works too: plug it in and put your figures on it. Each real figure is also copied into the library, so you can play it later without the toy.
 
