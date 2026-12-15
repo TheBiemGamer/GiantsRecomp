@@ -26,7 +26,7 @@ pub fn offer(old: Option<PathBuf>, userdata: &Path) -> Option<PathBuf> {
     old.filter(|o| has_data(o) && !has_data(userdata))
 }
 
-/// Copies the old folder into the profile's userdata. Never moves or deletes, and never overwrites a
+/// Copies the old folder into the profile's userdata. Never moves or deletes old files, and never overwrites a
 /// file that is already there. Returns the number of files copied.
 pub fn copy(old: &Path, userdata: &Path) -> Result<u64, String> {
     fn walk(from: &Path, to: &Path, top: bool, n: &mut u64) -> std::io::Result<()> {
@@ -41,14 +41,8 @@ pub fn copy(old: &Path, userdata: &Path) -> Result<u64, String> {
             if ft.is_dir() {
                 walk(&e.path(), &dst, false, n)?;
             } else if ft.is_file() {
-                // create_new never follows a link at the destination and never replaces a file.
-                match std::fs::OpenOptions::new().write(true).create_new(true).open(&dst) {
-                    Ok(mut out) => {
-                        std::io::copy(&mut std::fs::File::open(e.path())?, &mut out)?;
-                        *n += 1;
-                    }
-                    Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
-                    Err(err) => return Err(err),
+                if copy_new(&mut std::fs::File::open(e.path())?, &dst)? {
+                    *n += 1;
                 }
             }
         }
@@ -73,9 +67,52 @@ pub fn copy(old: &Path, userdata: &Path) -> Result<u64, String> {
     Ok(n)
 }
 
+/// Copies into a new file; false when `dst` already exists. A failed copy removes `dst`,
+/// or every later import would skip the cut-off file as already copied.
+fn copy_new(src: &mut impl std::io::Read, dst: &Path) -> std::io::Result<bool> {
+    // create_new never follows a link at the destination and never replaces a file.
+    let mut out = match std::fs::OpenOptions::new().write(true).create_new(true).open(dst) {
+        Ok(f) => f,
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
+        Err(err) => return Err(err),
+    };
+    if let Err(err) = std::io::copy(src, &mut out) {
+        drop(out);
+        let _ = std::fs::remove_file(dst);
+        return Err(err);
+    }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_copy_leaves_no_file() {
+        /// Gives 10 bytes, then fails like a full disk.
+        struct Breaks(usize);
+        impl std::io::Read for Breaks {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if self.0 >= 10 {
+                    return Err(std::io::Error::other("disk full"));
+                }
+                let k = buf.len().min(10 - self.0);
+                buf[..k].fill(1);
+                self.0 += k;
+                Ok(k)
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("gr-copy-new-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dst = dir.join("save.dat");
+        assert!(copy_new(&mut Breaks(0), &dst).is_err());
+        assert!(!dst.exists(), "the cut-off file must be gone");
+        assert!(copy_new(&mut &b"whole"[..], &dst).unwrap());
+        assert!(!copy_new(&mut &b"again"[..], &dst).unwrap(), "an existing file stays");
+        assert_eq!(std::fs::read(&dst).unwrap(), b"whole");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn copies_old_saves_once() {

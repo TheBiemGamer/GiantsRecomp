@@ -100,7 +100,7 @@ enum Cmd {
     Play(PathBuf),
     Volume(f32),
     Stop,
-    /// Stops and answers once the WAV file is closed.
+    /// Stops, closes the sound device and answers once the WAV file is closed.
     StopAndWait(Sender<()>),
 }
 
@@ -139,7 +139,10 @@ impl Music {
                     }
                     Cmd::Stop => player = None,
                     Cmd::StopAndWait(done) => {
+                        // Dropping the player only marks it stopped; dropping the stream joins the
+                        // audio thread, which owns the decoder and its open file.
                         player = None;
+                        device = None;
                         let _ = done.send(());
                     }
                 }

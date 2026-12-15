@@ -50,6 +50,15 @@ fn add_menu_entry(exe: &Path) -> Result<(), String> {
     std::fs::write(&file, text).map_err(|e| e.to_string())
 }
 
+/// A command without a console window flashing up.
+#[cfg(windows)]
+fn hidden(program: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut c = std::process::Command::new(program);
+    c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    c
+}
+
 #[cfg(windows)]
 fn add_menu_entry(exe: &Path) -> Result<(), String> {
     // A Start menu shortcut needs COM; PowerShell's WScript.Shell does it without extra crates.
@@ -60,13 +69,13 @@ fn add_menu_entry(exe: &Path) -> Result<(), String> {
         lnk.display().to_string().replace('\'', "''"),
         exe.display().to_string().replace('\'', "''")
     );
-    let ok = std::process::Command::new("powershell").args(["-NoProfile", "-Command", &script]).status().map(|s| s.success()).unwrap_or(false);
+    let ok = hidden("powershell").args(["-NoProfile", "-Command", &script]).status().map(|s| s.success()).unwrap_or(false);
     if !ok {
         return Err("Could not create the Start menu shortcut".into());
     }
     let key = format!("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{APP_ID}");
     for (name, value) in [("DisplayName", "GiantsRecomp".to_string()), ("UninstallString", format!("\"{}\" --uninstall", exe.display()))] {
-        let _ = std::process::Command::new("reg").args(["add", &key, "/v", name, "/t", "REG_SZ", "/d", &value, "/f"]).status();
+        let _ = hidden("reg").args(["add", &key, "/v", name, "/t", "REG_SZ", "/d", &value, "/f"]).status();
     }
     Ok(())
 }
@@ -82,7 +91,7 @@ fn remove_menu_entry() {
             let _ = std::fs::remove_file(d.join("Microsoft\\Windows\\Start Menu\\Programs\\GiantsRecomp.lnk"));
         }
         let key = format!("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{APP_ID}");
-        let _ = std::process::Command::new("reg").args(["delete", &key, "/f"]).status();
+        let _ = hidden("reg").args(["delete", &key, "/f"]).status();
     }
 }
 

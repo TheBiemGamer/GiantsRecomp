@@ -151,7 +151,10 @@ pub fn check_system_headers(tc: &crate::toolchain::Toolchain, scratch: &Path) ->
     std::fs::write(&src, "#include <cstdio>\n#include <expected>\n#include <string>\n#include <thread>\nint main(){std::expected<std::string,int> s=\"ok\";std::puts(s->c_str());}\n")
         .map_err(|e| e.to_string())?;
     let out = scratch.join(if cfg!(windows) { "probe.exe" } else { "probe" });
-    let r = std::process::Command::new(tc.clangxx())
+    let mut cmd = std::process::Command::new(tc.clangxx());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // CREATE_NO_WINDOW
+    let r = cmd
         .arg("-std=c++23")
         .arg("-fuse-ld=lld")
         .arg(&src)
