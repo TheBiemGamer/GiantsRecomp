@@ -126,6 +126,7 @@ pub fn uninstall(paths: &Paths, delete_profiles: bool) -> Result<(Vec<PathBuf>, 
     }
     if delete_profiles {
         remove(paths.profiles());
+        remove(paths.profile_backups());
     }
     let data = paths.root.join("data");
     if std::fs::read_dir(&data).map(|mut d| d.next().is_none()).unwrap_or(false) {
@@ -146,7 +147,7 @@ pub fn uninstall(paths: &Paths, delete_profiles: bool) -> Result<(Vec<PathBuf>, 
     }
     // Only now: with files left, the Apps list entry must stay so the player can run uninstall again.
     remove_menu_entry();
-    Ok((if paths.profiles().exists() { vec![paths.profiles()] } else { vec![] }, scheduled))
+    Ok(([paths.profiles(), paths.profile_backups()].into_iter().filter(|p| p.exists()).collect(), scheduled))
 }
 
 #[cfg(windows)]

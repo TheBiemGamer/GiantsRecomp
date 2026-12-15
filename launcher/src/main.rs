@@ -14,6 +14,7 @@ mod music;
 mod net;
 mod paths;
 mod portal;
+mod profiles;
 mod progress;
 mod release;
 mod settings;
