@@ -104,7 +104,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config zstd g++-12 libusb-1.0-0-dev libudev-dev \
-            libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev \
+            libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
             libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev libdbus-1-dev \
             libasound2-dev libpulse-dev libpipewire-0.3-dev
       - name: Pinned toolchain
@@ -165,6 +165,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.prepare.outputs.rel_sha }}
+          # build.rs reads the settings' cvars from the SDK and portal sources.
+          submodules: true
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: tools/release/make_appimage.sh out
@@ -183,6 +185,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.prepare.outputs.rel_sha }}
+          # build.rs reads the settings' cvars from the SDK and portal sources.
+          submodules: true
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo build --release --manifest-path launcher/Cargo.toml
       - run: mkdir -p out && cp launcher/target/release/giantsrecomp-launcher.exe out/GiantsRecomp-Launcher.exe
