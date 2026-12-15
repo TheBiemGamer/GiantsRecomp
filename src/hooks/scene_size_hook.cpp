@@ -27,8 +27,10 @@
 #include <rex/cvar.h>
 #include <rex/graphics/edram_layout.h>
 #include <rex/logging.h>
+#include <rex/memory/utils.h>
 #include <rex/ppc/context.h>
 #include <rex/runtime.h>
+#include <rex/system/kernel_state.h>
 #include <rex/system/interfaces/graphics.h>
 #include <rex/ui/presenter.h>
 
@@ -164,4 +166,19 @@ void EdramDepthBaseHook(PPCRegister& r9, PPCRegister& r11) {
   const uint32_t tiles = rex::graphics::ActiveEdramLayout().tile_count;
   if (tiles <= kGameEdramTiles || 2 * r11.u32 <= kGameEdramTiles || r11.u32 > tiles) return;
   r9.u64 = tiles - r11.u32;
+}
+
+// Before 0x822FB2B8 in sub_822FB260, the render context's SetViewport(x, y, w, h): r3 = the bound
+// target. The scene renderer asks for the whole 1280x720 screen and the code only clamps that to
+// the target, so a scene larger than the screen filled only its bottom-left 1280x720.
+void SceneViewportHook(PPCRegister& r3, PPCRegister& r4, PPCRegister& r5, PPCRegister& r6,
+                       PPCRegister& r7) {
+  const Size& size = Configured();
+  if (!size.width || r4.u32 || r5.u32 || r6.u32 != kScreenWidth || r7.u32 != kScreenHeight) return;
+  const uint8_t* base = rex::system::kernel_state()->memory()->virtual_membase();
+  if (rex::memory::load_and_swap<uint32_t>(base + r3.u32 + 16) == size.width &&
+      rex::memory::load_and_swap<uint32_t>(base + r3.u32 + 20) == size.height) {
+    r6.u64 = size.width;
+    r7.u64 = size.height;
+  }
 }
