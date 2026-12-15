@@ -77,6 +77,9 @@ def measure(args, toy, name, stop):
                *([f"extra={args.extra}"] if args.extra else [])]
         if stop.is_set():
             break
+        if complete(part, rates, args.moves):  # a boot that finished before the sweep stopped
+            runs += json.load(open(part))["runs"]
+            continue
         with common.lock():
             proc = subprocess.Popen(cmd, cwd=ROOT, stdout=open(part.with_suffix(".log"), "w"), stderr=subprocess.STDOUT)
             try:
@@ -84,10 +87,14 @@ def measure(args, toy, name, stop):
             except subprocess.TimeoutExpired:
                 proc.send_signal(signal.SIGTERM)  # fps_trace quits its game on SIGTERM
                 proc.wait(60)
+        # Pollers of common.lock() try every 2 s: wait longer, so other runs get this slot between launches.
+        time.sleep(5)
         try:
             runs += json.load(open(part))["runs"]
         except (OSError, ValueError):
             runs.append({"rate": hz, "error": f"no result (exit {proc.returncode}), see {part.with_suffix('.log').name}"})
+    if not runs:
+        return f"{toy:03d} {name}: not started"
     json.dump({"toy": toy, "name": name, "mode": args.mode, "rates": args.rates, "moves": args.moves, "runs": runs},
               open(path, "w"))
     errs = [r["error"] for r in runs if "error" in r]
@@ -99,8 +106,8 @@ UNITS = {"d": "m", "t_end": "s", "proj_t0": "s", "proj_n": "actors", "proj_range
 
 def measures(r):
     """Player travel and end time; for a p<button> hold also the actors it spawns (projectiles): time of the
-    first (start of the frame it appears in), count, mean distance from where each one appears to where it is last
-    seen, and mean life within the trace."""
+    first (start of the frame it appears in), count, mean farthest distance from where each one appears (a boomerang
+    comes back), and mean life within the trace."""
     held = fps_trace.held(r["move"])
     m = fps_trace.summary({**r, "move": "x"} if held else r)
     if not held:
@@ -114,7 +121,7 @@ def measures(r):
         t += x[1]
     n = len(seen)
     m.update(proj_t0=min((v[0] for v in seen.values()), default=0.0), proj_n=float(n),
-             proj_range=sum(math.dist(v[1][0][1], v[1][-1][1]) for v in seen.values()) / n if n else 0.0,
+             proj_range=sum(max(math.dist(v[1][0][1], p) for _, p in v[1]) for v in seen.values()) / n if n else 0.0,
              proj_life=sum(sum(s for s, _ in v[1]) for v in seen.values()) / n if n else 0.0)
     return m
 
@@ -154,8 +161,8 @@ def rows(res):
 
 
 def flagged(r, thr):
-    # A 30 Hz end time moves in 1/30 s steps and short pushes in centimetres: ignore less than that.
-    floor = {"t_end": 0.02, "proj_t0": 0.02, "proj_life": 0.02, "proj_n": 0.5}.get(r["measure"], 0.03)
+    # A 30 Hz time moves in whole 1/30 s frames and short pushes in centimetres: ignore one frame or less.
+    floor = {"t_end": 0.034, "proj_t0": 0.034, "proj_life": 0.034, "proj_n": 0.5}.get(r["measure"], 0.03)
     return abs(r["dev_pct"]) > thr and abs(r["value"] - r["ref"]) > floor
 
 
@@ -216,7 +223,7 @@ def main():
     ap.add_argument("--rates", default="30,165,30")
     ap.add_argument("--moves", default="cam1,x,px,y,py,a,pa,b,pb,fall")
     ap.add_argument("--mode", choices=["step", "real"], default="step")
-    ap.add_argument("--jobs", type=int, default=common.slot_count())
+    ap.add_argument("--jobs", type=int, default=max(1, common.slot_count() - 1), help="default: one slot left for others")
     ap.add_argument("--threshold", type=float, default=2.0)
     ap.add_argument("--timeout", type=int, default=2400, help="seconds per launch")
     ap.add_argument("--extra", default="", help="more game options")
