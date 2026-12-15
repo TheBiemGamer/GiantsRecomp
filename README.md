@@ -131,7 +131,7 @@ The full guide, including debug builds and tests, is in [docs/dev/development.md
 
 - **[ReXGlue SDK](https://github.com/rexglue/rexglue-sdk)** by Tom Clay: the recompiler and runtime. It grew out of the [Xenia](https://xenia.jp) emulator (Ben Vanik and contributors) and [XenonRecomp](https://github.com/hedge-dev/XenonRecomp) by hedge-dev. Included as a fork with a few changes ([list](docs/dev/architecture.md#sdk-fork)); it keeps its own license.
 - **[DimensionsRecomp](https://github.com/NeverCookFirst/DimensionsRecomp)** by NeverCookFirst inspired this project.
-- **[tsapZ's GiantsRecomp](https://github.com/tsapZ/GiantsRecomp)** and **[skylanders-portal](https://github.com/tsapZ/skylanders-portal)**: portal and figure fixes are ported from there.
+- **[tsapZ](https://github.com/tsapZ/GiantsRecomp)**: several portal and figure fixes from their fork of this project.
 - **[Cemu](https://github.com/cemu-project/Cemu)** and **[RPCS3](https://github.com/RPCS3/rpcs3)**: their portal emulation taught the portal commands and figure layout. No code was copied.
 - **[SkyReader](https://github.com/reedstrm/SkyReader)** and Marijn Kneppers' [figure reverse-engineering write-up](https://marijnkneppers.dev/posts/reverse-engineering-skylanders-toys-to-life-mechanics/): figure save-data decoding.
 - **[Skylanders Ultimate NFC Pack](https://skylandersnfc.github.io/Skylanders-Ultimate-NFC-Pack/)**: the figure name and id list for the library.

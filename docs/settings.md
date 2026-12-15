@@ -14,10 +14,10 @@ A tile with more items than fit on one screen has more pages, shown in the title
 
 | Tile | Items (setting) |
 | --- | --- |
-| General | The game's Visiting Nicknames, Language (`language`), Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Faster startup (`fast_boot`), Nightmare from start (`nightmare_from_start`), Fix speed at high FPS (`game_step_floor_fix`), Fix motion at high FPS (`frame_rate_motion_fix`) |
+| General | The game's Visiting Nicknames, Language (`language`), Skip intro movies (`skip_intro`), Skip opening movie (`skip_opening_movie`), Faster startup (`fast_boot`), Faster loading screens (`fast_loading_screens`), Nightmare from start (`nightmare_from_start`), Fix speed at high FPS (`game_step_floor_fix`), Fix motion at high FPS (`frame_rate_motion_fix`) |
 | Audio | The game's Music, Voice and Effects volume, Surround (`audio_channels`: Auto, or Off for stereo), Portal (`portal_mode`: Both, Virtual, Real or Off), Portal sound (`portal_audio`), Portal volume (`portal_speaker_volume`, Off, 25, 50, 75 or 100) |
 | Controls | Button layout (`pad_bind_*`, see below), Rumble (`rumble_strength`, Off to 100%), Stick deadzone (`stick_deadzone`, 0% to 30%), Button icons (`button_prompts`, Auto, Xbox, PlayStation or Nintendo), Movie skip button (`movie_skip_button`, Off, Start, A or Both), A skips story movies (`movie_skip_with_a`), Skip any cutscene (`cutscene_skip_always`), Keyboard as controller (`mnk_mode`), Show controller (the game's picture of the controller) |
-| Graphics | Render scale (`resolution_scale`, 1x to 4x), 3D res. (`scene_resolution`, Native or Console), FPS limit (`frame_rate_limit`, 30 to 240 or Off), Window size (`resolution`, Auto, 720p, 1080p, 1440p or 4K), Full screen (`fullscreen`), VSync (`vsync`), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`), Filtering (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`), Colour (`color_grade`, Off, Vivid, Warm, Cool or Custom) |
+| Graphics | Render scale (`resolution_scale`, 1x to 4x), 3D res. (`scene_resolution`, Native or Console), FPS limit (`frame_rate_limit`, 30 to 240 or Off), Window size (`resolution`, Auto, 720p, 1080p, 1440p or 4K), Full screen (`fullscreen`), VSync (`vsync`), Fit picture to window (`present_use_actual_aspect`), Show performance (`perf_overlay`), Filtering (`anisotropic_override`), Glow strength (`bloom_strength`, off to 3.0), Wide view (`ultrawide_fov`), Wide HUD (`ultrawide_hud`), Colour (`color_grade`, Off, Vivid, Warm, Cool or Custom), Ambient occlusion (experimental) (`ambient_occlusion`) |
 
 **Button layout** sets all 14 `pad_bind_*` settings at once: **Standard** maps every button to itself, **Swap A-B** swaps A and B. When `giantsrecomp.toml` holds another mapping, the item shows **Custom**; choosing Custom again after a change brings that mapping back. Map single buttons in the file.
 
@@ -52,6 +52,8 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | `bloom_strength` | `1.0` | | Strength of the glow around bright areas, from `0.0` (off) to `3.0`. `1.0` is the game's own. |
 | `color_grade` | `"off"` | | Colour grading: the colour look of the 3D scene. The HUD and menus keep their colours. `"vivid"`: more colour and contrast. `"warm"`: golden light. `"cool"`: blue daylight. `"custom"`: the file in `color_grade_file`. **Vulkan only.** |
 | `color_grade_file` | `""` | | The colour lookup file `"custom"` uses: a 3D `.cube` file (the format photo and video editors export), up to 64x64x64. A full path, or a file name in the `data/color_grading` folder next to the game. Grade for the picture as it looks on screen. |
+| `ambient_occlusion` | `false` | | Ambient occlusion: a soft shade where objects meet the ground and in corners, which gives the scene more depth. It fades out in the distance and close to the camera, where plants in front would let the shade show through. **Vulkan only.** |
+| `soft_shadows` | `false` | | Softer edges on the shadows that characters and objects cast. Only in the settings file, not in the menu. **Vulkan only.** |
 | `vsync` | `true` | | Waits for the screen's refresh before it shows a frame, so the picture does not tear. |
 | `fullscreen` | `true` | | Plays the game in full screen. |
 | `vulkan_device` | `-1` | | **Linux only.** The GPU to use, by number. `-1` picks one for you. On a laptop, set your discrete GPU if the game runs slowly. |
@@ -76,6 +78,7 @@ A value in the file that is not one of the menu's choices shows as the nearest c
 | --- | --- | --- | --- |
 | `skip_intro` | `true` | | Skips the Activision and Toys for Bob logo movies at startup. |
 | `fast_boot` | `true` | | Faster startup: the copyright screen closes as soon as the title screen is loaded, instead of staying for 6 seconds. |
+| `fast_loading_screens` | `true` | | The level loading card fades in and out three times faster. The loading itself is not skipped, and the card stays until the level is ready. |
 | `native_decompress` | `true` | | Faster loading: unpacks the game's compressed data with native PC code instead of the recompiled game code. The unpacked data is the same. |
 | `native_decompress_check` | `false` | | For testing `native_decompress`: runs both decoders on every block, logs any difference and keeps the game's own result. Loading is slower. |
 | `skip_opening_movie` | `false` | | Skips the opening movie when you start a new game. |
