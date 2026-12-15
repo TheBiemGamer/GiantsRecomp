@@ -5,28 +5,42 @@ Play the Xbox 360 version of *Skylanders: Giants* natively on PC, with a real Po
 Giants Recompiled is a static recompilation made with [ReXGlue](https://github.com/rexglue/rexglue-sdk): the game's own code, translated to run on a PC, not an emulator. It is an unofficial fan project and contains **no game data**; you need your own copy of the game.
 
 > [!NOTE]
-> Still in progress. Story mode plays well and every level loads, but not every level has been played through yet. Linux has no installer yet.
+> Still in progress. Story mode plays well and every level loads, but not every level has been played through yet.
 
 ## What you need
 
 | | Windows | Linux |
 | --- | --- | --- |
-| System | Windows 10 or 11, 64-bit | x86-64, any recent distribution |
-| Graphics | DirectX 12 | Vulkan |
+| System | Windows 10 or 11, 64-bit | x86-64 with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, SteamOS 3.5, Fedora 36 or newer) |
+| Graphics | Vulkan or DirectX 12 driver | Vulkan driver |
+| Memory | 8 GB | same |
+| Build tools | [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with **Desktop development with C++** | GCC 12 or newer: `g++` (Debian, Ubuntu; `g++-12` on Ubuntu 22.04), `gcc-c++` (Fedora), `gcc` (Arch) |
+| Disk | about 15 GB free | same |
 | Game | *Skylanders: Giants* for Xbox 360, **version 1.0** (USA/EU), as an ISO or an extracted folder | same |
 
-The game checks your copy at start and refuses any other version.
+The launcher builds the game on your PC from your own disc, so a release holds no game files. The first build downloads about 1.3 GB of compiler tools and takes a few minutes.
 
-## Install
+## Getting started
 
-**Windows**
+1. Download the launcher from [Releases](https://github.com/TheBiemGamer/GiantsRecomp/releases/latest):
+   - Windows: `GiantsRecomp-Launcher.exe`
+   - Linux: `GiantsRecomp-Launcher-x86_64.AppImage`. Make it executable first: `chmod +x GiantsRecomp-Launcher-x86_64.AppImage`
+2. Start it and choose **Install for me** (adds a menu entry) or **Portable** (keeps everything next to the launcher).
+3. Pick your ISO or game folder. The launcher checks that it is version 1.0.
+4. When the PC check passes, click **Build**.
+5. Click **Play**.
 
-1. Download `GiantsRecompSetup.exe` from [Releases](https://github.com/TheBiemGamer/GiantsRecomp/releases).
-2. Run it and point it at your ISO or extracted folder.
-3. Pick your portal mode and screen size.
-4. Start **Giants Recompiled** from the Start Menu.
+> [!TIP]
+> Windows shows a SmartScreen warning because the launcher is not signed. Click **More info**, then **Run anyway**.
 
-**Linux:** build it yourself, see [Building from source](#building-from-source).
+**Updates:** the launcher checks for a new version when it starts. **Update now** backs up your saves first, then builds the new version. In the launcher's settings you can choose **Stable**, **Nightly** (newest test build) or **Main**.
+
+<details>
+<summary>Coming from the old installer or a source build?</summary>
+
+The launcher finds your saves and figures (`Documents\giantsrecomp` on Windows, `~/.local/share/giantsrecomp` on Linux) and offers **Copy saves**. The old folder stays as it is. On Windows you can point the disc step at the old game files in `%LOCALAPPDATA%\Programs\Giants Recompiled\rom`, then remove the old version in **Settings › Apps**.
+
+</details>
 
 ## Your Skylanders
 
@@ -67,7 +81,7 @@ Your progress is safe: the game keeps backups of every figure and save slot, and
 
 ## Settings
 
-Change settings in the game itself: **Settings** on the title screen or in the pause menu. Everything is also in `giantsrecomp.toml` next to the game (installer: `%LOCALAPPDATA%\Programs\Giants Recompiled`). [docs/settings.md](docs/settings.md) lists every setting.
+Change settings in the game itself: **Settings** on the title screen or in the pause menu. The launcher has the same settings. Each launcher profile keeps its own settings and saves under `%LOCALAPPDATA%\GiantsRecomp` (Windows) or `~/.local/share/giantsrecomp-launcher` (Linux), in `giantsrecomp.toml`. [docs/settings.md](docs/settings.md) lists every setting.
 
 Highlights:
 
@@ -134,7 +148,7 @@ The full guide, including debug builds and tests, is in [docs/dev/development.md
 - **[Cemu](https://github.com/cemu-project/Cemu)** and **[RPCS3](https://github.com/RPCS3/rpcs3)**: their portal emulation taught the portal commands and figure layout. No code was copied.
 - **[SkyReader](https://github.com/reedstrm/SkyReader)** and Marijn Kneppers' [figure reverse-engineering write-up](https://marijnkneppers.dev/posts/reverse-engineering-skylanders-toys-to-life-mechanics/): figure save-data decoding.
 - **[Skylanders Ultimate NFC Pack](https://skylandersnfc.github.io/Skylanders-Ultimate-NFC-Pack/)**: the figure name and id list for the library.
-- **[extract-xiso](https://github.com/XboxDev/extract-xiso)**: unpacks the ISO in the installer; it keeps its own license.
+- **[xdvdfs](https://github.com/antangelo/xdvdfs)**: reads the disc image in the launcher; it keeps its own license.
 
 This project was made with a lot of help from Claude (AI).
 
