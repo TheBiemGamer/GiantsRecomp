@@ -8,7 +8,12 @@ One launch in lockstep at 30 Hz (--harness_lockstep); each rate sets game_step_s
 frame steps the game by exactly 1/rate s (as fps_check.py's step= does, without host-clock jitter). The game is paused and stepped one frame at a time; each frame records the step, the
 player position and the movement controller's velocity (player +0xF4, +0x58). A move is a button held for
 0.1 s (x) or 1 s (hx); `fall` drops the player from 15 m;
-`cam` walks 2 s, and t_end is then the time the camera eye takes to settle after the release. at=x,y,z starts each move there.
+`cam` walks 2 s, and t_end is then the time the camera eye takes to settle after the release; c<button> taps at 0,
+0.2 and 0.7 s; w<button> taps it with the stick held and t_end is the time until the player has walked 0.1 m
+(w alone: no button); p<button> holds it 2 s and follows the actors it spawns; `brk` lunges into the next barrel, gourd or pot and follows what it drops; `proj` holds A for 2 s and follows the new actors (projectiles: count, speed, life); `npc`
+records the actors within 40 m for 4 s (mean speed of those that move); `clk` the cutscene clock against the summed
+steps. at=x,y,z starts each move there (Level 213's spawn by default; at=here: where the player stands once it has
+control, for other levels). extra= passes game options, such as --game_data_root of a levels.py rom copy.
 Run it from the repository root under gamelock.sh.
 """
 import json, math, struct, sys, time
@@ -16,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fps_check  # noqa: E402
-from fps_probe import POS, SPAWN  # noqa: E402
+from fps_probe import NAME, POS, SPAWN, TIMER  # noqa: E402
 
 STEP, CTL, VEL = 0x826F8B94, 0xF4, 0x58
 
@@ -25,7 +30,7 @@ def traces(exe_dir, out, opts, rates):
     work = fps_check.ROOT / "out/probe"; work.mkdir(parents=True, exist_ok=True)
     extra = f"--harness_lockstep=true --harness_fps=30 {opts.get('extra', '')}"
     proc, g, log = fps_check.launch(exe_dir, 30, {**opts, "extra": extra}, work, out)
-    runs = []
+    runs, breakables = [], []
     rate = 30
     try:
         while True:
@@ -47,7 +52,9 @@ def traces(exe_dir, out, opts, rates):
             time.sleep(1.0)
         for b in ("x", "y", "x"):  # the first presses close the level's opening dialog
             g(f"input {b}"); adv(max(1, rate // 10)); g("input none"); adv(2 * rate)
-        start = tuple(map(float, opts["at"].split(","))) if "at" in opts else (SPAWN[0], SPAWN[1] + 0.01, SPAWN[2])
+        g(f"shot {Path(out).resolve().with_suffix('')}_start.ppm 480")
+        at = opts.get("at", f"{SPAWN[0]},{SPAWN[1] + 0.01},{SPAWN[2]}")
+        start = pos() if at == "here" else tuple(map(float, at.split(",")))
         for rate, mv in [(r, mv) for r in rates for mv in opts.get("moves", "x,b").split(",")]:
             g(f"set game_step_scale {30 / rate}"); g(f"set frame_rate_motion_fix {opts.get('motion', 'true')}")
             for rep in range(int(opts.get("reps", "1"))):
@@ -60,18 +67,58 @@ def traces(exe_dir, out, opts, rates):
                 ctl = g.u32(pl + CTL)
                 if mv == "fall":
                     p = pos(); g(f"poke {pl + POS:x} " + struct.pack(">3f", p[0], p[1] + 15, p[2]).hex()); hold = 0
-                elif mv == "cam":
-                    hold = 2 * rate; g("input up")
+                elif mv.startswith("cam"):  # cam1: a 1 s walk, which stays clear of the fence at Level 213's spawn
+                    hold = (1 if mv == "cam1" else 2) * rate; g("input up")
+                elif mv in ("npc", "clk", "hud"):
+                    hold = 0
+                    near = [a for a in g.items(g.sets()[1]) if math.dist(pos(), struct.unpack(">3f", g.read(a + POS, 12))) < 40]
+                    names = [name(g, a) for a in near]
+                    ch = g.find("CutsceneHandler")
+                elif mv == "brk":  # face a breakable, lunge into it, follow the coins it drops
+                    if not breakables:
+                        breakables.extend(a for a in g.items(g.sets()[1]) if name(g, a).lower().startswith(("barrel", "gourd", "pottery")))
+                    tgt = breakables.pop(0); tp = struct.unpack(">3f", g.read(tgt + POS, 12))
+                    a = pos(); g("input up"); adv(max(1, rate // 3)); g("input none"); adv(rate // 2); b = pos()
+                    dx, dz = b[0] - a[0], b[2] - a[2]; k = math.hypot(dx, dz) or 1.0
+                    g(f"poke {pl + POS:x} " + struct.pack(">3f", tp[0] - 1.8 * dx / k, tp[1] + 0.3, tp[2] - 1.8 * dz / k).hex())
+                    adv(rate); hold = round(0.1 * rate); seen = set(g.items(g.sets()[1])); g("input x")
+                elif mv == "proj" or held(mv):  # hold the button (A for proj): the actors it spawns
+                    hold = 2 * rate; seen = set(g.items(g.sets()[1])); g(f"input {'a' if mv == 'proj' else mv[1:]}")
+                elif walked(mv):  # tap the button with the stick held: how long the move keeps the player from walking
+                    hold = round(0.1 * rate); g(f"input {mv[1:] + '+' if len(mv) > 1 else ''}up")
+                elif combo(mv):
+                    hold = round(0.1 * rate); g(f"input {mv[1:]}")
                 else:
                     hold = round((1.0 if mv.startswith("h") else 0.1) * rate); g(f"input {mv.lstrip('h')}")
                 s = []
-                for f in range(int((5.0 if mv == "cam" else 2.5) * rate)):
-                    if f == hold and hold: g("input none")
+                taps = [round(k * rate) for k in (0.2, 0.7)] if combo(mv) else []  # whole frames at 30, 60, 120, 165, 240
+                for f in range(int((5.0 if mv in ("cam", "cam1", "brk") else 4.0 if mv in ("npc", "clk") else 8.0 if mv == "hud" else 2.5) * rate)):
+                    if f == hold and hold: g("input up" if walked(mv) else "input none")
+                    if f in taps: g(f"input {mv[1:]}")
+                    if any(f == t + hold for t in taps): g("input none")
                     g("step 1")
                     st = struct.unpack(">f", g.read(STEP, 4))[0]
+                    if mv == "npc":
+                        s.append([f, st, *[c for a in near for c in struct.unpack(">3f", g.read(a + POS, 12))]])
+                        continue
+                    if mv in ("proj", "brk") or held(mv):
+                        new = [a for a in g.items(g.sets()[1]) if a not in seen]
+                        s.append([f, st, *pos(), {f"{a:x}": struct.unpack(">3f", g.read(a + POS, 12)) for a in new}])
+                        continue
+                    if mv == "hud":  # a shot about every 1/30 s of game time, to read the HUD (challenge timer) against it
+                        if f % max(1, round(rate / 30)) == 0:
+                            g(f"shot {Path(out).resolve().parent}/{Path(out).stem}_hud_{rate}_{f * 1000 // rate:05d}.ppm 480")
+                        s.append([f, st])
+                        continue
+                    if mv == "clk":
+                        s.append([f, st, struct.unpack(">f", g.read(ch + TIMER, 4))[0]])
+                        continue
                     s.append([f, st, *pos(), *struct.unpack(">3f", g.read(ctl + VEL, 12)),
-                              *(fps_check.eye(g) if mv == "cam" else ())])
-                runs.append({"rate": rate, "move": mv, "rep": rep, "s": s})
+                              *(fps_check.eye(g) if mv.startswith("cam") else ())])
+                spawned = {k for x in s if len(x) > 5 and isinstance(x[-1], dict) for k in x[-1]}
+                runs.append({"rate": rate, "move": mv, "rep": rep, "s": s, **({"names": names} if mv == "npc" else {}),
+                             **({"spawned": {k: name(g, int(k, 16)) for k in spawned}} if spawned else {}),
+                             **({"target": name(g, tgt), "broke": tgt not in g.items(g.sets()[1])} if mv == "brk" else {})})
                 g("input none"); adv(rate)
                 json.dump({"opts": opts, "runs": runs}, open(out, "w"))
     except Exception as e:
@@ -84,6 +131,26 @@ def traces(exe_dir, out, opts, rates):
     return runs
 
 
+def held(mv):  # p<button>
+    return len(mv) == 2 and mv[0] == "p"
+
+
+def walked(mv):  # w<button>, or w alone (no button) as the reference
+    return mv[0] == "w" and len(mv) <= 2
+
+
+def combo(mv):  # c<button>: taps at 0, 0.2 and 0.7 s
+    return len(mv) == 2 and mv[0] == "c"
+
+
+def name(g, a):
+    try:  # a removed actor's memory may be reused
+        p = g.u32(a + NAME)
+        return g.read(p, 64).split(b"\0")[0].decode("latin1") if p else "?"
+    except RuntimeError:
+        return "?"
+
+
 def run(exe_dir, out, opts):
     fps_check.FIGURE = Path(opts["fig"]).resolve()
     exe_dir = Path(exe_dir).resolve()
@@ -93,10 +160,42 @@ def run(exe_dir, out, opts):
 
 
 def summary(r):
-    s = r["s"]; p0 = s[0][2:5]; end = s[-1][2:5]
-    if r["move"] == "cam":  # eye settle after the stick is released at 2 s, as fps_check.py measures it
-        after = [x for x in s if x[0] >= 2 * r["rate"]]; e = after[-1][8:11]
-        t = next(x[0] for x in after if math.dist(x[8:11], e) < 0.05) / r["rate"] - 2
+    s = r["s"]
+    if r["move"] == "hud":
+        return {"d": 0.0, "top": 0.0, "t_end": sum(x[1] for x in s), "n": 30 * sum(x[1] for x in s) / len(s)}
+    if r["move"] == "clk":  # script clock advance per second of summed frame steps
+        return {"d": (s[-1][2] - s[0][2]) / sum(x[1] for x in s[1:]), "top": 0.0, "t_end": 0.0, "n": 30 * sum(x[1] for x in s) / len(s)}
+    if walked(r["move"]):  # t_end: game time until the player is 0.1 m from the start
+        T = 0.0
+        for x in s:
+            T += x[1]
+            if math.dist((x[2], x[4]), (s[0][2], s[0][4])) > 0.1: break
+        return {"d": math.dist((s[0][2], s[0][4]), (s[-1][2], s[-1][4])), "top": 0.0, "t_end": T, "n": 30 * sum(x[1] for x in s) / len(s)}
+    if r["move"] in ("proj", "brk") or held(r["move"]):  # new actors (projectiles, coins): count, mean speed over their first 0.2 s, mean life
+        life, first, speed = {}, {}, []
+        for x in s:
+            for a, p in x[5].items():
+                life[a] = life.get(a, 0.0) + x[1]; first.setdefault(a, []).append((x[1], p))
+        for a, tr in first.items():
+            t = d = 0.0
+            for (dt, p), (_, q) in zip(tr, tr[1:]):
+                if t >= 0.2: break
+                t += dt; d += math.dist(p, q)
+            if t > 0: speed.append(d / t)
+        n = len(life)
+        return {"d": sum(speed) / len(speed) if speed else 0.0, "top": float(n), "t_end": sum(life.values()) / n if n else 0.0,
+                "n": 30 * sum(x[1] for x in s) / len(s)}
+    if r["move"] == "npc":  # mean speed of the actors that move, m/s of game time
+        T = sum(x[1] for x in s[1:]); sp = []
+        for i in range(len(r["names"])):
+            d = sum(math.dist(a[2 + 3 * i:5 + 3 * i], b[2 + 3 * i:5 + 3 * i]) for a, b in zip(s, s[1:]))
+            if d > 0.1: sp.append(d / T)
+        return {"d": sum(sp) / len(sp) if sp else 0.0, "top": float(len(sp)), "t_end": 0.0, "n": 30 * sum(x[1] for x in s) / len(s)}
+    p0 = s[0][2:5]; end = s[-1][2:5]
+    if r["move"].startswith("cam"):  # eye settle after the stick is released, as fps_check.py measures it
+        rel = 1 if r["move"] == "cam1" else 2
+        after = [x for x in s if x[0] >= rel * r["rate"]]; e = after[-1][8:11]
+        t = next(x[0] for x in after if math.dist(x[8:11], e) < 0.05) / r["rate"] - rel
         return {"d": math.dist((p0[0], p0[2]), (end[0], end[2])), "top": 0.0, "t_end": t, "n": 30 * sum(x[1] for x in s) / len(s)}
     moving = [x for x in s if math.dist(x[2:5], end) > 0.01]
     top = max(x[3] for x in s) - p0[1]

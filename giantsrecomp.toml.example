@@ -122,7 +122,7 @@ skip_intro = true
 # Keeps the game at its normal speed above 120 FPS.
 # game_step_floor_fix = true
 
-# Keeps the camera follow and attack lunges at the console's speed at any frame rate.
+# Keeps the camera follow, attack lunges, blowing leaves and arena blades at the console's speed at any frame rate.
 # frame_rate_motion_fix = true
 
 # The button that ends a movie: "off", "start", "a" or "start_or_a".

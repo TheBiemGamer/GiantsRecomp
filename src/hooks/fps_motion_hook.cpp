@@ -19,6 +19,10 @@
 //     left as it is, and so is mode 1, which sets the velocity instead of adding to it. Calls from
 //     movementUpdate.ai itself ("Update Force on Mover": gravity x frame time) are left alone too:
 //     pushed once per tick they left a falling player hanging in the air above 30 FPS.
+//   Leaves_Blowing_Controller.ai (level include, "Main loop") op 148: each leaf drifts 0.07 ft per run (OpDisplace):
+//     length x n.
+//   rotatingBlade02.ai (arena blades, "on") ops 202 and 204: turn the blade arm and the blade by a fixed
+//     angle per run (rotate-by setters): angle x n.
 // The same op classes also place things at fixed offsets elsewhere, so only these instances change.
 
 #include <algorithm>
@@ -33,7 +37,7 @@
 #include "script_objects.h"
 
 REXCVAR_DEFINE_BOOL(frame_rate_motion_fix, true, "Game",
-                    "Keeps the camera follow and attack lunges at the console's speed at any frame rate.");
+                    "Keeps the camera follow, attack lunges, blowing leaves and arena blades at the console's speed at any frame rate.");
 
 namespace {
 using namespace giantsrecomp::script;
@@ -51,6 +55,8 @@ constexpr uint32_t kBlockCount = 0x826AE594, kBlocks = 0x826AE59C;  // block sta
 constexpr int kRateOp = 65, kStepOp = 71, kLerpOp = 75, kDistOp = 289, kAccelOp = 337, kMoveOp = 353;
 constexpr uint32_t kSelf = 0x826AE57C;      // +0x1C: the actor whose script runs
 constexpr int kPushFirst = 686, kPushLast = 711;  // movementUpdate.ai "Movement - Displace Velocity" body
+constexpr int kLeafOp = 148;
+constexpr int kArmSpinOp = 202, kBladeSpinOp = 204;
 constexpr double kLerp = 0.1;
 
 uint32_t g_camera = 0, g_movement = 0;  // the two scripts, once found
@@ -63,6 +69,7 @@ int g_rejected_count = 0;
 uint32_t g_scaling_length = 0;  // the OpDisplace length operand the next evaluation scales
 double g_factor = 1.0;
 double g_move_ticks = 0.0;  // nonzero inside op 353
+double g_spin_ticks = 0.0;  // nonzero inside the arena blades' spin ops
 double g_move_distance = 0.0;  // the eye anchor's distance to its target (Scratch G2, op 289)
 
 bool On() { return REXCVAR_GET(frame_rate_motion_fix); }
@@ -133,6 +140,11 @@ REX_HOOK_RAW(sub_821CD6B8) {
     const int pc = RunningOp(base);
     const bool camera_op = pc == kStepOp || pc == kLerpOp;
     const bool push_op = pc >= kPushFirst && pc <= kPushLast && U32(base, ctx.r3.u32 + kModeField) != 1;
+    // A level script, loaded per level, so it is checked by name on each run; at n near 1 and below, 30 FPS stays as is.
+    if (pc == kLeafOp && Ticks(base) < 0.95 && ScriptIs(base, U32(base, kScriptInfo), "Leaves_Blowing_Controller.ai")) {
+      g_factor = Ticks(base);
+      g_scaling_length = U32(base, ctx.r3.u32 + kLengthField);
+    }
     if (camera_op || push_op) {
       const uint32_t script = U32(base, kScriptInfo);
       if ((!g_camera && camera_op) || (!g_movement && push_op)) Identify(base, script);
@@ -199,10 +211,16 @@ REX_HOOK_RAW(sub_821E1168) {
     g_move_distance = value > 0x20 && Readable(base, value, 4) ? rex::memory::load_and_swap<float>(base + value) : 0.0;
     g_move_ticks = Ticks(base);
   }
+  const int run_op = On() ? RunningOp(base) : -1;
+  // A level script, so it is checked by name; at n near 1 and below, 30 FPS stays as is.
+  if ((run_op == kArmSpinOp || run_op == kBladeSpinOp) && Ticks(base) < 0.95 &&
+      ScriptIs(base, U32(base, kScriptInfo), "rotatingBlade02.ai"))
+    g_spin_ticks = Ticks(base);
   const uint32_t set_op = ctx.r3.u32;
   __imp__sub_821E1168(ctx, base);
   LoadScreenOnSet(base, set_op);
   g_move_ticks = 0.0;
+  g_spin_ticks = 0.0;
   if (pc == kAccelOp) {
     const uint32_t value = StackItem(base, ctx.r3.u32 + kTargetField, 0) + 0x20;  // a ValueInfo's value
     if (value > 0x20 && Readable(base, value, 4))
@@ -231,6 +249,21 @@ REX_HOOK_RAW(sub_821CA770) {
   }
   __imp__sub_821CA770(ctx, base);
 }
+
+// Rotate-by setters (r4 = angle in degrees): each set turns the actor at once.
+void ScaledSpin(PPCContext& ctx, uint8_t* base, void (*set)(PPCContext&, uint8_t*)) {
+  const uint32_t angle = ctx.r4.u32;
+  const float before = g_spin_ticks != 0.0 ? rex::memory::load_and_swap<float>(base + angle) : 0.f;
+  if (g_spin_ticks != 0.0) rex::memory::store_and_swap<float>(base + angle, float(before * g_spin_ticks));
+  set(ctx, base);
+  if (g_spin_ticks != 0.0) rex::memory::store_and_swap<float>(base + angle, before);
+}
+REX_EXTERN(__imp__sub_821C7138);
+REX_HOOK_RAW(sub_821C7138) { ScaledSpin(ctx, base, __imp__sub_821C7138); }
+REX_EXTERN(__imp__sub_821C7230);
+REX_HOOK_RAW(sub_821C7230) { ScaledSpin(ctx, base, __imp__sub_821C7230); }
+REX_EXTERN(__imp__sub_821C7348);
+REX_HOOK_RAW(sub_821C7348) { ScaledSpin(ctx, base, __imp__sub_821C7348); }
 
 // System::Frame Rate Scale getter.
 REX_EXTERN(__imp__sub_821AF4C8);
