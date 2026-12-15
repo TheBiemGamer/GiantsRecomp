@@ -36,5 +36,3 @@ report sequences, and Xbox frame conversion. `tests/` holds this project's own t
 verification). Anything needing a real game dump,
 a real figure, or real USB hardware is exercised by hand and is not part of the automated suite.
 
-`xex_check_cli_argv` tests non-ASCII paths on the Windows command line. It runs only on Windows; on
-Linux it prints "skipped" and passes, so a Linux ctest pass does not cover it.

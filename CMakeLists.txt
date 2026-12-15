@@ -132,20 +132,6 @@ add_executable(cube_lut_test tests/cube_lut_test.cpp src/app/cube_lut.cpp)
 target_include_directories(cube_lut_test PRIVATE src)
 add_test(NAME cube_lut COMMAND cube_lut_test "${CMAKE_CURRENT_SOURCE_DIR}/data/color_grading")
 
-add_executable(giantsrecomp_xexcheck src/xexcheck/xex_check_cli.cpp)
-target_link_libraries(giantsrecomp_xexcheck PRIVATE giantsrecomp_verify)
-target_compile_definitions(giantsrecomp_xexcheck PRIVATE GIANTSRECOMP_XEX_SHA256="${GIANTSRECOMP_XEX_SHA256}")
-
-# Process-boundary test: runs the actual built giantsrecomp_xexcheck.exe against a non-ASCII path to
-# catch argv narrowing (a plain main(argc, char**) loses characters outside the system code page on
-# Windows). Depends on giantsrecomp_xexcheck existing in the same output directory at test time.
-add_executable(xex_check_cli_argv_test tests/xex_check_cli_argv_test.cpp)
-add_test(NAME xex_check_cli_argv COMMAND xex_check_cli_argv_test)
-
-add_executable(xex_check_exit_code_test tests/xex_check_exit_code_test.cpp)
-target_include_directories(xex_check_exit_code_test PRIVATE src)
-add_test(NAME xex_check_exit_code COMMAND xex_check_exit_code_test)
-
 add_executable(game_icon_test tests/game_icon_test.cpp src/app/game_icon.cpp)
 target_include_directories(game_icon_test PRIVATE src "${REXSDK_DIR}/thirdparty/stb")
 add_test(NAME game_icon COMMAND game_icon_test)

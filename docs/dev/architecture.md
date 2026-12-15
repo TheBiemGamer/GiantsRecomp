@@ -20,7 +20,6 @@ GiantsRecomp/
     app/                       app class (startup, fonts, paths, frame stats), language, XEX check
     hooks/                     game hooks, one file per fix (intro skip, ultrawide)
     harness/                   test harness: scripted input, frame capture, memory dumps (not on Windows)
-    xexcheck/                  giantsrecomp_xexcheck, the XEX check the installer runs
   tests/                       unit tests for the app (XEX check)
   tools/re/                    Ghidra scripts for naming functions (Windows only)
   thirdparty/                  rexglue-sdk and skylanders-portal, as git submodules
