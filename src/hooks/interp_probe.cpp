@@ -61,14 +61,15 @@ REXCVAR_DEFINE_BOOL(logic_30hz_interp, false, "Game",
 REXCVAR_DEFINE_INT32(logic_interp_ratio, 2, "Debug",
                      "Frames drawn per logic step when logic_30hz_interp is on: 2 gives 30 Hz logic "
                      "at 60 FPS, 4 gives 30 Hz logic at 120 FPS.");
-REXCVAR_DEFINE_BOOL(logic_interp_pose_pass, true, "Debug",
-                    "With logic_30hz_interp, run the physics module with a zero time step on frames "
-                    "without logic, so animated models keep their pose.");
+REXCVAR_DEFINE_BOOL(logic_interp_pose_pass, false, "Debug",
+                    "With logic_30hz_interp, rerun the physics module with a zero time step on frames "
+                    "without logic instead of only flagging poses for the renderer. Changes game state; "
+                    "for comparison only.");
 
 namespace {
 constexpr uint32_t kRenderModule = 0x8219B3D8;
-// The physics module also builds the frame's skeleton poses; without it a render-only frame draws skinned
-// meshes in their bind pose. Mode 3 runs it on render-only frames too, with a zero time step.
+// The physics module also flags each actor's pose for the renderer (MarkPoses); a render-only frame without
+// that flag draws skinned meshes in their bind pose.
 constexpr uint32_t kPhysicsModule = 0x821AB560;
 int Mode() {
   static int env = getenv("GIANTS_INTERP") ? atoi(getenv("GIANTS_INTERP")) : 0;
@@ -80,6 +81,7 @@ bool g_update = true;
 int g_phase = 0;  // frames since the last logic tick, 0 on the tick frame
 uint64_t g_setview_calls = 0, g_blended = 0, g_cuts = 0;
 // Logic runs on one frame in Ratio(); the render module runs every frame.
+
 bool InterpUpdateThisFrame() {
   g_phase = Mode() == 0 ? 0 : int(g_calls++ % Ratio());
   g_update = g_phase == 0;
@@ -154,6 +156,21 @@ void AuditCompare(uint8_t* base, const std::vector<AuditRange>& r) {
 }
 }  // namespace
 
+namespace {
+uint32_t g_phys_mod = 0;
+
+// The end of sub_821ABDA8 (physics, per actor): flags the actor's animation object so the renderer
+// evaluates its pose this frame (sub_82241BD0 consumes the flag). Frames without logic set only this flag.
+void MarkPoses(uint8_t* base) {
+  if (!g_phys_mod) return;
+  const uint32_t lst = U32(base, g_phys_mod + 8), n = U32(base, lst + 8), data = U32(base, lst + 20);
+  for (uint32_t i = 0; i < n; i++) {
+    const uint32_t ga = U32(base, data + 4 * i), c = ga ? U32(base, ga + 124) : 0, anim = c ? U32(base, c + 32) : 0;
+    if (anim && U32(base, anim + 12)) rex::memory::store_and_swap<uint32_t>(base + anim + 32, 0x80000000u);
+  }
+}
+}  // namespace
+
 // Module list update (engine +44 -> +32, vt+0x48): each module's per-frame call.
 REX_HOOK_RAW(sub_822C3BF0) {
   const uint32_t self = ctx.r3.u32, arg = ctx.r4.u32;
@@ -166,6 +183,8 @@ REX_HOOK_RAW(sub_822C3BF0) {
     if (!update && fn != kRenderModule && !(fn == kPhysicsModule && Mode() >= 3 && REXCVAR_GET(logic_interp_pose_pass))) continue;
     // With GIANTS_INTERP_WATCH the snapshot also runs without the blend, to log the same data in every mode.
     static const bool watch = getenv("GIANTS_INTERP_WATCH") != nullptr;
+    if (fn == kPhysicsModule) g_phys_mod = mod;
+    if (fn == kRenderModule && !update && Mode() >= 3 && !REXCVAR_GET(logic_interp_pose_pass)) MarkPoses(base);
     if (fn == kRenderModule) { if (update && (Mode() >= 3 || watch)) NodeSnapshot(base); NodeApply(base); }
     auto t0 = std::chrono::steady_clock::now();
     ctx.r3.u64 = mod;

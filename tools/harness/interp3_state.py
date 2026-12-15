@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """INTERP3: game state after the same input with and without the zero-step physics pass.
 interp3_state.py <out> <variant>[,...] [start_frame]
-Variants (a suffix such as _2 repeats one): m1 = logic every other frame, no blend (GIANTS_INTERP=1); m3off = logic_30hz_interp with
-logic_interp_pose_pass=false; m3on = logic_30hz_interp with the pass (the shipped behaviour). All boot in
+Variants (a suffix such as _2 repeats one): m1 = logic every other frame, no blend (GIANTS_INTERP=1); m3off = logic_30hz_interp as shipped
+(pose flags, logic_interp_pose_pass=false); m3on = logic_30hz_interp with the zero-step physics pass. All boot in
 mode 1 at 60 FPS lockstep and switch at start_frame (default 6000), so loading is the same. Then the RNG
 is fixed and a fixed input plays; at each checkpoint frame the tool dumps guest memory (cp<N>_*.bin) and
 the actor list (cp<N>.json). INTERP3_NODUMP=1 skips the memory dumps. Compare runs with interp3_diff.py."""
