@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod art;
 mod builder;
 mod config;
 mod disc;
@@ -7,8 +8,12 @@ mod game;
 mod hw;
 mod install;
 mod jobs;
+mod look;
+mod migrate;
+mod music;
 mod net;
 mod paths;
+mod portal;
 mod progress;
 mod release;
 mod settings;
@@ -47,7 +52,9 @@ const HELP: &str = "GiantsRecomp launcher
 Without options it opens the launcher window.
 
   --headless import <iso-or-folder>   check the disc and copy or extract the game files
+  --headless import-saves             copy saves and figures from the version before the launcher
   --headless check                    hardware and disk-space checks
+  --headless music                    convert the title themes from the game files to WAV
   --headless build                    download what is missing and build the channel's newest version
   --headless update                   back up saves, build the newest version, update the launcher file
   --headless play                     start the installed version
@@ -81,6 +88,13 @@ fn headless(args: &[String]) -> Result<(), String> {
     let arg = |i: usize| args.get(i).cloned().ok_or_else(|| "missing argument; see --help".to_string());
     match args.first().map(String::as_str) {
         Some("import") => jobs::import_disc(&paths, &mut cfg, std::path::Path::new(&arg(1)?), &progress),
+        Some("import-saves") => {
+            let old = migrate::old_user_dir().filter(|d| d.is_dir()).ok_or("No saves from an older version found")?;
+            let n = migrate::copy(&old, &paths.profile(&cfg.profile).join("userdata"))?;
+            println!("copied {n} files from {}", old.display());
+            cfg.old_saves_done = true;
+            cfg.save(&paths)
+        }
         Some("check") => {
             let tc = toolchain::Toolchain::for_paths(&paths);
             let need = hw::needed_gb(cfg.game_imported, tc.ready(), 8 << 30);
@@ -91,6 +105,7 @@ fn headless(args: &[String]) -> Result<(), String> {
             }
             if ok { Ok(()) } else { Err("a check failed".into()) }
         }
+        Some("music") => music::convert(&paths, &progress),
         Some("build") => jobs::build_latest(&paths, &mut cfg, &progress).map(|v| println!("built {v}")),
         Some("update") => match jobs::check_update(&cfg)? {
             Some(v) => jobs::update(&paths, &mut cfg, &progress).map(|_| println!("updated to {v}")),
@@ -126,6 +141,9 @@ fn headless(args: &[String]) -> Result<(), String> {
         Some("uninstall") => {
             for kept in install::uninstall(&paths, args.iter().any(|a| a == "--delete-profiles"))?.0 {
                 println!("kept {}", kept.display());
+            }
+            if let Some(note) = install::portal_rule_note() {
+                println!("{note}");
             }
             Ok(())
         }

@@ -30,6 +30,7 @@ impl Paths {
     pub fn profile(&self, name: &str) -> PathBuf { self.profiles().join(name) }
     pub fn versions(&self) -> PathBuf { self.root.join("data").join("versions") }
     pub fn version(&self, v: &str) -> PathBuf { self.versions().join(v) }
+    pub fn music(&self) -> PathBuf { self.root.join("data").join("music") }
     pub fn cache(&self) -> PathBuf { self.root.join("cache") }
     pub fn toolchains(&self) -> PathBuf { self.cache().join("toolchain") }
     pub fn downloads(&self) -> PathBuf { self.cache().join("downloads") }

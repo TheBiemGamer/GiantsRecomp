@@ -8,10 +8,19 @@ struct Pins {
     id: String,
     linux: Vec<Pin>,
     windows: Vec<Pin>,
+    vgmstream: Vgmstream,
+}
+
+#[derive(Deserialize)]
+struct Vgmstream {
+    version: String,
+    linux: Pin,
+    windows: Pin,
 }
 
 #[derive(Deserialize, Clone)]
 pub struct Pin {
+    #[serde(default)]
     pub name: String,
     pub url: String,
     pub sha256: String,
@@ -88,4 +97,40 @@ fn keep_llvm(path: &str) -> bool {
             | "llvm-lib" | "llvm-rc" | "llvm-mt"
     ) || name.starts_with("clang-2")
         || name.ends_with(".dll")
+}
+
+/// Downloads and unpacks the pinned vgmstream once; returns the path of vgmstream-cli.
+pub fn install_vgmstream(paths: &Paths, progress: &Progress) -> Result<PathBuf, String> {
+    let v = pins().vgmstream;
+    let dir = paths.cache().join(format!("vgmstream-{}", v.version));
+    let cli = dir.join(format!("vgmstream-cli{EXE}"));
+    if dir.join(".complete").is_file() {
+        return Ok(cli);
+    }
+    let pin = if cfg!(windows) { v.windows } else { v.linux };
+    let archive = paths.downloads().join(format!("vgmstream-{}.zip", v.version));
+    crate::net::download(&pin.url, &archive, &pin.sha256, progress)?;
+    let _ = std::fs::remove_dir_all(&dir);
+    // The Windows exe needs the DLLs next to it.
+    crate::net::unpack(&archive, &dir, 0, &|p: &str| !p.contains('/'), progress)?;
+    let _ = std::fs::remove_file(&archive);
+    if !cli.is_file() {
+        return Err(format!("{} has no vgmstream-cli", archive.display()));
+    }
+    std::fs::write(dir.join(".complete"), &v.version).map_err(|e| e.to_string())?;
+    Ok(cli)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn pins_are_complete() {
+        let p = super::pins();
+        for pin in p.linux.iter().chain(&p.windows).chain([&p.vgmstream.linux, &p.vgmstream.windows]) {
+            assert!(pin.url.starts_with("https://github.com/"), "{}", pin.url);
+            assert!(pin.sha256.len() == 64 && pin.sha256.chars().all(|c| c.is_ascii_hexdigit()), "{}", pin.url);
+        }
+        assert!(p.vgmstream.linux.url.contains(&format!("/download/{}/", p.vgmstream.version)));
+        assert!(p.vgmstream.windows.url.contains(&format!("/download/{}/", p.vgmstream.version)));
+    }
 }

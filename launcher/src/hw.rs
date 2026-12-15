@@ -143,14 +143,18 @@ fn disk(root: &Path, needed_gb: u64) -> Item {
 }
 
 /// Compiles and links a tiny C++ program with the downloaded clang, which proves the system's C and
-/// C++ headers and libraries are there (Linux uses the system's glibc and libstdc++).
+/// C++ headers and libraries are there (Linux uses the system's glibc and libstdc++; the SDK headers need
+/// <expected>, so libstdc++ 12 or newer).
 pub fn check_system_headers(tc: &crate::toolchain::Toolchain, scratch: &Path) -> Result<(), String> {
     std::fs::create_dir_all(scratch).map_err(|e| e.to_string())?;
     let src = scratch.join("probe.cpp");
-    std::fs::write(&src, "#include <cstdio>\n#include <string>\n#include <thread>\nint main(){std::string s=\"ok\";std::puts(s.c_str());}\n")
+    std::fs::write(&src, "#include <cstdio>\n#include <expected>\n#include <string>\n#include <thread>\nint main(){std::expected<std::string,int> s=\"ok\";std::puts(s->c_str());}\n")
         .map_err(|e| e.to_string())?;
     let out = scratch.join(if cfg!(windows) { "probe.exe" } else { "probe" });
-    let r = std::process::Command::new(tc.clangxx())
+    let mut cmd = std::process::Command::new(tc.clangxx());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // CREATE_NO_WINDOW
+    let r = cmd
         .arg("-std=c++23")
         .arg("-fuse-ld=lld")
         .arg(&src)
@@ -165,7 +169,7 @@ pub fn check_system_headers(tc: &crate::toolchain::Toolchain, scratch: &Path) ->
     let hint = if cfg!(windows) {
         "Install Visual Studio Build Tools with \"Desktop development with C++\"."
     } else {
-        "Install your system's C++ development files: Arch/SteamOS dev mode `gcc`, Debian/Ubuntu `g++` or `libstdc++-dev`, Fedora `gcc-c++`."
+        "Install your system's C++ development files, GCC 12 or newer: Arch/SteamOS dev mode `gcc`, Debian/Ubuntu `g++` (Ubuntu 22.04: `g++-12`), Fedora `gcc-c++`."
     };
     Err(format!("The C++ compiler cannot build a test program. {hint}\n{}", err.lines().take(6).collect::<Vec<_>>().join("\n")))
 }
