@@ -32,7 +32,8 @@ awk -v sec="[[$OS]]" '
     *.tar.zst) set -f; zstd -dc --long=31 "$file" | tar -x -C "$DEST/$name" --strip-components=1 --wildcards $LLVM_KEEP; set +f ;;
     *.tar.gz) tar -xzf "$file" -C "$DEST/$name" --strip-components=1 ;;
     *.zip)
-      unzip -q "$file" -d "$DEST/$name"
+      # Git Bash on the Windows runner has no unzip; 7-Zip is preinstalled there.
+      if command -v unzip >/dev/null; then unzip -q "$file" -d "$DEST/$name"; else 7z x -y -bd -o"$DEST/$name" "$file" >/dev/null; fi
       # cmake's zip has one top folder; ninja's has none.
       top="$(ls "$DEST/$name")"
       if [ "$(echo "$top" | wc -l)" = 1 ] && [ -d "$DEST/$name/$top" ]; then
