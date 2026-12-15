@@ -23,6 +23,10 @@
 //     length x n.
 //   rotatingBlade02.ai (arena blades, "on") ops 202 and 204: turn the blade arm and the blade by a fixed
 //     angle per run (rotate-by setters): angle x n.
+//   Projectiles.ai "Check for Expiry - Time" op 1018: lifetime >= expiration time. A projectile moves on the frames
+//     before the check passes, so at 30 FPS it stops on the last whole 1/30 s tick before its time (Spyro's
+//     fireball: 13 ticks of its 0.45 s) and above 30 FPS close to the time itself (+3.6 % range at 165 FPS).
+//     The compare reads the lifetime rounded up to whole ticks.
 // The same op classes also place things at fixed offsets elsewhere, so only these instances change.
 
 #include <algorithm>
@@ -57,9 +61,12 @@ constexpr uint32_t kSelf = 0x826AE57C;      // +0x1C: the actor whose script run
 constexpr int kPushFirst = 686, kPushLast = 711;  // movementUpdate.ai "Movement - Displace Velocity" body
 constexpr int kLeafOp = 148;
 constexpr int kArmSpinOp = 202, kBladeSpinOp = 204;
+constexpr int kExpiryOp = 1018;
+constexpr uint32_t kCompareField = 0x20, kCompareAtLeast = 2;  // OpCheckValue's compare code
 constexpr double kLerp = 0.1;
 
-uint32_t g_camera = 0, g_movement = 0;  // the two scripts, once found
+uint32_t g_camera = 0, g_movement = 0, g_projectiles = 0;  // the scripts, once found
+uint32_t g_expiry_right = 0;  // the expiry check's right operand, from OpCheckValue's entry until its compare
 uint32_t g_frame = 0;
 struct Push { uint32_t call, actor, frame; double due, factor, last; bool own; };
 Push g_pushes[64] = {};
@@ -264,6 +271,35 @@ REX_EXTERN(__imp__sub_821C7230);
 REX_HOOK_RAW(sub_821C7230) { ScaledSpin(ctx, base, __imp__sub_821C7230); }
 REX_EXTERN(__imp__sub_821C7348);
 REX_HOOK_RAW(sub_821C7348) { ScaledSpin(ctx, base, __imp__sub_821C7348); }
+
+// OpCheckValue's entry (r3 = op), from OpCheckValueHook.
+void FpsExpiryCheck(uint8_t* base, uint32_t op) {
+  g_expiry_right = 0;
+  if (!On() || RunningOp(base) != kExpiryOp || Ticks(base) >= 0.95 || U32(base, op + kCompareField) != kCompareAtLeast)
+    return;
+  const uint32_t script = U32(base, kScriptInfo);
+  if (script != g_projectiles) {
+    if (!NameIs(base, LastItem(base, op + 0x1C) + 0x1C, "lifetime") || !ScriptIs(base, script, "Projectiles.ai")) return;
+    g_projectiles = script;
+  }
+  g_expiry_right = U32(base, op + 0x24);
+}
+
+// OpCheckValue's compare (r3 = the right operand, r5 = the left value, a copy on the caller's stack).
+REX_EXTERN(__imp__sub_821E4410);
+REX_HOOK_RAW(sub_821E4410) {
+  const uint32_t left = ctx.r5.u32;
+  const bool expiry = g_expiry_right && ctx.r3.u32 == g_expiry_right;
+  const float lifetime = expiry ? rex::memory::load_and_swap<float>(base + left) : 0.f;
+  if (expiry) g_expiry_right = 0;
+  if (!(lifetime > 1e-6f && lifetime < 100.f)) {
+    __imp__sub_821E4410(ctx, base);
+    return;
+  }
+  rex::memory::store_and_swap<float>(base + left, float(std::ceil(lifetime * 30.0 - 0.002) / 30.0));
+  __imp__sub_821E4410(ctx, base);
+  rex::memory::store_and_swap<float>(base + left, lifetime);
+}
 
 // System::Frame Rate Scale getter.
 REX_EXTERN(__imp__sub_821AF4C8);
