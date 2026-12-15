@@ -3,7 +3,7 @@
 
 use crate::paths::Paths;
 use crate::progress::Progress;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
 
 pub struct Track {
@@ -96,8 +96,37 @@ pub fn convert(paths: &Paths, progress: &Progress) -> Result<(), String> {
     Ok(())
 }
 
+/// The Track setting that plays every converted track in random order.
+pub const SHUFFLE: &str = "shuffle";
+
+/// The next shuffle pick out of `n` tracks: never `current` again when there is a choice.
+pub fn next_shuffle(n: usize, current: Option<usize>, seed: u64) -> usize {
+    match current {
+        _ if n <= 1 => 0,
+        // Pick among the other n-1 tracks, then skip over the current one.
+        Some(c) => {
+            let r = (seed % (n as u64 - 1)) as usize;
+            if r >= c { r + 1 } else { r }
+        }
+        None => (seed % n as u64) as usize,
+    }
+}
+
+/// A new pseudo-random number for each call (splitmix64 over the clock and a counter).
+fn random() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
+    let mut z = nanos ^ CALLS.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
 enum Cmd {
-    Play(PathBuf),
+    /// One file in a loop, or (shuffle) each file once, in random order.
+    Play(Vec<PathBuf>, bool),
+    Next,
     Volume(f32),
     Stop,
     /// Stops, closes the sound device and answers once the WAV file is closed.
@@ -105,65 +134,108 @@ enum Cmd {
 }
 
 /// Plays on its own thread, so opening the sound device never holds up the window.
-pub struct Music(Sender<Cmd>);
+pub struct Music {
+    tx: Sender<Cmd>,
+    /// Index into the shuffle list of the track that plays now.
+    current: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
 
 impl Music {
     pub fn start() -> Music {
+        use std::sync::atomic::Ordering;
         let (tx, rx) = channel::<Cmd>();
+        let current = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let now = current.clone();
         std::thread::spawn(move || {
             let mut device: Option<rodio::MixerDeviceSink> = None;
             let mut player: Option<rodio::Player> = None;
             let mut volume = 0.5;
-            for cmd in rx {
-                match cmd {
-                    Cmd::Play(path) => {
-                        if device.is_none() {
-                            device = open_sink().map(|mut d| {
-                                d.log_on_drop(false);
-                                d
-                            });
-                        }
-                        // No sound device: stay silent.
-                        let Some(dev) = &device else { continue };
-                        let Some(source) = open(&path) else { continue };
-                        let p = rodio::Player::connect_new(dev.mixer());
-                        p.set_volume(volume);
-                        p.append(source);
-                        player = Some(p);
+            let (mut list, mut shuffle, mut at): (Vec<PathBuf>, bool, Option<usize>) = (vec![], false, None);
+            loop {
+                let cmd = match rx.recv_timeout(std::time::Duration::from_millis(250)) {
+                    Ok(cmd) => Some(cmd),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                };
+                let advance = match cmd {
+                    Some(Cmd::Play(files, sh)) => {
+                        (list, shuffle, at) = (files, sh, None);
+                        true
                     }
-                    Cmd::Volume(v) => {
+                    Some(Cmd::Next) => player.is_some(),
+                    // A shuffled track played to its end.
+                    None => shuffle && player.as_ref().is_some_and(|p| p.empty()),
+                    Some(Cmd::Volume(v)) => {
                         volume = v;
                         if let Some(p) = &player {
                             p.set_volume(v);
                         }
+                        false
                     }
-                    Cmd::Stop => player = None,
-                    Cmd::StopAndWait(done) => {
+                    Some(Cmd::Stop) => {
+                        player = None;
+                        false
+                    }
+                    Some(Cmd::StopAndWait(done)) => {
                         // Dropping the player only marks it stopped; dropping the stream joins the
                         // audio thread, which owns the decoder and its open file.
                         player = None;
                         device = None;
                         let _ = done.send(());
+                        false
                     }
+                };
+                if !advance || list.is_empty() {
+                    continue;
                 }
+                let i = if shuffle { next_shuffle(list.len(), at, random()) } else { 0 };
+                at = Some(i);
+                now.store(i, Ordering::Relaxed);
+                if device.is_none() {
+                    device = open_sink().map(|mut d| {
+                        d.log_on_drop(false);
+                        d
+                    });
+                }
+                // No sound device: stay silent.
+                let Some(dev) = &device else { continue };
+                let p = rodio::Player::connect_new(dev.mixer());
+                p.set_volume(volume);
+                let Ok(f) = std::fs::File::open(&list[i]) else { continue };
+                let f = std::io::BufReader::new(f);
+                let ok = if shuffle { rodio::Decoder::new(f).map(|d| p.append(d)).is_ok() } else { rodio::Decoder::new_looped(f).map(|d| p.append(d)).is_ok() };
+                player = ok.then_some(p);
             }
         });
-        Music(tx)
+        Music { tx, current }
     }
 
+    /// Loops one file.
     pub fn play(&self, path: PathBuf) {
-        let _ = self.0.send(Cmd::Play(path));
+        let _ = self.tx.send(Cmd::Play(vec![path], false));
+    }
+    /// Plays the files in random order, never the same one twice in a row.
+    pub fn shuffle(&self, paths: Vec<PathBuf>) {
+        let _ = self.tx.send(Cmd::Play(paths, true));
+    }
+    /// Shuffle only: skips to another random file.
+    pub fn next(&self) {
+        let _ = self.tx.send(Cmd::Next);
+    }
+    /// Index into the list given to `shuffle` of the file that plays now.
+    pub fn current(&self) -> usize {
+        self.current.load(std::sync::atomic::Ordering::Relaxed)
     }
     pub fn volume(&self, v: f32) {
-        let _ = self.0.send(Cmd::Volume(v));
+        let _ = self.tx.send(Cmd::Volume(v));
     }
     pub fn stop(&self) {
-        let _ = self.0.send(Cmd::Stop);
+        let _ = self.tx.send(Cmd::Stop);
     }
     /// For uninstall: Windows can't delete a WAV file that is still open.
     pub fn stop_and_wait(&self) {
         let (tx, rx) = channel();
-        if self.0.send(Cmd::StopAndWait(tx)).is_ok() {
+        if self.tx.send(Cmd::StopAndWait(tx)).is_ok() {
             let _ = rx.recv_timeout(std::time::Duration::from_secs(3));
         }
     }
@@ -175,11 +247,6 @@ fn open_sink() -> Option<rodio::MixerDeviceSink> {
         .and_then(|b| b.with_buffer_size(rodio::cpal::BufferSize::Fixed(8192)).open_stream())
         .or_else(|_| rodio::DeviceSinkBuilder::open_default_sink())
         .ok()
-}
-
-fn open(path: &Path) -> Option<rodio::decoder::LoopedDecoder<std::io::BufReader<std::fs::File>>> {
-    let f = std::fs::File::open(path).ok()?;
-    rodio::Decoder::new_looped(std::io::BufReader::new(f)).ok()
 }
 
 #[cfg(test)]
@@ -213,6 +280,27 @@ mod tests {
         d.extend_from_slice(&strings);
         d[0x1C..0x20].copy_from_slice(&(names as u32).to_le_bytes());
         d
+    }
+
+    #[test]
+    fn shuffle_never_repeats_and_reaches_every_track() {
+        for n in 2..=6 {
+            let mut seen = vec![false; n];
+            let mut at = None;
+            for seed in 0..200u64 {
+                let next = next_shuffle(n, at, random() ^ seed);
+                assert!(next < n);
+                assert_ne!(Some(next), at, "same track twice in a row");
+                seen[next] = true;
+                at = Some(next);
+            }
+            assert!(seen.iter().all(|s| *s), "n={n}: {seen:?}");
+        }
+        // Every seed maps to a valid track; the current one is skipped exactly.
+        assert_eq!((0..5).map(|s| next_shuffle(3, Some(1), s)).collect::<Vec<_>>(), [0, 2, 0, 2, 0]);
+        assert_eq!(next_shuffle(1, Some(0), 7), 0);
+        assert_eq!(next_shuffle(1, None, 7), 0);
+        assert!(SHUFFLE != TRACKS[0].id && TRACKS.iter().all(|t| t.id != SHUFFLE));
     }
 
     #[test]
