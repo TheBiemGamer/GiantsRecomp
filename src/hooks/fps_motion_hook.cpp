@@ -19,6 +19,8 @@
 //     left as it is, and so is mode 1, which sets the velocity instead of adding to it. Calls from
 //     movementUpdate.ai itself ("Update Force on Mover": gravity x frame time) are left alone too:
 //     pushed once per tick they left a falling player hanging in the air above 30 FPS.
+//   Leaves_Blowing_Controller.ai (level include, "Main loop") op 148: each leaf drifts 0.07 ft per run (OpDisplace):
+//     length x n.
 // The same op classes also place things at fixed offsets elsewhere, so only these instances change.
 
 #include <algorithm>
@@ -33,7 +35,7 @@
 #include "script_objects.h"
 
 REXCVAR_DEFINE_BOOL(frame_rate_motion_fix, true, "Game",
-                    "Keeps the camera follow and attack lunges at the console's speed at any frame rate.");
+                    "Keeps the camera follow, attack lunges and blowing leaves at the console's speed at any frame rate.");
 
 namespace {
 using namespace giantsrecomp::script;
@@ -51,6 +53,7 @@ constexpr uint32_t kBlockCount = 0x826AE594, kBlocks = 0x826AE59C;  // block sta
 constexpr int kRateOp = 65, kStepOp = 71, kLerpOp = 75, kDistOp = 289, kAccelOp = 337, kMoveOp = 353;
 constexpr uint32_t kSelf = 0x826AE57C;      // +0x1C: the actor whose script runs
 constexpr int kPushFirst = 686, kPushLast = 711;  // movementUpdate.ai "Movement - Displace Velocity" body
+constexpr int kLeafOp = 148;
 constexpr double kLerp = 0.1;
 
 uint32_t g_camera = 0, g_movement = 0;  // the two scripts, once found
@@ -133,6 +136,11 @@ REX_HOOK_RAW(sub_821CD6B8) {
     const int pc = RunningOp(base);
     const bool camera_op = pc == kStepOp || pc == kLerpOp;
     const bool push_op = pc >= kPushFirst && pc <= kPushLast && U32(base, ctx.r3.u32 + kModeField) != 1;
+    // A level script, loaded per level, so it is checked by name on each run; at n near 1 and below, 30 FPS stays as is.
+    if (pc == kLeafOp && Ticks(base) < 0.95 && ScriptIs(base, U32(base, kScriptInfo), "Leaves_Blowing_Controller.ai")) {
+      g_factor = Ticks(base);
+      g_scaling_length = U32(base, ctx.r3.u32 + kLengthField);
+    }
     if (camera_op || push_op) {
       const uint32_t script = U32(base, kScriptInfo);
       if ((!g_camera && camera_op) || (!g_movement && push_op)) Identify(base, script);
