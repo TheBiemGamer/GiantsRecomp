@@ -12,7 +12,8 @@ player position and the movement controller's velocity (player +0xF4, +0x58). A 
 0.2 and 0.7 s; w<button> taps it with the stick held and t_end is the time until the player has walked 0.1 m
 (w alone: no button); p<button> holds it 2 s and follows the actors it spawns; `brk` lunges into the next barrel, gourd or pot and follows what it drops; `proj` holds A for 2 s and follows the new actors (projectiles: count, speed, life); `npc`
 records the actors within 40 m for 4 s (mean speed of those that move); `clk` the cutscene clock against the summed
-steps. at=x,y,z starts each move there (Level 213's spawn by default; at=here: where the player stands once it has
+steps. hz=<rate> runs the lockstep clock at that rate instead of 30 (game_step_scale is then hz/rate; with one
+rate equal to hz the game runs at that real frame rate, for builds whose logic rate differs from it). at=x,y,z starts each move there (Level 213's spawn by default; at=here: where the player stands once it has
 control, for other levels). extra= passes game options, such as --game_data_root of a levels.py rom copy.
 Run it from the repository root under gamelock.sh.
 """
@@ -28,10 +29,11 @@ STEP, CTL, VEL = 0x826F8B94, 0xF4, 0x58
 
 def traces(exe_dir, out, opts, rates):
     work = fps_check.ROOT / "out/probe"; work.mkdir(parents=True, exist_ok=True)
-    extra = f"--harness_lockstep=true --harness_fps=30 {opts.get('extra', '')}"
-    proc, g, log = fps_check.launch(exe_dir, 30, {**opts, "extra": extra}, work, out)
+    hz = int(opts.get("hz", "30"))
+    extra = f"--harness_lockstep=true --harness_fps={hz} {opts.get('extra', '')}"
+    proc, g, log = fps_check.launch(exe_dir, hz, {**opts, "extra": extra}, work, out)
     runs, breakables = [], []
-    rate = 30
+    rate = hz
     try:
         while True:
             try:
@@ -56,7 +58,7 @@ def traces(exe_dir, out, opts, rates):
         at = opts.get("at", f"{SPAWN[0]},{SPAWN[1] + 0.01},{SPAWN[2]}")
         start = pos() if at == "here" else tuple(map(float, at.split(",")))
         for rate, mv in [(r, mv) for r in rates for mv in opts.get("moves", "x,b").split(",")]:
-            g(f"set game_step_scale {30 / rate}"); g(f"set frame_rate_motion_fix {opts.get('motion', 'true')}")
+            g(f"set game_step_scale {hz / rate}"); g(f"set frame_rate_motion_fix {opts.get('motion', 'true')}")
             for rep in range(int(opts.get("reps", "1"))):
                 pl = g.player(); g("input none")
                 g(f"poke {pl + POS:x} " + struct.pack(">3f", *start).hex())
