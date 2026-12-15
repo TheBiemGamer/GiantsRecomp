@@ -303,10 +303,14 @@ def step_swap(s):
     s.set_fps(s.a.high_fps)
     s.pause_item("Skylanders", GRID_PAGE)
     before = s.centre()
-    s.carousel_pick("Magic", "Spyro")
-    s.to_play()
+    s.grid_to("Magic")
+    s.m.expect("a", CAROUSEL_PAGE)
+    s.m.seek("Spyro", ("right",), 12, exact=False)
+    # Timed from the A that closes the menus: pick_a's 90-frame wait made it 3 s later at 30 FPS than at 120.
     swapped = time.time()
-    s.h.sleep(6)
+    s.pick_a()
+    s.to_play()
+    s.h.sleep(max(0.0, swapped + 9 - time.time()))
     d = s.walk(45)
     # A slow start after the swap is what players saw: time until a 1 s hold walks 3 units.
     moved = d >= 3
@@ -319,8 +323,8 @@ def step_swap(s):
     s.to_play()
     if after == "Spyro":
         s.figure = after
-    detail = (f"at {s.fps} FPS: portal card {before!r} -> {after!r}; walked {d:.2f} in a 1.5 s hold 6 s after "
-              f"the swap (about 10 at 30 FPS), {since}")
+    detail = (f"at {s.fps} FPS: portal card {before!r} -> {after!r}; walked {d:.2f} in a 1.5 s hold 9 s after "
+              f"the swap (about 7 at 30 FPS), {since}")
     if after != "Spyro" or d < 3:
         raise AssertionError(detail)
     return detail

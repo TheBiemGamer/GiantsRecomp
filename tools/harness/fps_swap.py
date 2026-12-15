@@ -4,7 +4,8 @@
     fps_swap.py <out.json> <rate>:<Element>/<Figure>,... [reps=3] [-- game options]
 
 Boots Level 213 with Eruptor picked (smoke.py recovery). For each rate:figure entry and rep it swaps
-through pause > Skylanders, holds the stick forward as soon as the menus close, and records the wall
+through pause > Skylanders, holds the stick forward as soon as the menus close, and records, from the
+A that closes the menus, the wall time until player 2's join prompt is gone (prompt_s) and the wall
 time, game frames and level-clock seconds until the player is 1 m from where it first stood, and a
 trace of the menu page and position every 0.25 s. The level clock stands still while the new figure
 appears (the join prompt shows), so game_s covers only the time after that.
@@ -36,6 +37,14 @@ def game_clock(ctl, clk):
     return struct.unpack(">f", ctl.peek(clk + common.ACTOR_SCRIPT_TIMER, 4))[0]
 
 
+def page(s):
+    """The open page, or None while the menus are being freed and their reads fail."""
+    try:
+        return s.m.state()["page"]
+    except RuntimeError:
+        return None
+
+
 def swap_and_walk(s, rate, element, figure):
     s.to_play()
     s.set_fps(rate)
@@ -46,16 +55,27 @@ def swap_and_walk(s, rate, element, figure):
     s.h.sleep(1.5)
     fps = (s.h.poll()["frame"] - f0) / (time.time() - t0)
     s.pause_item("Skylanders", smoke.GRID_PAGE)
-    s.carousel_pick(element, figure)
-    s.to_play()
+    s.grid_to(element)
+    s.m.expect("a", smoke.CAROUSEL_PAGE)
+    s.m.seek(figure, ("right",), 12, exact=False)
     clk = smoke.clock_actor(s.ctl)
+    # The clock starts at the A that closes the menus: pick_a's 90-frame wait would start it later at 30 FPS.
     t0, f0, c0 = time.time(), s.h.poll()["frame"], game_clock(s.ctl, clk)
+    s.ctl.cmd("input a 4")
+    # The menus close through a moment with no page before the join prompt shows.
+    while page(s) != "PortalPrompt_AtoJoin":
+        if time.time() - t0 > 5:
+            raise AssertionError(f"A on the figure gave page {page(s)!r}")
+        time.sleep(0.02)
     s.ctl.cmd(f"input ly=1.0 {TIMEOUT * max(rate, 30) * 2}")
-    start, moved, trace = None, None, []
+    start, moved, prompt, trace = None, None, None, []
     while time.time() - t0 < TIMEOUT:
         p = common.player_position(s.ctl)
+        pg = page(s)
+        if prompt is None and pg == "":
+            prompt = time.time() - t0
         if not trace or time.time() - t0 > trace[-1][0] + 0.25:
-            trace.append((round(time.time() - t0, 2), s.m.state()["page"], p and [round(x, 2) for x in p]))
+            trace.append((round(time.time() - t0, 2), pg, p and [round(x, 2) for x in p]))
         if p:
             start = start or p
             if math.hypot(p[0] - start[0], p[2] - start[2]) >= 1.0:
@@ -65,7 +85,7 @@ def swap_and_walk(s, rate, element, figure):
     s.ctl.cmd("input none")
     s.h.sleep(1)
     s.figure = figure
-    r = {"rate": rate, "fps": round(fps), "figure": figure, "trace": trace}
+    r = {"rate": rate, "fps": round(fps), "figure": figure, "prompt_s": prompt and round(prompt, 3), "trace": trace}
     if moved:
         r.update(wall_s=round(moved[0], 3), frames=moved[1], game_s=round(moved[2], 3))
     else:
