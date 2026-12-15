@@ -145,7 +145,7 @@ find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
   add_test(NAME settings_docs COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/settings_check.py"
            "${CMAKE_CURRENT_SOURCE_DIR}")
-  foreach(script health.py common.py "levels.py --selftest" "smoke.py --selftest" "crash_hunt.py --selftest")
+  foreach(script health.py common.py "levels.py --selftest" "smoke.py --selftest" "crash_hunt.py --selftest" "skylander_sweep.py test")
     separate_arguments(args UNIX_COMMAND "${script}")
     list(POP_FRONT args file)
     add_test(NAME harness_${file} COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/harness/${file}" ${args})
