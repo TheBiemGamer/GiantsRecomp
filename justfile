@@ -105,25 +105,6 @@ package-release: build-release
     echo "Copy that folder to the other machine, then add your own rom/ next to giantsrecompiled{{ exe_suffix }} there" && \
     echo "(rom/default.xex must exist) before running it."
 
-# Build the release binary without the disc's logo as its icon, stage it alongside the installer's other inputs, and compile the
-# Windows installer with Inno Setup (ISCC.exe). Windows only -- see docs/dev/releasing.md. Checks both
-# common Inno Setup 6 install locations (Program Files, from its official installer running
-# elevated, and the per-user AppData location winget can use instead).
-package-installer:
-    cmake --preset win-amd64-release -DGIANTSRECOMP_EXE_ICON=OFF
-    cmake --build --preset win-amd64-release
-    rm -rf installer/staging && \
-    mkdir -p installer/staging && \
-    cp out/build/win-amd64-release/giantsrecompiled.exe installer/staging/ && \
-    cp out/build/win-amd64-release/giantsrecomp_xexcheck.exe installer/staging/ && \
-    for lib in out/build/win-amd64-release/*.dll; do [ -e "$lib" ] && cp "$lib" installer/staging/; done && \
-    cp -r data installer/staging/ && \
-    iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe" && \
-    [ -e "$iscc" ] || iscc="$USERPROFILE/AppData/Local/Programs/Inno Setup 6/ISCC.exe" && \
-    [ -e "$iscc" ] || (echo "ISCC.exe not found -- install Inno Setup 6 (winget install JRSoftware.InnoSetup)" && exit 1) && \
-    "$iscc" installer/GiantsRecomp.iss && \
-    echo "Installer built at installer/Output/GiantsRecompSetup.exe"
-
 # --- Test ------------------------------------------------------------------
 
 test-debug: build-debug

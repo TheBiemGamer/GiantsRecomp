@@ -23,7 +23,6 @@ GiantsRecomp/
     xexcheck/                  giantsrecomp_xexcheck, the XEX check the installer runs
   tests/                       unit tests for the app (XEX check)
   tools/re/                    Ghidra scripts for naming functions (Windows only)
-  installer/                   Inno Setup script and files for the Windows installer
   thirdparty/                  rexglue-sdk and skylanders-portal, as git submodules
   docs/
     settings.md                every player setting
