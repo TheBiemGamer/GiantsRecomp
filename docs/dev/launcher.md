@@ -34,7 +34,7 @@ One root per user: `~/.local/share/giantsrecomp-launcher` on Linux, `%LOCALAPPDA
 | `save-backups/` | A copy of `data/profiles` from before each update; the five newest stay. |
 | `logs/` | `launcher.log`, with the full build output. |
 
-The game reads `giantsrecomp.toml` next to its binary. The launcher copies the profile's file there before Play and copies it back after the game exits.
+The game reads `giantsrecomp.toml` next to its binary. The launcher copies the profile's file there before Play and copies it back after the game exits. `giantsrecomp.toml.profile` next to it names the profile that copy belongs to: when the launcher was closed while the game ran, only that profile takes the newer copy at its next Play.
 
 ### Profiles
 
