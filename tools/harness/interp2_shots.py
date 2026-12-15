@@ -34,7 +34,7 @@ for mode in modes:
             near = os.environ.get("INTERP_NEAR")
             for target in (near.split(";") if near else []):
                 table = c.u32(common.ACTOR_SETS_ROOT) + 0x1C
-                if target[0].isdigit() or target[0] == "-":
+                if "," in target:  # x,y,z; actor names can start with a digit
                     q = [float(x) for x in target.split(",")]
                 else:
                     found = [a for i in range(4) for a in common._list_items(c, c.u32(table + 4 * i))
