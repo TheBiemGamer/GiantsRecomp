@@ -32,6 +32,7 @@
 #include <rex/input/input_system.h>
 #include <rex/kernel/xboxkrnl/video.h>
 #include <rex/logging.h>
+#include <rex/memory/utils.h>
 #include <rex/ppc/context.h>
 #include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
@@ -474,6 +475,7 @@ struct Hit {
   uint64_t frame;
   uintptr_t rdi;  // Recompiled functions take the guest PPCContext here, at least on entry.
   uintptr_t stack[24];  // Host return addresses on it name the guest callers when RDI is no longer the context.
+  uint32_t script, pc;  // the running script (tfbScriptInfo) and its next op's index
 };
 
 Range ranges[kMaxRanges];
@@ -515,7 +517,9 @@ void OnSegv(int sig, siginfo_t* info, void* ctx) {
       const int n = hit_count.fetch_add(1);
       if (n < kMaxHits) {
         hits[n] = {uintptr_t(uc->uc_mcontext.gregs[REG_RIP]), uint32_t(r.guest + (addr - r.host)),
-                   g ? g->frames : 0, uintptr_t(uc->uc_mcontext.gregs[REG_RDI]), {}};
+                   g ? g->frames : 0, uintptr_t(uc->uc_mcontext.gregs[REG_RDI]), {},
+                   rex::memory::load_and_swap<uint32_t>(Mem()->TranslateVirtual(0x82671B1C)),
+                   rex::memory::load_and_swap<uint32_t>(Mem()->TranslateVirtual(0x82671E24))};
         std::memcpy(hits[n].stack, reinterpret_cast<const void*>(uc->uc_mcontext.gregs[REG_RSP]), sizeof(hits[n].stack));
       }
     }
@@ -803,9 +807,9 @@ std::string Handle(const std::string& line) {
       for (uintptr_t v : h.stack) {
         if (v > base && v < h.rip + 0x4000000 && v + 0x4000000 > h.rip) callers += fmt::format("{}{:x}", callers.empty() ? "" : " ", v - base);
       }
-      out += fmt::format(R"({}{{"rip":"{:x}","addr":"{:08x}","frame":{},"lr":"{:08x}","sp":"{:08x}","callers":"{}"}})",
+      out += fmt::format(R"({}{{"rip":"{:x}","addr":"{:08x}","frame":{},"lr":"{:08x}","sp":"{:08x}","callers":"{}","script":"{:08x}","pc":{}}})",
                          i ? "," : "", h.rip - base, h.guest, h.frame, ok ? uint32_t(ctx.lr) : 0,
-                         ok ? ctx.r1.u32 : 0, callers);
+                         ok ? ctx.r1.u32 : 0, callers, h.script, h.pc);
     }
     watch::hit_count = 0;
     return out + "]}";

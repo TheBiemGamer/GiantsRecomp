@@ -79,4 +79,9 @@ bool LegalHoldCheckHook(PPCRegister& r3) {
 
 bool CutsceneSkippableCheckHook(PPCRegister& r3);
 
-bool OpCheckValueHook(PPCRegister& r3) { return LegalHoldCheckHook(r3) || CutsceneSkippableCheckHook(r3); }
+void FpsExpiryCheck(uint8_t* base, uint32_t op);
+
+bool OpCheckValueHook(PPCRegister& r3) {
+  FpsExpiryCheck(rex::system::kernel_state()->memory()->virtual_membase(), r3.u32);
+  return LegalHoldCheckHook(r3) || CutsceneSkippableCheckHook(r3);
+}

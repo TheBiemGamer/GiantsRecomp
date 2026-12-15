@@ -90,7 +90,7 @@ def traces(exe_dir, out, opts, rates):
                     hold = round(0.1 * rate); g(f"input {mv[1:]}")
                 else:
                     hold = round((1.0 if mv.startswith("h") else 0.1) * rate); g(f"input {mv.lstrip('h')}")
-                s = []
+                s = []; p_start = pos()  # the first sample is taken after the first step, which can move already
                 taps = [round(k * rate) for k in (0.2, 0.7)] if combo(mv) else []  # whole frames at 30, 60, 120, 165, 240
                 for f in range(int((5.0 if mv in ("cam", "cam1", "brk") else 4.0 if mv in ("npc", "clk") else 8.0 if mv == "hud" else 2.5) * rate)):
                     if f == hold and hold: g("input up" if walked(mv) else "input none")
@@ -116,7 +116,7 @@ def traces(exe_dir, out, opts, rates):
                     s.append([f, st, *pos(), *struct.unpack(">3f", g.read(ctl + VEL, 12)),
                               *(fps_check.eye(g) if mv.startswith("cam") else ())])
                 spawned = {k for x in s if len(x) > 5 and isinstance(x[-1], dict) for k in x[-1]}
-                runs.append({"rate": rate, "move": mv, "rep": rep, "s": s, **({"names": names} if mv == "npc" else {}),
+                runs.append({"rate": rate, "move": mv, "rep": rep, "s": s, "p0": p_start, **({"names": names} if mv == "npc" else {}),
                              **({"spawned": {k: name(g, int(k, 16)) for k in spawned}} if spawned else {}),
                              **({"target": name(g, tgt), "broke": tgt not in g.items(g.sets()[1])} if mv == "brk" else {})})
                 g("input none"); adv(rate)
@@ -170,7 +170,8 @@ def summary(r):
         for x in s:
             T += x[1]
             if math.dist((x[2], x[4]), (s[0][2], s[0][4])) > 0.1: break
-        return {"d": math.dist((s[0][2], s[0][4]), (s[-1][2], s[-1][4])), "top": 0.0, "t_end": T, "n": 30 * sum(x[1] for x in s) / len(s)}
+        p0 = r.get("p0", s[0][2:5])
+        return {"d": math.dist((p0[0], p0[2]), (s[-1][2], s[-1][4])), "top": 0.0, "t_end": T, "n": 30 * sum(x[1] for x in s) / len(s)}
     if r["move"] in ("proj", "brk") or held(r["move"]):  # new actors (projectiles, coins): count, mean speed over their first 0.2 s, mean life
         life, first, speed = {}, {}, []
         for x in s:
@@ -191,7 +192,7 @@ def summary(r):
             d = sum(math.dist(a[2 + 3 * i:5 + 3 * i], b[2 + 3 * i:5 + 3 * i]) for a, b in zip(s, s[1:]))
             if d > 0.1: sp.append(d / T)
         return {"d": sum(sp) / len(sp) if sp else 0.0, "top": float(len(sp)), "t_end": 0.0, "n": 30 * sum(x[1] for x in s) / len(s)}
-    p0 = s[0][2:5]; end = s[-1][2:5]
+    p0 = r.get("p0", s[0][2:5]); end = s[-1][2:5]
     if r["move"].startswith("cam"):  # eye settle after the stick is released, as fps_check.py measures it
         rel = 1 if r["move"] == "cam1" else 2
         after = [x for x in s if x[0] >= rel * r["rate"]]; e = after[-1][8:11]

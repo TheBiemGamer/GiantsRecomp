@@ -23,11 +23,18 @@
 //     length x n.
 //   rotatingBlade02.ai (arena blades, "on") ops 202 and 204: turn the blade arm and the blade by a fixed
 //     angle per run (rotate-by setters): angle x n.
+//   Projectiles.ai "Check for Expiry - Time" op 1018: lifetime >= expiration time. A projectile moves on the frames
+//     before the check passes, so at 30 FPS it stops on the last whole 1/30 s tick before its time (Spyro's
+//     fireball: 13 ticks of its 0.45 s) and above 30 FPS close to the time itself (+3.6 % range at 165 FPS).
+//     The compare reads the lifetime rounded up to whole ticks.
+//   The physics step (sub_821ABDA8, native): a single push that decays travels v x (1/30 - frame step) / 2 farther
+//     above 30 FPS; that distance is taken from the mover's next moves (see the hook).
 // The same op classes also place things at fixed offsets elsewhere, so only these instances change.
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <unordered_map>
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
@@ -37,7 +44,7 @@
 #include "script_objects.h"
 
 REXCVAR_DEFINE_BOOL(frame_rate_motion_fix, true, "Game",
-                    "Keeps the camera follow, attack lunges, blowing leaves and arena blades at the console's speed at any frame rate.");
+                    "Keeps the camera follow, attack lunges and pushes, projectile range, blowing leaves and arena blades at the console's speed at any frame rate.");
 
 namespace {
 using namespace giantsrecomp::script;
@@ -57,12 +64,23 @@ constexpr uint32_t kSelf = 0x826AE57C;      // +0x1C: the actor whose script run
 constexpr int kPushFirst = 686, kPushLast = 711;  // movementUpdate.ai "Movement - Displace Velocity" body
 constexpr int kLeafOp = 148;
 constexpr int kArmSpinOp = 202, kBladeSpinOp = 204;
+constexpr int kExpiryOp = 1018;
+constexpr uint32_t kCompareField = 0x20, kCompareAtLeast = 2;  // OpCheckValue's compare code
 constexpr double kLerp = 0.1;
 
-uint32_t g_camera = 0, g_movement = 0;  // the two scripts, once found
+uint32_t g_camera = 0, g_movement = 0, g_projectiles = 0;  // the scripts, once found
+uint32_t g_expiry_right = 0;  // the expiry check's right operand, from OpCheckValue's entry until its compare
 uint32_t g_frame = 0;
-struct Push { uint32_t call, actor, frame; double due, factor, last; bool own; };
+struct Push { uint32_t call, actor, frame, first; double due, factor, last; bool own; };  // first: of this run of frames
 Push g_pushes[64] = {};
+// A mover's speed after its last physics step.
+struct Mover { uint32_t frame; float speed; };
+std::unordered_map<uint32_t, Mover> g_movers;  // by actor
+// A single push's extra distance above 30 FPS, taken from the mover's next frames (see the physics step hook).
+struct Debt { uint32_t actor, frame; double distance; };
+Debt g_debts[64] = {};
+constexpr uint32_t kController = 0xF4, kVelocity = 0x58, kMoverActor = 0x50;
+constexpr float kJump = 3.f;  // a speed rise in one frame above this is a push (the walk start adds 1.6 per 1/30 s)
 uint32_t g_rejected[64] = {};
 int g_rejected_count = 0;
 
@@ -159,8 +177,9 @@ REX_HOOK_RAW(sub_821CD6B8) {
           if (p.call == call && p.actor == actor) { slot = &p; break; }
           if (p.frame < slot->frame) slot = &p;
         }
-        if (slot->call != call || slot->actor != actor) *slot = {call, actor, g_frame - 2, 0.0, 1.0, 0.0, InScript(base, g_movement, call)};
+        if (slot->call != call || slot->actor != actor) *slot = {call, actor, g_frame - 2, 0, 0.0, 1.0, 0.0, InScript(base, g_movement, call)};
         const double n = Ticks(base);
+        if (slot->frame + 1 != g_frame && slot->frame != g_frame) slot->first = g_frame;
         if (slot->own) {
           slot->factor = 1.0;  // movementUpdate.ai's own pushes (gravity, forces) already scale by the frame time
         } else if (slot->frame + 1 != g_frame && slot->frame != g_frame) {
@@ -264,6 +283,85 @@ REX_EXTERN(__imp__sub_821C7230);
 REX_HOOK_RAW(sub_821C7230) { ScaledSpin(ctx, base, __imp__sub_821C7230); }
 REX_EXTERN(__imp__sub_821C7348);
 REX_HOOK_RAW(sub_821C7348) { ScaledSpin(ctx, base, __imp__sub_821C7348); }
+
+// OpCheckValue's entry (r3 = op), from OpCheckValueHook.
+void FpsExpiryCheck(uint8_t* base, uint32_t op) {
+  g_expiry_right = 0;
+  if (!On() || RunningOp(base) != kExpiryOp || Ticks(base) >= 0.95 || U32(base, op + kCompareField) != kCompareAtLeast)
+    return;
+  const uint32_t script = U32(base, kScriptInfo);
+  if (script != g_projectiles) {
+    if (!NameIs(base, LastItem(base, op + 0x1C) + 0x1C, "lifetime") || !ScriptIs(base, script, "Projectiles.ai")) return;
+    g_projectiles = script;
+  }
+  g_expiry_right = U32(base, op + 0x24);
+}
+
+// OpCheckValue's compare (r3 = the right operand, r5 = the left value, a copy on the caller's stack).
+REX_EXTERN(__imp__sub_821E4410);
+REX_HOOK_RAW(sub_821E4410) {
+  const uint32_t left = ctx.r5.u32;
+  const bool expiry = g_expiry_right && ctx.r3.u32 == g_expiry_right;
+  const float lifetime = expiry ? rex::memory::load_and_swap<float>(base + left) : 0.f;
+  if (expiry) g_expiry_right = 0;
+  if (!(lifetime > 1e-6f && lifetime < 100.f)) {
+    __imp__sub_821E4410(ctx, base);
+    return;
+  }
+  rex::memory::store_and_swap<float>(base + left, float(std::ceil(lifetime * 30.0 - 0.002) / 30.0));
+  __imp__sub_821E4410(ctx, base);
+  rex::memory::store_and_swap<float>(base + left, lifetime);
+}
+
+float HorizontalSpeed(uint8_t* base, uint32_t ctl) {
+  return float(std::hypot(rex::memory::load_and_swap<float>(base + ctl + kVelocity),
+                          rex::memory::load_and_swap<float>(base + ctl + kVelocity + 8)));
+}
+
+// A mover's physics step (r3 = movement controller): moves its actor by the velocity, with collision. Velocity
+// steps before position, so a push that decays to zero travels v x dt / 2 less than continuous motion: 1/60 s worth
+// at 30 FPS, less above it (Stealth Elf's and Tree Rex's A attacks: +6 % at 165 FPS). A single push's difference is
+// taken from the mover's horizontal moves along its own path, from the next frame on, unless the push repeats on that
+// frame (a lunge's pushes are scaled per tick instead).
+REX_EXTERN(__imp__sub_821ABDA8);
+REX_HOOK_RAW(sub_821ABDA8) {
+  const uint32_t ctl = ctx.r3.u32, actor = U32(base, ctl + kMoverActor);
+  Mover& m = g_movers[actor];
+  const float speed = HorizontalSpeed(base, ctl);
+  const double n = Ticks(base);
+  if (On() && n < 0.95 && m.frame + 1 == g_frame && speed - m.speed > kJump &&
+      std::none_of(std::begin(g_pushes), std::end(g_pushes), [&](const Push& p) {
+        return p.actor == actor && !p.own && p.first < p.frame && p.frame + 2 >= g_frame;  // a lunge: scaled per tick
+      })) {
+    Debt* push = &g_debts[0];
+    for (Debt& d : g_debts) {
+      if (d.actor == actor) { push = &d; break; }
+      if (d.frame < push->frame) push = &d;
+    }
+    *push = {actor, g_frame, 0.5 * (speed - m.speed) * (1.0 - n) / 30.0};
+  }
+  Debt* debt = nullptr;
+  for (Debt& d : g_debts)
+    if (d.distance > 0.0 && d.actor == actor && d.frame != g_frame) debt = &d;
+  for (const Push& p : g_pushes)  // script pushes reach the physics step a frame later
+    if (debt && p.actor == actor && !p.own && p.first < p.frame && p.frame + 2 >= g_frame) debt->distance = 0.0, debt = nullptr;
+  if (debt && g_frame - debt->frame > 120) debt->distance = 0.0, debt = nullptr;  // the mover stopped first
+  float from[3] = {};
+  if (debt)
+    for (int i = 0; i < 3; ++i) from[i] = rex::memory::load_and_swap<float>(base + actor + kActorPos + 4 * i);
+  __imp__sub_821ABDA8(ctx, base);
+  m.frame = g_frame;
+  m.speed = HorizontalSpeed(base, ctl);
+  if (!debt) return;
+  const double x = rex::memory::load_and_swap<float>(base + actor + kActorPos) - from[0];
+  const double z = rex::memory::load_and_swap<float>(base + actor + kActorPos + 8) - from[2];
+  const double moved = std::hypot(x, z);
+  if (moved <= 0.0) return;
+  const double back = std::min(debt->distance, moved) / moved;
+  debt->distance -= back * moved;
+  rex::memory::store_and_swap<float>(base + actor + kActorPos, float(from[0] + x * (1.0 - back)));
+  rex::memory::store_and_swap<float>(base + actor + kActorPos + 8, float(from[2] + z * (1.0 - back)));
+}
 
 // System::Frame Rate Scale getter.
 REX_EXTERN(__imp__sub_821AF4C8);
