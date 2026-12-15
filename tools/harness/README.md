@@ -232,3 +232,5 @@ The `ui1_*` scripts take the machine-wide game lock (or none with `GAME_SLOT_HEL
 - `interp2_strip.py <out.png> <first> <count> <run-dir>...`: one strip of crops around the player per run.
 - `interp2_spawn.py <out> <mode> [from_frame]`: shots of the frames around the player's spawn, to check that the first frame does not blend from the origin.
 - `interp2_watch.py <out> <frame> <hex-addr:len>[,...] [steps]`: write watch on guest ranges while the player walks.
+- `interp3_state.py <out> <variants> [start_frame]`: boots Level 213 with logic every other frame, then at `start_frame` fixes the RNG, switches to a variant (`m1` no blend, `m3off` blend without the zero-step physics pass, `m3on` blend with it; `_2` and similar suffixes repeat one) and plays a fixed input. Writes Spyro's path (`track.json`), actor lists and memory dumps at two checkpoints. `INTERP3_NODUMP=1` skips the dumps. With `GIANTS_INTERP_AUDIT=1` the game log lists what each zero-step pass changed (`INTERP_AUDIT`).
+- `interp3_diff.py <run-a> <run-b> [top]`: actor and memory differences between two `interp3_state.py` runs at each checkpoint.
