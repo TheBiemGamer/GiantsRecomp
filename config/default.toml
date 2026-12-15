@@ -101,6 +101,13 @@ address = 0x82153DB0
 name = "BinkHeaderLoaded"
 registers = ["r1"]
 
+# 0x82155B08 is the start of BinkClose, called only from the game's movie close (sub_82334CB0).
+# src/hooks/intro_skip_hook.cpp puts the presenter's aspect back after a movie.
+[[midasm_hook]]
+address = 0x82155B08
+name = "BinkCloseHook"
+registers = []
+
 # 0x823350DC is in the movie update (sub_82334F00): the compare of the HBINK's (r31) FrameNum
 # (+12) with its Frames (+8) that ends the movie. src/hooks/intro_skip_hook.cpp (movie_skip_button).
 [[midasm_hook]]

@@ -108,7 +108,6 @@ Change any key in `giantsrecomp.toml` with its `keybind_*` setting, for example 
 | --- | --- |
 | "Wrong version" at start | Only version 1.0 (USA/EU) works. |
 | Stutter the first time an effect shows | Normal: the graphics card builds its shaders once. It goes away the second time. |
-| Cutscene movies stretched on ultrawide | Known limit; the game itself fits any window. |
 | Linux: red tint over the picture | Known bug on some graphics cards; not fixed yet. |
 | You want to report a bug | Attach the log. The game prints its path at start: `logs/giantsrecomp_NNN.log` next to the game, and `-start.log` holds the start of the run. |
 

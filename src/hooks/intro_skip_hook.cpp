@@ -9,7 +9,14 @@
 // Button skip (from tsapZ/GiantsRecomp, MIT, Copyright (c) 2026 GiantsRecomp contributors): the
 // game's movie update (sub_82334F00) ends a movie when the HBINK's FrameNum (+12) equals its
 // Frames (+8); the hook at that compare (0x823350DC) sets Frames to FrameNum on a new press.
+//
+// Ultrawide: every movie (logos, story, the Skylander movies in Collections) is 16:9 and fills the
+// 16:9 frame, which the presenter stretches across a wider window (present_use_actual_aspect).
+// While one plays that setting is off (not saved), so the presenter shows the frame at the video
+// mode's 16:9 with bars at the sides and follows window resizes as usual. BinkClose's hook turns it
+// back on.
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 
@@ -22,6 +29,8 @@
 #include <rex/ppc/context.h>
 #include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
+
+REXCVAR_DECLARE(bool, ultrawide_fov);
 
 REXCVAR_DEFINE_BOOL(skip_intro, true, "Game",
                     "Skip the Activision and Toys for Bob logo movies at startup.");
@@ -51,6 +60,9 @@ constexpr Movie kMovies[] = {
 // or fewer, and A must keep working as the menu button there.
 constexpr uint32_t kStoryMovieFrames = 600;
 
+// True while a movie plays with present_use_actual_aspect turned off for it.
+std::atomic<bool> g_movie_bars{false};
+
 uint16_t SkipMask() {
   const std::string value = REXCVAR_GET(movie_skip_button);
   if (value == "start") return rex::input::X_INPUT_GAMEPAD_START;
@@ -62,17 +74,22 @@ uint16_t SkipMask() {
 }  // namespace
 
 void BinkHeaderLoaded(PPCRegister& r1) {
-  const bool skip_logos = REXCVAR_GET(skip_intro);
-  const bool skip_opening = REXCVAR_GET(skip_opening_movie);
-  if (!skip_logos && !skip_opening) {
-    return;
-  }
   uint8_t* base = rex::system::kernel_state()->memory()->virtual_membase();
   uint8_t* header = base + r1.u32 + 96;
   // The file stores these fields little-endian, but Bink's reader has already swapped the header
   // into native (big-endian) words by the time it reaches this point.
   const uint32_t size_field = rex::memory::load_and_swap<uint32_t>(header + 4);
   const uint32_t frames = rex::memory::load_and_swap<uint32_t>(header + 8);
+  REXLOG_INFO("Movie opened: {} frames", frames);
+  if (REXCVAR_GET(ultrawide_fov) &&
+      rex::cvar::GetFlagByName("present_use_actual_aspect") == "true" && !g_movie_bars.exchange(true)) {
+    rex::cvar::SetFlagByName("present_use_actual_aspect", "false");
+  }
+  const bool skip_logos = REXCVAR_GET(skip_intro);
+  const bool skip_opening = REXCVAR_GET(skip_opening_movie);
+  if (!skip_logos && !skip_opening) {
+    return;
+  }
   for (const Movie& movie : kMovies) {
     if (size_field == movie.size_field && frames == movie.frames) {
       if (movie.opening ? skip_opening : skip_logos) {
@@ -115,4 +132,13 @@ void MovieEndCheckHook(PPCRegister& r31) {
   skipped_frames = frames;
   rex::memory::store_and_swap<uint32_t>(hbink + 8, frame);
   REXLOG_INFO("Movie skipped at frame {} of {}", frame, frames);
+}
+
+bool MoviePlaying() {
+  return g_movie_bars.load(std::memory_order_relaxed);
+}
+
+// At the start of BinkClose (sub_82155B08): the movie is over or skipped.
+void BinkCloseHook() {
+  if (g_movie_bars.exchange(false)) rex::cvar::SetFlagByName("present_use_actual_aspect", "true");
 }
