@@ -76,7 +76,7 @@ def traces(exe_dir, out, opts, rates):
                     ch = g.find("CutsceneHandler")
                 elif mv == "brk":  # face a breakable, lunge into it, follow the coins it drops
                     if not breakables:
-                        breakables.extend(a for a in g.items(g.sets()[1]) if name(g, a).startswith(("barrel", "gourd", "pottery")))
+                        breakables.extend(a for a in g.items(g.sets()[1]) if name(g, a).lower().startswith(("barrel", "gourd", "pottery")))
                     tgt = breakables.pop(0); tp = struct.unpack(">3f", g.read(tgt + POS, 12))
                     a = pos(); g("input up"); adv(max(1, rate // 3)); g("input none"); adv(rate // 2); b = pos()
                     dx, dz = b[0] - a[0], b[2] - a[2]; k = math.hypot(dx, dz) or 1.0
