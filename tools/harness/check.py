@@ -29,7 +29,11 @@ SETTINGS = "--resolution=1280x720 --resolution_scale=1"
 # (host time) landed on the idle frames in 2 of 3 runs. The front end runs in lockstep, uncapped,
 # unless --front-end-clock host: 9 s instead of 22 s to the title frame (HARN4).
 HOST_CLOCK = "--frame_rate_limit=30"
-TITLE_FRAME = 600            # Guest frames from boot: the title menu is up.
+# Guest frames after the title screen first shows (frame 180 in lockstep on an idle machine, so
+# the shot lands near frame 600); the logo has settled 60 frames after it shows. Under load or with
+# the native renderer the title shows later, so a fixed boot frame could still be black.
+TITLE_FRAME = 420
+TITLE_LIMIT = 3000           # Guest frames from boot by which the title must show.
 # The title background moves; the logo does not (frames 300-2700 of one run: 1.4 to 6.2).
 LOGO = (0.15, 0.1, 0.85, 0.6)
 IDLE = [2000, 2075, 2150]    # After the chapter intro (gone by 1900), before the first input at 2160.
@@ -81,6 +85,7 @@ def capture_all(binary, out, extra, timeouts, fe_clock):
         os.environ["GAME_SLOT_HELD"] = "1"
         try:
             fe = run_capture(os.path.join(out, "fe"), ["--bin", binary, "--front-end", "--frames", str(TITLE_FRAME),
+                                                       "--after-lit", str(TITLE_LIMIT),
                                                        "--no-state", "--figure=", "--script=", *fe_opts], timeouts[0])
             level = run_capture(os.path.join(out, "level"), ["--bin", binary, "--free", "--frames",
                                                              ",".join(map(str, IDLE + WALK)), "--script", walk, host],
@@ -104,6 +109,12 @@ def score(a, b, box=(0, 0, 1, 1)):
         return round(common.mean_diff(crop(ia, box), crop(ib, box)), 2)
     except (OSError, ValueError):
         return math.inf  # Missing frame or another size.
+
+
+def ref_title():
+    """The reference title shot: older references were taken at boot frame 600, without --after-lit."""
+    shots = json.load(open(os.path.join(REF, "fe", "frames.json")))["frames"]
+    return os.path.join(REF, "fe", shots[0]["name"])
 
 
 def main():
@@ -141,9 +152,12 @@ def main():
         rows.append({"check": name, "pass": bool(ok), "detail": detail})
 
     title = fe.get(TITLE_FRAME)
+    lit = fe_t.get("lit_frame")
     check("boots", fe or lv, f"front end: {len(fe)} shots, level: {len(lv)} shots")
     check("title in time", title and title["wall"] <= a.title_limit,
-          f"frame {TITLE_FRAME} at {title['wall']} s (limit {a.title_limit} s)" if title else "title frame not reached")
+          f"frame {title['frame']} ({TITLE_FRAME} after the title showed at {lit}) at {title['wall']} s "
+          f"(limit {a.title_limit} s)" if title else
+          f"title not shown by frame {TITLE_LIMIT}" if fe_t and lit is None else "title frame not reached")
     first = lv.get(IDLE[0])
     check("level loads", first, f"frame {IDLE[0]} at {first['wall']} s" if first else "no level frame")
     pa, pb = (lv.get(f, {}).get("player") for f in WALK)
@@ -152,11 +166,13 @@ def main():
     last = lv.get(WALK[-1])
     fps = (last["frame"] - first["frame"]) / (last["wall"] - first["wall"]) if first and last else 0
     check("frame rate", fps >= a.min_fps, f"{fps:.1f} guest fps over the level (floor {a.min_fps})")
+    if fe_t and lit is None:
+        fe_rc = 0  # capture.py exits 1 when the title never shows; "title in time" reports that.
     check("no crash or hang", fe_rc == 0 and lv_rc == 0 and not fe_hung and not lv_hung,
           f"exit codes {fe_rc}/{lv_rc}" + (", hung (stopped)" if fe_hung or lv_hung else ""))
     if not a.make_ref:
         png = lambda d, f: (os.path.join(REF, d, f"f{f:06d}.png"), os.path.join(out, d, f"f{f:06d}.png"))
-        logo = score(*png("fe", TITLE_FRAME), LOGO)
+        logo = score(ref_title(), os.path.join(out, "fe", title["name"]), LOGO) if title else math.inf
         idle = [score(*png("level", f)) for f in IDLE]
         check("title image", logo <= a.title_tolerance, f"logo {logo} (tolerance {a.title_tolerance})")
         check("idle frames", max(idle) <= a.tolerance, f"{', '.join(map(str, idle))} (tolerance {a.tolerance})")
