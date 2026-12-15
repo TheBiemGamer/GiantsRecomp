@@ -58,6 +58,12 @@ def complete(path, rates, moves):
     return not any("error" in r for r in runs) and len(runs) == len(rates) * (len(WARMUP) + len(moves))
 
 
+def stall(extra, hz):
+    # Above 60 Hz a lockstep frame waits for the next vblank until the stall watchdog (250 ms) lets time pass,
+    # so the game runs at 4 FPS; capture.py's 20 ms keeps it moving.
+    return extra if hz <= 60 or "harness_lockstep_stall_ms" in extra else f"{extra} --harness_lockstep_stall_ms=20".strip()
+
+
 def measure(args, toy, name, stop):
     """One Skylander: fps_trace.py launches in a game slot, merged into one raw file."""
     out = Path(args.out)
@@ -74,7 +80,7 @@ def measure(args, toy, name, stop):
         part = path.with_suffix(f".part{i}.json")
         cmd = [sys.executable, str(HERE / "fps_trace.py"), "run", str(Path(args.bin).resolve().parent), str(part),
                f"fig={fig}", f"rates={','.join(map(str, rates))}", f"moves={moves}", f"at={SPOT}", f"hz={hz}",
-               *([f"extra={args.extra}"] if args.extra else [])]
+               *([f"extra={stall(args.extra, hz)}"] if args.extra or hz > 60 else [])]
         if stop.is_set():
             break
         if complete(part, rates, args.moves):  # a boot that finished before the sweep stopped
