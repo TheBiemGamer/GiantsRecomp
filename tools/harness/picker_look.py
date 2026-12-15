@@ -1,11 +1,9 @@
-# picker_game.py script for the figure library in the game's Collection look (FIG1B): at the prompt
-# "Choose a Skylander" opens the element grid, Fire > Eruptor; in play the grid's centre card opens the
-# portal page; player 2 picks Spyro from Magic; then player 2's slot page swaps and removes.
-# PICKER_FLOW=look (default) | back. Shots, grid/carousel dumps and result.txt go to out/picker/<run>/.
+# Helpers for the figure library scripts (picker_create.py, picker_fresh.py, hats_probe.py): boot with two pads,
+# shots, the focused item, the element grid's order, seek, pick and play. Run on its own it does nothing.
 import glob, re
 os.environ.setdefault("PICKER_FLOW", "look")
 exec(open(os.path.join(ROOT, "tools/harness/picker_flow.py")).read().split("t0 = time.time()")[0].replace(
-    "g = boot(run, extra,", "g = boot(run, [*extra, '--harness_pad2'],").replace("420", "560"))
+    "g = boot(run, extra,", "g = boot(run, [*extra, '--harness_pad2'],").replace("420", os.environ.get("PICKER_EXIT", "560")))
 step = [0]
 
 
@@ -122,109 +120,3 @@ def play(secs=18):
     time.sleep(secs)
     g.cmd("input ly=1.0 60")
     time.sleep(3)
-
-
-t0 = time.time()
-while time.time() - t0 < 220:
-    time.sleep(2)
-    ref, root = refs()
-    if root and m.name(m.path(root, ["current menu", "menu def", "title"])) == "PortalPrompt_AtoJoin":
-        break
-state(f"{time.time() - t0:.0f}s prompt")
-shot("prompt")
-time.sleep(3)
-open_grid()
-state("grid at the prompt")
-shot("grid_prompt")
-dump("grid_prompt")
-if os.environ["PICKER_FLOW"] == "back":
-    press("b", 4)
-    state("after B")
-    shot("after_back")
-    press("b", 4)
-    state("after B B")
-else:
-    pick("Fire", "Collection_MinionIcon_009")
-    shot("after_pick_grid")
-    state("B after the pick")
-    play()
-    state("play")
-    shot("play_p1")
-    open_grid()
-    state("grid in play")
-    shot("grid_play")
-    card("On the portal")
-    press("a", 3)
-    state("portal page")
-    shot("portal_page")
-    press("b", 3)
-    card("Air")
-    press("a", 4)
-    state("Air carousel")
-    shot("carousel_air")
-    dump("carousel_air")
-    press("b", 3)
-    press("b", 3)
-    press("b", 4)
-    state("closed")
-    time.sleep(3)
-    # Player 2 joins on the second pad and picks Spyro from Magic.
-    g.cmd("input2 a 6")
-    time.sleep(5)
-    state("P2 joined")
-    shot("p2_prompt")
-    open_grid("input2")
-    state("P2 grid")
-    shot("p2_grid")
-    pick("Magic", "Collection_MinionIcon_016", "input2")
-    time.sleep(4)
-    state("P2 B after the pick")
-    play()
-    state("play with P2")
-    shot("play_p2")
-    # Swap player 2 to Lightning Rod on its slot page, then remove.
-    open_grid()
-    card("On the portal")
-    press("a", 3)
-    state("portal page with two")
-    shot("portal_page_two")
-    dump("portal_page_two")
-    seek(text_starts("P2"), keys=("right",), n=4)
-    press("a", 3)
-    state("P2 slot page")
-    shot("slot_page")
-    seek(text_starts("Lightning Rod"), keys=("right",), n=8)
-    press("a", 3)
-    state("swapped P2 to Lightning Rod")
-    press("b", 3)
-    press("b", 4)
-    state("B B after swap")
-    play()
-    state("play after swap")
-    shot("play_swapped")
-    open_grid()
-    card("On the portal")
-    press("a", 3)
-    seek(text_starts("P2"), keys=("right",), n=4)
-    press("a", 3)
-    state("P2 slot page again")
-    press("a", 3)  # Remove is first and focused
-    state("removed P2")
-    press("b", 3)
-    press("b", 4)
-    time.sleep(8)
-    state("after remove")
-    shot("after_remove")
-av = 0
-for f in glob.glob(os.path.join(ROOT, "out/build/rel/logs/*.log")):
-    if os.path.getmtime(f) < T_START:
-        continue
-    for line in open(f, errors="replace"):
-        if "access violation" in line.lower():
-            av += 1
-        elif "portal picker" in line:
-            res.append("log: " + line.strip()[-220:])
-res.append(f"access violations: {av}")
-print(res[-1])
-open(os.path.join(out, "result.txt"), "w").write("\n".join(res) + "\n")
-g.close()
