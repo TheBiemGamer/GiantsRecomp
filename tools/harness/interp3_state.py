@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""INTERP3: game state after the same input with and without the zero-step physics pass.
-interp3_state.py <out> <variant>[,...] [start_frame]
-Variants (a suffix such as _2 repeats one): m1 = logic every other frame, no blend (GIANTS_INTERP=1); m3off = logic_30hz_interp as shipped
-(pose flags, logic_interp_pose_pass=false); m3on = logic_30hz_interp with the zero-step physics pass. All boot in
-mode 1 at 60 FPS lockstep and switch at start_frame (default 6000), so loading is the same. Then the RNG
-is fixed and a fixed input plays; at each checkpoint frame the tool dumps guest memory (cp<N>_*.bin) and
-the actor list (cp<N>.json). INTERP3_NODUMP=1 skips the memory dumps. Compare runs with interp3_diff.py."""
+"""Game state after the same input with logic_30hz_interp blending on or off, inside one boot layout.
+interp3_state.py <out> <variant>[,...] [start_frame] [fps]
+Variants (a suffix such as _2 repeats one): base = logic_30hz_interp without blending (the reference);
+on = logic_30hz_interp as shipped; pass = on with the zero-step physics pass (logic_interp_pose_pass).
+All boot as base at <fps> (default 60) in lockstep and switch at start_frame (60 Hz frames, default 6000),
+so loading is the same. Then the RNG is fixed and a fixed input plays; the tool logs the player's path
+(track.json, frames in 60 Hz units) and at each checkpoint dumps guest memory (cp<N>_*.bin) and the actor
+list (cp<N>.json). INTERP3_NODUMP=1 skips the memory dumps. Compare runs with interp3_diff.py."""
 import glob, json, os, shutil, struct, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import common
@@ -31,6 +32,7 @@ def actors(c):
 
 out, variants = sys.argv[1], sys.argv[2].split(",")
 start = int(sys.argv[3]) if len(sys.argv) > 3 else 6000
+fps = int(sys.argv[4]) if len(sys.argv) > 4 else 60
 os.makedirs(out, exist_ok=True)
 for v in variants:
     d = os.path.join(out, v); common.fresh_dir(d)
@@ -38,26 +40,24 @@ for v in variants:
     shutil.copy(os.path.join(common.ROOT, "out/figure.src.dump"), os.path.join(d, "figure.dump"))
     args = [f"--harness_socket={sock}", f"--user_data_root={common.user_data(f'interp3_{v}')}",
             f"--portal_figure={os.path.join(d, 'figure.dump')}", "--harness_lockstep", "--harness_start_paused",
-            "--harness_fps=60", "--frame_rate_limit=1000", "--harness_lockstep_stall_ms=20"]
-    os.environ["GIANTS_INTERP"] = "1"
-    os.environ.pop("GIANTS_INTERP_WATCH", None)
+            f"--harness_fps={fps}", "--frame_rate_limit=1000", "--harness_lockstep_stall_ms=20",
+            "--logic_30hz_interp=true", "--logic_interp_blend=false"]
     with common.lock():
         g = common.Game(args, os.path.join(d, "log.txt"))
         try:
             c = common.Ctl(sock, g)
-            c.run_to(start)
+            c.run_to(start * fps // 60)
             assert common.set_rng(c), "no RNG yet"
-            kind = v.split("_")[0]  # m1_2 repeats m1, for the noise floor
-            if kind != "m1":
-                c.cmd(f"set logic_interp_pose_pass {'true' if kind == 'm3on' else 'false'}")
-                c.cmd("set logic_30hz_interp true")
+            kind = v.split("_")[0]  # base_2 repeats base, for the noise floor
+            if kind == "pass": c.cmd("set logic_interp_pose_pass true")
+            if kind != "base": c.cmd("set logic_interp_blend true")
             frame, track = 0, []
             todo = sorted(CHECKPOINTS)
             for hold, pad in SCRIPT:
-                if pad: c.cmd(f"input {pad} {hold}")
+                if pad: c.cmd(f"input {pad} {hold * fps // 60}")
                 for _ in range(hold // 10 or 1):
                     n = min(10, hold) if hold >= 10 else hold
-                    c.cmd(f"step {n}"); frame += n
+                    c.cmd(f"step {n * fps // 60}"); frame += n
                     track.append([frame, common.player_position(c)])
                     if todo and frame >= todo[0]:
                         cp = todo.pop(0)

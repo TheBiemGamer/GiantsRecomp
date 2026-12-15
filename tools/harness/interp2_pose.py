@@ -10,7 +10,7 @@ def mul(p, m):
     return [sum(p[k] * m[k * 4 + j] for k in range(4)) for j in range(4)]
 
 for dd in sys.argv[1:]:
-    rows = json.load(open(f"{dd}/rows.json"))
+    rows = json.load(open(f"{dd}/rows.json")) or json.load(open(f"{dd}/../m3/rows.json"))  # mode 0 logs no rows; same spot
     r0 = rows[0]; h = mul(mul(r0["pos"] + [1.0], r0["view"]), r0["proj"])
     crops = []
     for i in range(24):

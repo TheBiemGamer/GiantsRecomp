@@ -69,6 +69,7 @@ inline const Setting kSettings[] = {
     {Group::kGeneral, u"Nightmare from start", "nightmare_from_start", kOnOff, false},
     {Group::kGeneral, u"Fix speed at high FPS", "game_step_floor_fix", kOnOff, false},
     {Group::kGeneral, u"Fix motion at high FPS", "frame_rate_motion_fix", kOnOff, false},
+    {Group::kGeneral, u"Smooth 30 Hz logic (experimental)", "logic_30hz_interp", kOnOff, false},
     {Group::kAudio, u"Surround", "audio_channels", kSurround, false},
     {Group::kAudio, u"Portal", "portal_mode", kPortalMode, false},
     {Group::kAudio, u"Portal sound", "portal_audio", kPortalSound, false},

@@ -86,6 +86,9 @@ REXCVAR_DEFINE_DOUBLE(harness_lockstep_stall_ms, 250.0, "Harness",
                       "milliseconds (loading). 0 never does; loads then hang.")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+uint64_t LogicInterpTicks();  // src/hooks/logic_interp.cpp
+double LogicInterpTime();
+
 namespace giantsrecomp::harness {
 namespace {
 
@@ -647,9 +650,9 @@ void WatchStalls(double stall_ms) {
 std::string Status() {
   std::lock_guard lock(g->mutex);
   return fmt::format(
-      R"({{"ok":true,"frame":{},"gpu_frame":{},"paused":{},"blocked":{},"guest_ticks":{},"stall_ticks":{},"pad_reads":[{},{}]}})",
+      R"({{"ok":true,"frame":{},"gpu_frame":{},"paused":{},"blocked":{},"guest_ticks":{},"stall_ticks":{},"pad_reads":[{},{}],"logic_ticks":{},"logic_s":{:.4f}}})",
       g->frames, GpuFrames(), g->paused, g->blocked, rex::chrono::Clock::QueryGuestTickCount(),
-      g->stall_ticks, pad_reads_frame_thread.load(), pad_reads_other_threads.load());
+      g->stall_ticks, pad_reads_frame_thread.load(), pad_reads_other_threads.load(), ::LogicInterpTicks(), ::LogicInterpTime());
 }
 
 std::string Error(const std::string& message) {

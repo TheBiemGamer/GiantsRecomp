@@ -190,10 +190,10 @@ void OnFrame(PPCContext& ctx, uint8_t* base) {
 }  // namespace giantsrecomp::game_ui
 
 // The game's swap wrapper around VdSwap: once per presented frame, on the game thread.
-void InterpProbeFrame();
+void LogicInterpOnPresent();
 REX_EXTERN(__imp__sub_823DA640);
 REX_HOOK_RAW(sub_823DA640) {
-  InterpProbeFrame();
+  LogicInterpOnPresent();
   giantsrecomp::game_ui::ButtonGlyphsOnFrame();
   giantsrecomp::game_ui::OnFrame(ctx, base);
   __imp__sub_823DA640(ctx, base);

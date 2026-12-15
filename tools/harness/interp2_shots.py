@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """INTERP2: per presented frame, the player's drawn world position, the drawn view and a shot, per mode.
-interp2_shots.py <out> <start_frame> <modes,comma> [nframes] [input] [ratio]
+interp2_shots.py <out> <start_frame> <modes,comma> [nframes] [input] [fps]
+Modes: 0 = logic_30hz_interp off, 1 = on without blending (reference), 3 = on. fps defaults to 60.
 INTERP_NEAR=<name|x,y,z>[;...] first teleports the player next to each actor's placed position (or to the
 point) in turn, waiting 2 s after each. INTERP_WAIT=<frames at 60 Hz> waits before the walk;
 INTERP_LEAD=<frames at 60 Hz> (default 120) is the walk before the burst.
 INTERP_TELE=<i>:<dx> moves the player dx metres along x (actor info +0x3C) before burst frame i.
-Mode 0 = logic every frame, 2 = 30 Hz logic + camera blend, 3 = 30 Hz logic + camera and node blend.
-Needs a build with src/hooks/interp_probe.cpp; reads the INTERP_NODE log lines (GIANTS_INTERP_WATCH)."""
+INTERP_FIG=<dump> uses that figure instead of out/figure.src.dump.
+Reads the INTERP_NODE and INTERP_ACTORS log lines (--logic_interp_log)."""
 import glob, json, os, shutil, struct, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import common
@@ -14,19 +15,17 @@ import common
 out, start, modes = sys.argv[1], int(sys.argv[2]), sys.argv[3].split(",")
 n = int(sys.argv[4]) if len(sys.argv) > 4 else 32
 inp = sys.argv[5] if len(sys.argv) > 5 else "left"
-ratio = sys.argv[6] if len(sys.argv) > 6 else "2"
+fps = int(sys.argv[6]) if len(sys.argv) > 6 else 60
 os.makedirs(out, exist_ok=True)
 for mode in modes:
     d = os.path.join(out, f"m{mode}"); common.fresh_dir(d)
     sock = os.path.join(d, "ctl.sock")
-    shutil.copy(os.path.join(common.ROOT, "out/figure.src.dump"), os.path.join(d, "figure.dump"))
-    fps = 30 * int(ratio)
+    shutil.copy(os.environ.get("INTERP_FIG", os.path.join(common.ROOT, "out/figure.src.dump")), os.path.join(d, "figure.dump"))
     args = [f"--harness_socket={sock}", f"--user_data_root={common.user_data(f'interp2_m{mode}')}",
             f"--portal_figure={os.path.join(d, 'figure.dump')}", "--harness_lockstep", "--harness_start_paused",
             f"--harness_fps={fps}", "--frame_rate_limit=1000", "--harness_lockstep_stall_ms=20",
-            f"--logic_interp_ratio={ratio}"] + os.environ.get("INTERP_EXTRA", "").split()
-    os.environ["GIANTS_INTERP"] = mode
-    os.environ["GIANTS_INTERP_WATCH"] = "1"
+            f"--logic_30hz_interp={'false' if mode == '0' else 'true'}", f"--logic_interp_blend={'true' if mode == '3' else 'false'}",
+            "--logic_interp_log=true"] + os.environ.get("INTERP_EXTRA", "").split()
     with common.lock():
         g = common.Game(args, os.path.join(d, "log.txt"))
         try:
@@ -66,7 +65,7 @@ for mode in modes:
     rows = []
     for l, al in zip(lines, actors):
         kv = dict(p.split("=", 1) for p in l.split("INTERP_NODE", 1)[1].split() if "=" in p)
-        rows.append({"f": int(kv["f"]), "phase": int(kv["phase"]), "node": kv["node"],
+        rows.append({"f": int(kv["f"]), "tick": int(kv["tick"]), "t": float(kv["t"]), "node": kv["node"],
                      "pos": [float(x) for x in kv["pos"].split(",")],
                      "view": [float(x) for x in kv["view"].strip(",").split(",")],
                      "proj": [float(x) for x in kv["proj"].strip(",").split(",")],

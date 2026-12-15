@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """INTERP2: frames around the player's spawn in Level 213, for a smear check at a level start.
-interp2_spawn.py <out> <mode> [from_frame]: steps one frame at a time from from_frame (60 Hz) until the
+interp2_spawn.py <out> <mode> [from_frame] (mode 0 = logic_30hz_interp off, 3 = on): steps one frame at a time from from_frame (60 Hz) until the
 player's game actor matrix (+0x28) leaves the origin; keeps shots of the 4 frames before and 12 after."""
 import os, shutil, struct, sys
 sys.path.insert(0, os.path.dirname(__file__))
@@ -13,9 +13,8 @@ sock = os.path.join(out, "ctl.sock")
 shutil.copy(os.path.join(common.ROOT, "out/figure.src.dump"), os.path.join(out, "figure.dump"))
 args = [f"--harness_socket={sock}", f"--user_data_root={common.user_data('interp2_spawn')}",
         f"--portal_figure={os.path.join(out, 'figure.dump')}", "--harness_lockstep", "--harness_start_paused",
-        "--harness_fps=60", "--frame_rate_limit=1000", "--harness_lockstep_stall_ms=20"]
-os.environ["GIANTS_INTERP"] = mode
-os.environ["GIANTS_INTERP_WATCH"] = "1"
+        "--harness_fps=60", "--frame_rate_limit=1000", "--harness_lockstep_stall_ms=20",
+        f"--logic_30hz_interp={'false' if mode == '0' else 'true'}"]
 
 def player_xyz(c):
     try:

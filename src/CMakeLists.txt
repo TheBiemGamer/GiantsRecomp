@@ -21,7 +21,7 @@ set(GIANTSRECOMP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/scene_size_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/ultrawide_hook.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/hooks/world_query_hook.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/hooks/interp_probe.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/hooks/logic_interp.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/game_ui/button_glyphs.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/game_ui/options_menu.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/game_ui/perf_readout.cpp

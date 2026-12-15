@@ -125,6 +125,9 @@ skip_intro = true
 # Keeps the camera follow, attack lunges, blowing leaves and arena blades at the console's speed at any frame rate.
 # frame_rate_motion_fix = true
 
+# Runs the game logic 30 times per second, as on the console, and blends the frames in between (experimental).
+# logic_30hz_interp = false
+
 # The button that ends a movie: "off", "start", "a" or "start_or_a".
 # movie_skip_button = "off"
 
