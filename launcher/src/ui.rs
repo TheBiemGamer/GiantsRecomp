@@ -6,7 +6,7 @@ use crate::progress::{Progress, Snapshot};
 use crate::settings::{self, SETTINGS};
 use crate::toolchain::Toolchain;
 use crate::{hw, music};
-use iced::widget::{Space, button, checkbox, column, container, image, pick_list, progress_bar, row, scrollable, slider, stack, text, toggler};
+use iced::widget::{Space, button, checkbox, column, container, image, pick_list, progress_bar, row, scrollable, slider, stack, text, text_input, toggler};
 use iced::{Alignment, Border, Color, Element, Length, Padding, Subscription, Task, Theme};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -56,7 +56,17 @@ enum Section {
 enum Screen {
     Setup(Step),
     Home,
+    Profiles,
     Settings(Section),
+}
+
+/// The form open on the Profiles screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Edit {
+    New,
+    Rename,
+    Duplicate,
+    Delete,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,6 +106,11 @@ enum Message {
     Tick,
     SetSetting(usize, String),
     Profile(String),
+    PickProfile(String),
+    EditProfile(Option<Edit>),
+    ProfileName(String),
+    SaveProfile,
+    BackupProfile,
     Channel(Channel),
     Theme(ThemeChoice),
     Music(bool),
@@ -182,6 +197,10 @@ struct App {
     autopilot: Option<Autopilot>,
     /// Saves from the version before the launcher, offered once.
     old_saves: Option<PathBuf>,
+    /// The profile shown on the Profiles screen, and its open form with the typed name.
+    picked: String,
+    edit: Option<Edit>,
+    name_input: String,
 }
 
 fn first_page() -> &'static str {
@@ -237,6 +256,9 @@ impl App {
                 pending: None,
             }),
             old_saves: None,
+            picked: cfg.profile.clone(),
+            edit: None,
+            name_input: String::new(),
             paths,
             cfg,
         };
@@ -249,6 +271,11 @@ impl App {
         }
         app.refresh_checks();
         app.reload_values();
+        // The profiles tour needs no disc, and must not download the music tools or check for updates.
+        if let Some(a) = app.autopilot.as_mut().filter(|a| a.disc.as_os_str() == "profiles") {
+            a.stage = 30;
+            return (app, Task::none());
+        }
         let mut tasks = vec![app.load_art(), app.after_import()];
         if app.cfg.installed_version.is_some() {
             tasks.push(app.check_update_task());
@@ -364,13 +391,11 @@ impl App {
     }
 
     fn profiles(&self) -> Vec<String> {
-        let mut out: Vec<String> = std::fs::read_dir(self.paths.profiles())
-            .map(|rd| rd.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().to_string()).collect())
-            .unwrap_or_default();
+        let mut out = crate::profiles::list(&self.paths);
         if !out.contains(&self.cfg.profile) {
             out.push(self.cfg.profile.clone());
+            out.sort_by_key(|n| n.to_lowercase());
         }
-        out.sort();
         out
     }
 
@@ -453,6 +478,10 @@ impl App {
                 }
                 self.confirm_uninstall = false;
                 self.message = None;
+                if s == Screen::Profiles {
+                    self.picked = self.cfg.profile.clone();
+                    self.edit = None;
+                }
                 self.screen = s;
             }
             Message::Place(p) => self.place = Some(p),
@@ -548,6 +577,54 @@ impl App {
                     self.save_cfg();
                     self.reload_values();
                 }
+            }
+            Message::PickProfile(name) => {
+                self.picked = name;
+                self.edit = None;
+                self.message = None;
+            }
+            Message::EditProfile(e) => {
+                self.name_input = match e {
+                    Some(Edit::Rename) => self.picked.clone(),
+                    Some(Edit::Duplicate) => format!("{} copy", self.picked),
+                    _ => String::new(),
+                };
+                self.edit = e;
+                self.message = None;
+            }
+            Message::ProfileName(t) => self.name_input = t,
+            // The game and an update both use the profile folders while they run.
+            Message::SaveProfile | Message::BackupProfile if self.job.is_some() => {}
+            Message::SaveProfile => {
+                let (paths, old, typed) = (&self.paths, self.picked.clone(), self.name_input.clone());
+                let r = match self.edit {
+                    Some(Edit::New) => crate::profiles::create(paths, &typed, self.cfg.installed_version.as_deref()).map(|n| (n.clone(), format!("Profile {n} is ready."))),
+                    Some(Edit::Rename) => crate::profiles::rename(paths, &old, &typed).map(|n| (n.clone(), format!("{old} is now called {n}."))),
+                    Some(Edit::Duplicate) => crate::profiles::duplicate(paths, &old, &typed).map(|n| (n.clone(), format!("Copied {old} to {n}, with its saves and settings."))),
+                    Some(Edit::Delete) if old == self.cfg.profile => Err("Choose another profile to play with first.".into()),
+                    Some(Edit::Delete) => crate::profiles::delete(paths, &old).map(|b| {
+                        (self.cfg.profile.clone(), format!("{old} was deleted. It is in the backup folder as \"{}\".", folder_name(&b)))
+                    }),
+                    None => return Task::none(),
+                };
+                match r {
+                    Ok((name, m)) => {
+                        if self.edit == Some(Edit::Rename) && old == self.cfg.profile {
+                            self.cfg.profile = name.clone();
+                            self.save_cfg();
+                        }
+                        self.picked = name;
+                        self.edit = None;
+                        self.message = Some((true, m));
+                    }
+                    Err(e) => self.message = Some((false, e)),
+                }
+            }
+            Message::BackupProfile => {
+                self.message = Some(match crate::profiles::backup(&self.paths, &self.picked) {
+                    Ok(b) => (true, format!("Backed up. It is in the backup folder as \"{}\".", folder_name(&b))),
+                    Err(e) => (false, e),
+                });
             }
             Message::Channel(c) => {
                 self.cfg.channel = c;
@@ -814,7 +891,59 @@ impl App {
                 let _ = self.update(Message::Uninstall);
                 return self.shot("14-settings-remove");
             }
-            19 | 101.. => return iced::exit(),
+            // GIANTSRECOMP_AUTOPILOT=profiles starts here, on Home with profiles "default" and "Kids".
+            30 => {
+                let _ = self.update(Message::Go(Screen::Profiles));
+                return self.shot("launch3_01-profiles");
+            }
+            31 => {
+                let _ = self.update(Message::PickProfile("Kids".into()));
+                return self.shot("launch3_02-picked");
+            }
+            32 => {
+                let _ = self.update(Message::EditProfile(Some(Edit::New)));
+                let _ = self.update(Message::ProfileName("kids".into()));
+                let _ = self.update(Message::SaveProfile);
+                return self.shot("launch3_03-new-taken");
+            }
+            33 => {
+                let _ = self.update(Message::ProfileName("Sam: 2".into()));
+                let _ = self.update(Message::SaveProfile);
+                return self.shot("launch3_04-new-bad-char");
+            }
+            34 => {
+                let _ = self.update(Message::PickProfile("Kids".into()));
+                let _ = self.update(Message::EditProfile(Some(Edit::Duplicate)));
+                return self.shot("launch3_05-duplicate");
+            }
+            35 => {
+                let _ = self.update(Message::SaveProfile);
+                return self.shot("launch3_06-duplicated");
+            }
+            36 => {
+                let _ = self.update(Message::EditProfile(Some(Edit::Delete)));
+                return self.shot("launch3_07-delete");
+            }
+            37 => {
+                let _ = self.update(Message::SaveProfile);
+                return self.shot("launch3_08-deleted");
+            }
+            38 => {
+                let _ = self.update(Message::PickProfile("Kids".into()));
+                let _ = self.update(Message::BackupProfile);
+                return self.shot("launch3_09-backed-up");
+            }
+            39 => {
+                let _ = self.update(Message::Go(Screen::Home));
+                return self.shot("launch3_10-home");
+            }
+            40 => {
+                let _ = self.update(Message::Theme(ThemeChoice::Light));
+                let _ = self.update(Message::Go(Screen::Profiles));
+                let _ = self.update(Message::PickProfile("Kids".into()));
+                return self.shot("launch3_11-profiles-light");
+            }
+            19 | 41 | 101.. => return iced::exit(),
             100 => next(self),
             _ => {}
         }
@@ -826,6 +955,7 @@ impl App {
         let body = match self.screen {
             Screen::Setup(step) => self.setup(p, step),
             Screen::Home => self.home(p),
+            Screen::Profiles => self.profiles_screen(p),
             Screen::Settings(s) => self.settings(p, s),
         };
         let page = column![self.top_bar(p), body].height(Length::Fill);
@@ -856,6 +986,7 @@ impl App {
             bar = bar.push(Space::new().width(28)).push(
                 row![
                     tab("Play", ic::PLAY, self.screen == Screen::Home, Screen::Home),
+                    tab("Profiles", ic::USERS, self.screen == Screen::Profiles, Screen::Profiles),
                     tab("Settings", ic::SETTINGS, in_settings, Screen::Settings(Section::Game(first_page()))),
                 ]
                 .spacing(6),
@@ -1439,7 +1570,8 @@ impl App {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        let actions = row![play, column![text("PROFILE").font(XBOLD).size(13).color(p.on_sky_muted), profile].spacing(4)].spacing(24).align_y(Alignment::End);
+        let manage = button(icon(ic::USERS, 18, p.text)).padding(14).on_press(Message::Go(Screen::Profiles)).style(look::second(p));
+        let actions = row![play, column![text("PROFILE").font(XBOLD).size(13).color(p.on_sky_muted), row![profile, manage].spacing(6)].spacing(4)].spacing(24).align_y(Alignment::End);
         // The hero shows the art from the player's disc; without it, a plain sky card keeps the space calm.
         let hero: El = match &self.hero {
             Some(h) => image(h.clone()).width(Length::Fill).height(Length::Fill).content_fit(iced::ContentFit::Cover).border_radius(18.0).into(),
@@ -1520,6 +1652,112 @@ impl App {
             .padding(Padding { top: 16.0, right: 32.0, bottom: 32.0, left: 40.0 })
             .height(Length::Fill)
             .into()
+    }
+
+    fn profiles_screen(&self, p: Pal) -> El<'_> {
+        let busy = self.job.is_some();
+        let mut list = column![].spacing(6);
+        for name in self.profiles() {
+            let on = name == self.picked && self.edit != Some(Edit::New);
+            let mut line = row![icon(ic::USER, 17, if on { p.on_gold } else { p.text }), text(name.clone()).font(if on { XBOLD } else { BOLD }).size(16).width(Length::Fill)]
+                .spacing(10)
+                .align_y(Alignment::Center);
+            if name == self.cfg.profile {
+                line = line.push(chip(p, p.ok, "Playing"));
+            }
+            let b = button(line).width(Length::Fill).padding([11, 14]).on_press(Message::PickProfile(name));
+            list = list.push(if on { b.style(look::gold(p)) } else { b.style(look::quiet(p, p.text)) });
+        }
+        let mut left = column![
+            text("Profiles").font(DISPLAY).size(36),
+            text("Each profile keeps its own saves, figures and game settings. Play uses the profile marked Playing.").size(15).color(p.muted),
+        ]
+        .spacing(6);
+        if let (Some((ok, m)), None) = (&self.message, self.edit) {
+            left = left.push(text(m.clone()).size(15).font(BOLD).color(if *ok { p.ok } else { p.bad }));
+        }
+        left = left
+            .push(Space::new().height(8))
+            .push(scrollable(list).spacing(6).height(Length::Fill))
+            .push(gold_small(p, "New profile", ic::USERS, (!busy).then_some(Message::EditProfile(Some(Edit::New)))));
+        let left = container(left.spacing(10)).padding(28).width(Length::Fill).height(Length::Fill).style(move |_| look::panel(p));
+
+        let name = self.picked.clone();
+        let active = name == self.cfg.profile;
+        let wide = |label: &'static str, ico: char, on: Option<Message>| -> El<'static> {
+            button(container(row![icon(ico, 16, p.text), text(label).font(BOLD).size(15)].spacing(8).align_y(Alignment::Center)).center_x(Length::Fill))
+                .width(Length::Fill)
+                .padding([10, 16])
+                .on_press_maybe(on)
+                .style(look::second(p))
+                .into()
+        };
+        let idle = |m: Message| (!busy).then_some(m);
+        let (title, body): (String, El) = match self.edit {
+            Some(Edit::Delete) => (
+                name.clone(),
+                column![
+                    text(format!("Delete {name}?")).font(BOLD).size(16),
+                    text("It moves to the backup folder with its saves, so you can get it back later.").size(14).color(p.muted),
+                    row![danger_btn(p, "Delete", Message::SaveProfile), second_btn(p, "Keep it", ic::X, Some(Message::EditProfile(None)))].spacing(10),
+                ]
+                .spacing(14)
+                .into(),
+            ),
+            Some(e) => {
+                let (title, label, help, ok) = match e {
+                    Edit::New => ("New profile".to_string(), "Name", "It starts with no saves and the default settings.", "Create"),
+                    Edit::Rename => (name.clone(), "New name", "Saves and settings stay with it.", "Rename"),
+                    _ => (name.clone(), "Name of the copy", "The copy gets the saves, figures and settings of this profile.", "Copy"),
+                };
+                let input = text_input("For example: Kids", &self.name_input)
+                    .on_input(Message::ProfileName)
+                    .on_submit(Message::SaveProfile)
+                    .padding([11, 14])
+                    .size(16)
+                    .style(move |_, _| text_input::Style {
+                        background: p.second.into(),
+                        border: Border { radius: 12.0.into(), width: 2.0, color: p.panel_edge },
+                        icon: p.muted,
+                        placeholder: p.muted,
+                        value: p.text,
+                        selection: Color { a: 0.4, ..p.gold },
+                    });
+                let mut form = column![text(label).font(XBOLD).size(16), text(help).size(14).color(p.muted), input].spacing(8);
+                if let Some((ok, m)) = &self.message {
+                    form = form.push(text(m.clone()).size(14).font(BOLD).color(if *ok { p.ok } else { p.bad }));
+                }
+                form = form.push(Space::new().height(6)).push(row![gold_small(p, ok, ic::CHECK, idle(Message::SaveProfile)), second_btn(p, "Cancel", ic::X, Some(Message::EditProfile(None)))].spacing(10));
+                (title, form.into())
+            }
+            None => {
+                let mut body = column![status_row(
+                    p,
+                    ic::PLAY,
+                    "Play",
+                    if active { "Play starts with this profile.".into() } else { "Not in use now.".into() },
+                    if active { St::Ok } else { St::Wait },
+                )]
+                .spacing(10);
+                if busy {
+                    body = body.push(note(p, ic::INFO, "Profiles can't change while the game or an update runs."));
+                }
+                body = body
+                    .push(Space::new().height(Length::Fill))
+                    .push(gold_btn(p, "Play with this profile", ic::PLAY, 16.0, (!active).then(|| idle(Message::Profile(name.clone()))).flatten()))
+                    .push(wide("Rename", ic::WRENCH, idle(Message::EditProfile(Some(Edit::Rename)))))
+                    .push(wide("Duplicate", ic::COPY, idle(Message::EditProfile(Some(Edit::Duplicate)))))
+                    .push(wide("Back up now", ic::SHIELD, idle(Message::BackupProfile)))
+                    .push(wide("Open folder", ic::FOLDER_OPEN, Some(Message::Open(self.paths.profile(&name)))))
+                    .push(wide("Delete", ic::TRASH, (!active).then(|| idle(Message::EditProfile(Some(Edit::Delete)))).flatten()));
+                if active {
+                    body = body.push(note(p, ic::INFO, "To delete it, play with another profile first."));
+                }
+                body = body.push(container(link(p, "Open the backup folder", Some(Message::Open(self.paths.profile_backups())))).center_x(Length::Fill));
+                (name.clone(), body.into())
+            }
+        };
+        row![left, banner_panel(p, title, body)].spacing(24).padding(Padding { top: 16.0, right: 32.0, bottom: 32.0, left: 32.0 }).height(Length::Fill).into()
     }
 
     fn settings(&self, p: Pal, section_now: Section) -> El<'_> {
@@ -1719,14 +1957,9 @@ impl App {
         } else if self.confirm_uninstall {
             column![
                 text("Remove the built game, the copied game files, the music, the downloads, the backups and the logs?").font(BOLD).size(16),
-                tick(p, self.delete_profiles, "Also delete profiles (saves and settings)", Message::DeleteProfiles),
+                tick(p, self.delete_profiles, "Also delete profiles and their backups (saves and settings)", Message::DeleteProfiles),
                 row![
-                    button(text("Remove GiantsRecomp").font(XBOLD).size(15)).padding([10, 18]).on_press(Message::ConfirmUninstall).style(move |_, _| button::Style {
-                        background: Some(p.bad.into()),
-                        text_color: if p.dark { p.on_ok } else { Color::WHITE },
-                        border: Border { radius: 14.0.into(), ..Border::default() },
-                        ..Default::default()
-                    }),
+                    danger_btn(p, "Remove GiantsRecomp", Message::ConfirmUninstall),
                     second_btn(p, "Keep it", ic::X, Some(Message::CancelUninstall)),
                 ]
                 .spacing(10),
@@ -1739,6 +1972,10 @@ impl App {
         // scrollable stretches its direct child to the viewport; the column keeps the panel at its own height.
         column![container(body).padding(16).width(Length::Fill).style(move |_| look::panel_rim(p, p.bad))].into()
     }
+}
+
+fn folder_name(p: &std::path::Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
 }
 
 fn ago(t: u64) -> String {
@@ -1897,8 +2134,8 @@ fn status_row(p: Pal, ico: char, label: &'static str, value: String, st: St) -> 
 }
 
 /// A panel with a gold title band on top, like the game's menu boxes.
-fn banner_panel<'a>(p: Pal, title: &'static str, body: El<'a>) -> El<'a> {
-    let band = container(text(title).font(DISPLAY).size(28).color(p.on_gold)).padding([10, 24]).width(Length::Fill).style(move |_| look::band(p));
+fn banner_panel<'a>(p: Pal, title: impl Into<String>, body: El<'a>) -> El<'a> {
+    let band = container(text(title.into()).font(DISPLAY).size(28).color(p.on_gold)).padding([10, 24]).width(Length::Fill).style(move |_| look::band(p));
     container(column![band, container(body).padding(Padding { top: 20.0, right: 24.0, bottom: 24.0, left: 24.0 }).height(Length::Fill)])
         .padding(2)
         .width(380)
@@ -1919,6 +2156,19 @@ fn gold_small(p: Pal, label: &'static str, ico: char, on: Option<Message>) -> El
 
 fn second_btn(p: Pal, label: &'static str, ico: char, on: Option<Message>) -> button::Button<'static, Message> {
     button(row![icon(ico, 16, p.text), text(label).font(BOLD).size(15)].spacing(8).align_y(Alignment::Center)).padding([9, 16]).on_press_maybe(on).style(look::second(p))
+}
+
+fn danger_btn(p: Pal, label: &'static str, on: Message) -> El<'static> {
+    button(text(label).font(XBOLD).size(15))
+        .padding([10, 18])
+        .on_press(on)
+        .style(move |_, _| button::Style {
+            background: Some(p.bad.into()),
+            text_color: if p.dark { p.on_ok } else { Color::WHITE },
+            border: Border { radius: 14.0.into(), ..Border::default() },
+            ..Default::default()
+        })
+        .into()
 }
 
 fn tick(p: Pal, on: bool, label: &'static str, msg: fn(bool) -> Message) -> El<'static> {

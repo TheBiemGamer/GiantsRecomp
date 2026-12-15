@@ -28,6 +28,7 @@ impl Paths {
     pub fn game(&self) -> PathBuf { self.root.join("data").join("game") }
     pub fn profiles(&self) -> PathBuf { self.root.join("data").join("profiles") }
     pub fn profile(&self, name: &str) -> PathBuf { self.profiles().join(name) }
+    pub fn profile_backups(&self) -> PathBuf { self.root.join("data").join("profile-backups") }
     pub fn versions(&self) -> PathBuf { self.root.join("data").join("versions") }
     pub fn version(&self, v: &str) -> PathBuf { self.versions().join(v) }
     pub fn music(&self) -> PathBuf { self.root.join("data").join("music") }
@@ -39,7 +40,7 @@ impl Paths {
     pub fn logs(&self) -> PathBuf { self.root.join("logs") }
 
     pub fn ensure(&self) -> std::io::Result<()> {
-        for d in [self.game(), self.profiles(), self.versions(), self.cache(), self.save_backups(), self.logs()] {
+        for d in [self.game(), self.profiles(), self.profile_backups(), self.versions(), self.cache(), self.save_backups(), self.logs()] {
             std::fs::create_dir_all(d)?;
         }
         Ok(())
