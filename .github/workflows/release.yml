@@ -103,18 +103,36 @@ jobs:
         # SDL3 is built into the kit; its X11, Wayland and audio backends need these headers.
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config zstd g++-12 libusb-1.0-0-dev libudev-dev \
+          sudo apt-get install -y --no-install-recommends pkg-config zstd ccache g++-12 libusb-1.0-0-dev libudev-dev \
             libx11-dev libx11-xcb-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
             libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev libdbus-1-dev \
             libasound2-dev libpulse-dev libpipewire-0.3-dev
       - name: Pinned toolchain
         run: rel/tools/release/ci_toolchain.sh linux "$RUNNER_TEMP/tc" >> "$GITHUB_PATH"
+      - name: ccache key
+        # Objects are reused while the pinned toolchain and the SDK commit stay the same; game commits only add entries.
+        id: cc
+        run: echo "prefix=ccache-linux-${{ hashFiles('rel/launcher/toolchain.toml') }}-$(git -C game rev-parse HEAD:thirdparty/rexglue-sdk)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ${{ steps.cc.outputs.prefix }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.cc.outputs.prefix }}-
+            ccache-linux-${{ hashFiles('rel/launcher/toolchain.toml') }}-
       - name: Build kit
         env:
           KIT_SRC: ${{ github.workspace }}/game
           VERSION: ${{ needs.prepare.outputs.version }}
           JOBS: "4"
-        run: rel/tools/release/make_kit.sh "$VERSION" "$GITHUB_WORKSPACE/out"
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          CCACHE_MAXSIZE: 2G
+          # The toolchain is unpacked fresh on each run; its pinned hashes identify the compiler instead of file times.
+          CCACHE_COMPILERCHECK: string:${{ hashFiles('rel/launcher/toolchain.toml') }}
+        run: |
+          ccache -z
+          rel/tools/release/make_kit.sh "$VERSION" "$GITHUB_WORKSPACE/out"
+          ccache -s
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kit-linux
@@ -145,12 +163,38 @@ jobs:
           command -v zstd >/dev/null || choco install -y --no-progress zstandard
           rel/tools/release/ci_toolchain.sh windows "$RUNNER_TEMP/tc" > dirs.txt
           while read -r d; do cygpath -w "$d"; done < dirs.txt >> "$GITHUB_PATH"
+      - name: ccache
+        # ccache release from github.com/ccache/ccache, checked against its SHA-256.
+        run: |
+          t="$(cd "$RUNNER_TEMP" && pwd)"
+          curl -fsSL --retry 3 -o "$t/ccache.zip" https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-windows-x86_64.zip
+          echo "e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e  $t/ccache.zip" | sha256sum -c --quiet
+          7z x -y -bd -o"$t" "$t/ccache.zip" >/dev/null
+          cygpath -w "$t/ccache-4.14.4-windows-x86_64" >> "$GITHUB_PATH"
+      - name: ccache key
+        # Objects are reused while the pinned toolchain and the SDK commit stay the same; game commits only add entries.
+        id: cc
+        run: echo "prefix=ccache-windows-${{ hashFiles('rel/launcher/toolchain.toml') }}-$(git -C game rev-parse HEAD:thirdparty/rexglue-sdk)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ${{ steps.cc.outputs.prefix }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.cc.outputs.prefix }}-
+            ccache-windows-${{ hashFiles('rel/launcher/toolchain.toml') }}-
       - name: Build kit
         env:
           KIT_SRC: ${{ github.workspace }}/game
           VERSION: ${{ needs.prepare.outputs.version }}
           JOBS: "4"
-        run: rel/tools/release/make_kit.sh "$VERSION" "$GITHUB_WORKSPACE/out"
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          CCACHE_MAXSIZE: 2G
+          # The toolchain is unpacked fresh on each run; its pinned hashes identify the compiler instead of file times.
+          CCACHE_COMPILERCHECK: string:${{ hashFiles('rel/launcher/toolchain.toml') }}
+        run: |
+          ccache -z
+          rel/tools/release/make_kit.sh "$VERSION" "$GITHUB_WORKSPACE/out"
+          ccache -s
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: kit-windows
@@ -169,6 +213,9 @@ jobs:
           submodules: true
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: launcher
       - run: tools/release/make_appimage.sh out
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -188,6 +235,9 @@ jobs:
           # build.rs reads the settings' cvars from the SDK and portal sources.
           submodules: true
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: launcher
       - run: cargo build --release --manifest-path launcher/Cargo.toml
       - run: mkdir -p out && cp launcher/target/release/giantsrecomp-launcher.exe out/GiantsRecomp-Launcher.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
