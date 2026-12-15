@@ -150,7 +150,9 @@ The banks have no loop points, so rodio loops the whole file. Each track was pic
 
 Each archive is an IGA v8 archive. The launcher finds each sound by its name in the archive's name table and copies the uncompressed FSB5 bank (XMA2, 48 kHz stereo) to `cache/music/`. The pinned `vgmstream-cli` converts the bank to WAV. rodio plays the chosen track in a loop on its own thread. The music stops while the game runs. Without a sound device the launcher stays silent.
 
-Settings › Music and look turns the music on or off and sets the track and the volume. The default volume is 20 %. `launcher.toml` saves the choices as `music`, `music_track` (the file name without `.wav`) and `music_volume`. The music chip in the header turns the music on or off.
+Settings › Music and look turns the music on or off and sets the track and the volume. The default volume is 20 %. `launcher.toml` saves the choices as `music`, `music_track` and `music_volume`. `music_track` is the file name without `.wav`, or `shuffle`.
+
+**Shuffle** plays each converted track once, then a random other one; the same track never plays twice in a row. The music chip in the header turns the music on or off. The arrow next to it skips: in Shuffle to another random track, otherwise to the next track in the list, which then becomes the saved choice.
 
 `--headless music` runs the conversion without a window.
 

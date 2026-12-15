@@ -366,15 +366,26 @@ fn svg_points(d: &str) -> Vec<(f32, f32)> {
     out
 }
 
-/// The GitHub mark as RGBA pixels in one colour, with 4x4 supersampled edges.
+/// The GitHub mark as RGBA pixels in one colour.
 pub fn github_mark(c: Color, size: u32) -> Vec<u8> {
-    let pts = svg_points(GITHUB_MARK);
+    fill_polys(&[svg_points(GITHUB_MARK)], c, size)
+}
+
+/// A "next track" sign (a triangle and a bar) as RGBA pixels in one colour.
+pub fn skip_icon(c: Color, size: u32) -> Vec<u8> {
+    fill_polys(&[vec![(3.0, 2.5), (11.0, 8.0), (3.0, 13.5)], vec![(11.5, 2.5), (13.5, 2.5), (13.5, 13.5), (11.5, 13.5)]], c, size)
+}
+
+/// Fills polygons in a 16x16 unit box (even-odd), with 4x4 supersampled edges.
+fn fill_polys(polys: &[Vec<(f32, f32)>], c: Color, size: u32) -> Vec<u8> {
     let inside = |x: f32, y: f32| {
         let mut odd = false;
-        for i in 0..pts.len() {
-            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-            if (a.1 > y) != (b.1 > y) && x < a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0) {
-                odd = !odd;
+        for pts in polys {
+            for i in 0..pts.len() {
+                let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+                if (a.1 > y) != (b.1 > y) && x < a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0) {
+                    odd = !odd;
+                }
             }
         }
         odd

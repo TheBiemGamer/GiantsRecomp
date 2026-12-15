@@ -101,6 +101,7 @@ enum Message {
     Music(bool),
     Volume(f32),
     Track(TrackChoice),
+    NextTrack,
     MusicReady(Result<(), String>),
     ConvertMusic,
     InstallUser,
@@ -132,7 +133,7 @@ struct TrackChoice(&'static str);
 
 impl std::fmt::Display for TrackChoice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(music::track(self.0).name)
+        f.write_str(if self.0 == music::SHUFFLE { "Shuffle" } else { music::track(self.0).name })
     }
 }
 
@@ -167,6 +168,10 @@ struct App {
     backs: [image::Handle; 2],
     /// The GitHub mark for the sky (light, dark), then for panels (light, dark).
     github: [image::Handle; 4],
+    /// The "next track" sign for the light and dark music chip.
+    skip: [image::Handle; 2],
+    /// Track ids in the order given to the music thread for shuffle.
+    shuffle_ids: Vec<&'static str>,
     tc_ready: bool,
     /// None where no access rule is needed (Windows).
     portal: Option<Portal>,
@@ -214,6 +219,8 @@ impl App {
             hero: None,
             icon: None,
             backs: [look::LIGHT, look::DARK].map(|p| image::Handle::from_rgba(1280, 800, look::backdrop(p, look::Backdrop::Ridges, 1280, 800))),
+            skip: [look::LIGHT.text, look::DARK.text].map(|c| image::Handle::from_rgba(32, 32, look::skip_icon(c, 32))),
+            shuffle_ids: vec![],
             github: [look::LIGHT.on_sky, look::DARK.on_sky, look::LIGHT.text, look::DARK.text].map(|c| image::Handle::from_rgba(40, 40, look::github_mark(c, 40))),
             tc_ready: Toolchain::for_paths(&paths).ready(),
             portal: None,
@@ -260,6 +267,9 @@ impl App {
     fn subscription(&self) -> Subscription<Message> {
         if self.job.is_some() || self.autopilot.is_some() {
             iced::time::every(Duration::from_millis(100)).map(|_| Message::Tick)
+        } else if self.music_playing && self.shuffling() {
+            // Shuffle moves on by itself; this keeps the track name in the header current.
+            iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick)
         } else {
             Subscription::none()
         }
@@ -291,8 +301,25 @@ impl App {
         )
     }
 
+    fn shuffling(&self) -> bool {
+        self.cfg.music_track == music::SHUFFLE
+    }
+
+    /// Ids of the tracks converted so far, in the Track list's order.
+    fn ready_ids(&self) -> Vec<&'static str> {
+        music::TRACKS.iter().map(|t| t.id).filter(|id| music::wav(&self.paths, id).is_file()).collect()
+    }
+
     fn track_ready(&self) -> bool {
-        music::wav(&self.paths, &self.cfg.music_track).is_file()
+        if self.shuffling() { !self.ready_ids().is_empty() } else { music::wav(&self.paths, &self.cfg.music_track).is_file() }
+    }
+
+    /// The name of the track that plays now.
+    fn track_name(&self) -> &'static str {
+        if !self.shuffling() {
+            return music::track(&self.cfg.music_track).name;
+        }
+        self.shuffle_ids.get(self.music.current()).map(|id| music::track(id).name).unwrap_or("Shuffle")
     }
 
     /// Plays the chosen track when it is on and ready, and stops it while the game runs.
@@ -300,7 +327,12 @@ impl App {
         let want = self.cfg.music && self.track_ready() && !self.job.as_ref().is_some_and(|j| j.kind == JobKind::Play);
         if want && !self.music_playing {
             self.music.volume(self.cfg.music_volume);
-            self.music.play(music::wav(&self.paths, &self.cfg.music_track));
+            if self.shuffling() {
+                self.shuffle_ids = self.ready_ids();
+                self.music.shuffle(self.shuffle_ids.iter().map(|id| music::wav(&self.paths, id)).collect());
+            } else {
+                self.music.play(music::wav(&self.paths, &self.cfg.music_track));
+            }
         } else if !want && self.music_playing {
             self.music.stop();
         }
@@ -546,6 +578,17 @@ impl App {
                 self.music_playing = false;
                 self.sync_music();
             }
+            Message::NextTrack => {
+                if self.shuffling() {
+                    self.music.next();
+                } else {
+                    // One track: move the choice to the next converted track and keep it.
+                    let ids = self.ready_ids();
+                    if let Some(i) = ids.iter().position(|id| *id == music::track(&self.cfg.music_track).id) {
+                        return self.update(Message::Track(TrackChoice(ids[(i + 1) % ids.len()])));
+                    }
+                }
+            }
             Message::ConvertMusic => return self.after_import(),
             Message::MusicReady(r) => {
                 self.music_busy = false;
@@ -754,19 +797,24 @@ impl App {
             }
             15 => {
                 let _ = self.update(Message::Go(Screen::Settings(Section::Music)));
-                let _ = self.update(Message::Track(TrackChoice("ship")));
+                let _ = self.update(Message::Track(TrackChoice(music::SHUFFLE)));
                 return self.shot("12-settings-music");
             }
+            // The header chip after the arrow skipped to another shuffled track.
             16 => {
+                let _ = self.update(Message::NextTrack);
+                return self.shot("12b-music-next");
+            }
+            17 => {
                 let _ = self.update(Message::Go(Screen::Settings(Section::About)));
                 return self.shot("13-settings-about");
             }
-            17 => {
+            18 => {
                 let _ = self.update(Message::Go(Screen::Settings(Section::Remove)));
                 let _ = self.update(Message::Uninstall);
                 return self.shot("14-settings-remove");
             }
-            18 | 101.. => return iced::exit(),
+            19 | 101.. => return iced::exit(),
             100 => next(self),
             _ => {}
         }
@@ -815,17 +863,19 @@ impl App {
         }
         let ready = self.track_ready();
         let (label, on) = if !self.cfg.game_imported {
-            ("Music after the disc step", false)
+            ("Music after the disc step".to_string(), false)
         } else if self.music_busy && !ready {
-            ("Getting the music ready…", false)
+            ("Getting the music ready…".to_string(), false)
         } else if !ready {
-            ("No menu music", false)
+            ("No menu music".to_string(), false)
         } else if self.running(JobKind::Play).is_some() {
-            ("Music paused while you play", false)
+            ("Music paused while you play".to_string(), false)
+        } else if self.cfg.music && self.shuffling() {
+            (format!("Shuffle · {}", self.track_name()), true)
         } else if self.cfg.music {
-            (music::track(&self.cfg.music_track).name, true)
+            (self.track_name().to_string(), true)
         } else {
-            ("Music off", false)
+            ("Music off".to_string(), false)
         };
         let chip = button(
             row![icon(if on { ic::MUSIC } else { ic::MUTE }, 16, if on { p.text } else { p.muted }), text(label).size(14).font(BOLD).color(if on { p.text } else { p.muted })]
@@ -839,6 +889,15 @@ impl App {
             border: Border { radius: 20.0.into(), width: 2.0, color: p.panel_edge },
             ..Default::default()
         });
+        let next = button(image(self.skip[p.dark as usize].clone()).width(14).height(14).opacity(if on { 1.0_f32 } else { 0.4 }))
+            .padding(10)
+            .on_press_maybe((on && self.music_playing).then_some(Message::NextTrack))
+            .style(move |_, s| button::Style {
+                background: Some(Color { a: if matches!(s, button::Status::Hovered) { 1.0 } else { 0.85 }, ..p.panel }.into()),
+                border: Border { radius: 20.0.into(), width: 2.0, color: p.panel_edge },
+                ..Default::default()
+            });
+        let chip = row![chip, next].spacing(4).align_y(Alignment::Center);
         let version = if setup {
             "Setup".to_string()
         } else {
@@ -1588,12 +1647,14 @@ impl App {
         ]
         .spacing(10)
         .align_y(Alignment::Center);
-        let tracks: Vec<TrackChoice> = music::TRACKS.iter().map(|t| TrackChoice(t.id)).collect();
-        let pick = pick_list(tracks, Some(TrackChoice(music::track(&self.cfg.music_track).id)), Message::Track);
+        let mut tracks: Vec<TrackChoice> = music::TRACKS.iter().map(|t| TrackChoice(t.id)).collect();
+        tracks.push(TrackChoice(music::SHUFFLE));
+        let chosen = if self.shuffling() { music::SHUFFLE } else { music::track(&self.cfg.music_track).id };
+        let pick = pick_list(tracks, Some(TrackChoice(chosen)), Message::Track);
         let mut rows = column![
             src,
             setting(p, "Menu music", "Plays while the launcher is open. Stops when the game starts.", switch(p, self.cfg.music, Message::Music)),
-            setting(p, "Track", "Music from the game. Each one loops.", choice_style(pick, p)),
+            setting(p, "Track", "One track on repeat, or Shuffle for all of them in random order. The arrow at the top skips to the next one.", choice_style(pick, p)),
             setting(p, "Volume", "For the launcher only. The game has its own volume.", vol.into()),
         ]
         .spacing(14);
