@@ -11,6 +11,8 @@ runs of one binary give the same frames. Input goes through the control socket.
 
 --boot-timeline counts frames from boot instead (needed for the front end, which has no player).
 --free runs on the host clock, as a player does, with the input script inside the game.
+--after-lit counts frames from the first lit frame instead, so a title that fades in late under
+load still gets its shots at the same point of its animation.
 """
 import argparse
 import json
@@ -32,6 +34,9 @@ DEFAULT_FIGURE = os.path.join(common.ROOT, "out/figure.src.dump")
 # host time, so it showed on the idle frames in 2 of 3 uncapped runs (HARN4).
 LOCKSTEP_LIMIT = 1000
 LOCKSTEP_STALL_MS = 20
+# The title fades in from black (mean 0 to 1) to a mean of about 170 within 30 frames.
+LIT_MEAN = 16
+LIT_STEP = 30
 
 
 def parse_args(argv=None):
@@ -55,6 +60,10 @@ def parse_args(argv=None):
                    help="Boot the title screen instead of Level 213 (implies --boot-timeline).")
     p.add_argument("--boot-timeline", action="store_true",
                    help="Count frames and script times from boot, not from the level start.")
+    p.add_argument("--after-lit", type=int, metavar="LIMIT",
+                   help="Boot timeline only: count frames from the first lit frame (mean brightness "
+                        f"over {LIT_MEAN}, probed every {LIT_STEP} guest frames) instead of from boot. "
+                        "Fails if no frame is lit by guest frame LIMIT.")
     p.add_argument("--trace", default="",
                    help="first:last timeline frames at which to log the player position every "
                         "frame, into trace.json; finds the first frame where two runs part.")
@@ -103,6 +112,20 @@ def level_start(ctl, fps, pin_rng=True):
         ctl.run_to(ctl.cmd("status")["frame"] + 30)
 
 
+def first_lit(ctl, path, limit, free):
+    """First guest frame, in steps of LIT_STEP, whose shot is not black; None if none by limit."""
+    for f in range(LIT_STEP, limit + 1, LIT_STEP):
+        frame = ctl.run_to(f)["frame"]
+        ctl.cmd(f"shot {path}")
+        if free:
+            ctl.cmd("resume")
+        rgb = common.read_ppm(path)[2]
+        os.remove(path)
+        if sum(rgb) / len(rgb) > LIT_MEAN:
+            return frame
+    return None
+
+
 def main(argv=None):
     a = parse_args(argv)
     out = common.fresh_dir(os.path.abspath(a.out))
@@ -113,6 +136,8 @@ def main(argv=None):
     args = [f"--harness_socket={sock}", f"--harness_fps={a.fps}", f"--user_data_root={user}",
             f"--cache_root={os.path.join(common.ROOT, 'out/shader-cache')}"]
     level = not (a.free or a.boot_timeline or a.front_end)
+    if a.after_lit and level:
+        sys.exit("--after-lit needs the boot timeline (--front-end, --boot-timeline or --free)")
     steps = parse_script(open(a.script).read().strip(), a.fps) if a.script else []
     if a.script and not level:
         script = open(a.script).read().strip()
@@ -148,6 +173,13 @@ def main(argv=None):
             base = level_start(ctl, a.fps, not a.free_rng) if level else 0
             if level:
                 timing["level_start_s"] = round(time.time() - start, 1)
+            if a.after_lit:
+                base = first_lit(ctl, os.path.join(out, "lit.ppm"), a.after_lit, a.free)
+                timing["lit_frame"] = base
+                timing["lit_s"] = round(time.time() - start, 1)
+                if base is None:
+                    print(f"no lit frame by guest frame {a.after_lit}", file=sys.stderr)
+                    frames, a.trace = [], ""
             # Events on the timeline: input changes (the pad holds until the next one) and shots.
             events, t = [], 0
             for pad, n in (steps if level else []):
@@ -176,6 +208,7 @@ def main(argv=None):
                 shot = ctl.cmd(f"shot {ppm}")
                 row = {"name": os.path.basename(ppm)[:-4] + ".png", "timeline_frame": f,
                        "frame": st["frame"], "level_start": base if level else None,
+                       "lit_frame": base if a.after_lit else None,
                        "gpu_frame": shot["gpu_frame"],
                        "guest_ticks": st.get("guest_ticks"), "stall_ticks": st.get("stall_ticks"),
                        "pad_reads": st.get("pad_reads"),
@@ -200,7 +233,7 @@ def main(argv=None):
               open(os.path.join(out, "frames.json"), "w"), indent=1)
     if trace:
         json.dump(trace, open(os.path.join(out, "trace.json"), "w"))
-    return 0 if len(rows) == len(frames) else 1
+    return 0 if rows and len(rows) == len(frames) else 1
 
 
 if __name__ == "__main__":
