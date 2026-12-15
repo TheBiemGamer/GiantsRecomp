@@ -98,7 +98,7 @@ enum class AutoOpen { kIdle, kQueued, kDone } g_auto = AutoOpen::kIdle;
 // the first grid stayed on screen without its art after the pick. 0 when we did not set it.
 uint32_t g_pause_off = 0;
 std::string g_auto_state;  // the portal state it opened in; the next state that asks for a figure opens it again
-bool g_skip_prompt = false;  // after Remove from portal the prompt stays a prompt until a figure is placed
+bool g_skip_prompt = false;  // after Remove the prompt stays a prompt until a figure is placed
 auto g_skip_t0 = std::chrono::steady_clock::time_point();
 auto g_auto_t0 = std::chrono::steady_clock::time_point();
 uint32_t g_auto_macro = 0;  // the queued "Pause Menu - Toy Collection Screen"
@@ -741,7 +741,7 @@ uint32_t NewTitleOnce(GuestCalls& g, uint32_t& title) {
   return title;
 }
 
-// The centre card's actions for player `p`'s figure: Rename (a figure in play), Remove from portal, and the
+// The centre card's actions for player `p`'s figure: Rename (a figure in play), Remove (off the portal), and the
 // other player ("Player 2: Add" when that player has no figure, else "Swap").
 bool ActionPage(GuestCalls& g, int p) {
   g_action_pages[p] = 0;
@@ -765,7 +765,7 @@ bool ActionPage(GuestCalls& g, int p) {
   for (Choice& c : made) {
     const std::u16string other = p ? u"Player 1: " : u"Player 2: ";
     const std::u16string text = c.act == Act::kRename   ? u"Rename"
-                                : c.act == Act::kRemove ? u"Remove from portal"
+                                : c.act == Act::kRemove ? u"Remove"
                                                         : other + (SlotOf(1 - p) >= 0 ? u"Swap" : u"Add");
     if (!(c.item_def = AddButton(g, g_src, page, scroll, text))) return NoPages("could not clone an action button");
     // Remove returns to play at once; Rename too, once the menus are gone; a player choice goes back to the grid.

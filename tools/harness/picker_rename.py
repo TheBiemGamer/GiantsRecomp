@@ -68,7 +68,16 @@ def type_name(word, what, pad="input"):
         time.sleep(0.5)
     check(f"{what}: typed {word!r}", all(key(c, pad) for c in word))
     shot(f"typed_{word}")
-    seek(text_starts("Done"), pad, ("up", "right"), 4)
+    # Done! sits above h-j only: up to the top row, right to h, then up.
+    for _ in range(14):
+        f = focus().lower()
+        if f.startswith("done"):
+            break
+        at = next((r for r, row in enumerate(["abcdefghij", "klmnopqrs", "tuvwxyz"]) if len(f) == 1 and f in row), 0)
+        k = "right" if at == 0 and len(f) == 1 and f in "abcdefg" else "up"
+        g.cmd(f"{pad} {k} 6")
+        time.sleep(0.6)
+    check(f"{what}: focus on Done ({focus()!r})", focus().startswith("Done"))
     g.cmd(f"{pad} a 6")
     return wait_play(10)
 

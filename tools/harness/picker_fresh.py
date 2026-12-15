@@ -234,7 +234,7 @@ shot("p2_added")
 g.cmd("input2 a 6")
 time.sleep(8)
 shot("p2_joined")
-# 10. Player 2's card: actions; Remove from portal resumes play.
+# 10. Player 2's card: actions; Remove resumes play.
 open_library()
 press("rb", 2)
 check(f"player 2's card shows Spyro ({card_text()!r})", card_text() == "P2 Spyro")
@@ -242,13 +242,13 @@ card("On the portal")
 press("a", 3)
 shot("actions_p2")
 check(f"A on the card opens its actions (page {page()[0]!r}, {options()})",
-      page()[0] == "Spyro" and options()[1:] == ["Remove from portal", "Player 1: Swap"])
+      page()[0] == "Spyro" and options()[1:] == ["Remove", "Player 1: Swap"])
 press("b", 3)
 check("B on the actions goes back to the grid", where() == "Sky2CollectionMenu_Title")
 press("a", 3)
 seek(text_starts("Remove"), keys=("right", "left"), n=3)
 press("a", 1)
-check("Remove from portal resumes play", wait_play())
+check("Remove resumes play", wait_play())
 time.sleep(6)
 shot("p2_removed")
 # 11. After Remove the prompt stays a prompt; pad 2's START > Skylanders opens the grid for player 2.
@@ -266,7 +266,7 @@ check(f"player 1's card shows Tree Rex ({card_text()!r})", card_text() == "P1 Tr
 card("On the portal")
 press("a", 3)
 shot("actions_p1")
-check(f"player 1's actions ({options()})", options() == ["Rename", "Remove from portal", "Player 2: Swap"])
+check(f"player 1's actions ({options()})", options() == ["Rename", "Remove", "Player 2: Swap"])
 seek(text_starts("Player 2"), keys=("right",), n=3)
 press("a", 3)
 check(f"Player 2: Swap goes back to the grid for player 2 (header {header()!r})",
