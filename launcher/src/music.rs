@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
 
 pub struct Track {
-    /// Saved in launcher.toml and used as the WAV name in data/music.
+    /// Saved in launcher.toml.
     pub id: &'static str,
     pub name: &'static str,
     arc: &'static str,
@@ -18,7 +18,7 @@ pub struct Track {
 pub const TRACKS: [Track; 6] = [
     Track { id: "title", name: "Title theme", arc: "level/Title.arc", sound: "mu_title_main_loop" },
     Track { id: "versus", name: "Versus theme", arc: "level/Title.arc", sound: "mu_title_pvp_loop" },
-    Track { id: "ship", name: "The Dread-Yacht", arc: "permanent/global.arc", sound: "mu_hub_straight_ahead_orchestral" },
+    Track { id: "ship", name: "The Dread-Yacht", arc: "permanent/global.arc", sound: "mu_hub_straight_ahead_synth_mockup" },
     Track { id: "arena", name: "Arena battle", arc: "permanent/global.arc", sound: "mu_arena_fight_stage1_loop" },
     Track { id: "dragon", name: "Dragon's Peak", arc: "level/Level_046_Dragon_Expansion.arc", sound: "mu_dragons_peak_puzzle_loop_fin001" },
     Track { id: "credits", name: "End credits", arc: "level/Credits_Giants.arc", sound: "mu_credits_giants" },
@@ -28,8 +28,9 @@ pub fn track(id: &str) -> &'static Track {
     TRACKS.iter().find(|t| t.id == id).unwrap_or(&TRACKS[0])
 }
 
+/// Named after the sound, so a track that switches to another sound is converted again.
 pub fn wav(paths: &Paths, id: &str) -> PathBuf {
-    paths.music().join(format!("{}.wav", track(id).id))
+    paths.music().join(format!("{}.wav", track(id).sound))
 }
 
 pub fn converted(paths: &Paths) -> bool {
@@ -92,6 +93,12 @@ pub fn convert(paths: &Paths, progress: &Progress) -> Result<(), String> {
         }
         std::fs::rename(&tmp, wav(paths, t.id)).map_err(|e| e.to_string())?;
         progress.log(format!("Menu music: {} ready", t.name));
+    }
+    // WAVs of sounds no track uses any more; one that Windows still holds open stays behind.
+    for f in std::fs::read_dir(paths.music()).map_err(|e| e.to_string())?.flatten() {
+        if f.path().extension().is_some_and(|x| x == "wav") && !TRACKS.iter().any(|t| wav(paths, t.id) == f.path()) {
+            let _ = std::fs::remove_file(f.path());
+        }
     }
     Ok(())
 }

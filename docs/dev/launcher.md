@@ -139,18 +139,22 @@ After the disc step the launcher converts six tracks from the player's game file
 
 | Track in Settings | Sound | Archive | Length | File in `data/music/` |
 |---|---|---|---|---|
-| Title theme (default) | `mu_title_main_loop` | `level/Title.arc` | 54.9 s | `title.wav` |
-| Versus theme | `mu_title_pvp_loop` | `level/Title.arc` | 54.9 s | `versus.wav` |
-| The Dread-Yacht | `mu_hub_straight_ahead_orchestral` | `permanent/global.arc` | 75.8 s | `ship.wav` |
-| Arena battle | `mu_arena_fight_stage1_loop` | `permanent/global.arc` | 26.7 s | `arena.wav` |
-| Dragon's Peak | `mu_dragons_peak_puzzle_loop_fin001` | `level/Level_046_Dragon_Expansion.arc` | 44.3 s | `dragon.wav` |
-| End credits | `mu_credits_giants` | `level/Credits_Giants.arc` | 96.3 s | `credits.wav` |
+| Title theme (default) | `mu_title_main_loop` | `level/Title.arc` | 54.9 s | `mu_title_main_loop.wav` |
+| Versus theme | `mu_title_pvp_loop` | `level/Title.arc` | 54.9 s | `mu_title_pvp_loop.wav` |
+| The Dread-Yacht | `mu_hub_straight_ahead_synth_mockup` | `permanent/global.arc` | 75.8 s | `mu_hub_straight_ahead_synth_mockup.wav` |
+| Arena battle | `mu_arena_fight_stage1_loop` | `permanent/global.arc` | 26.7 s | `mu_arena_fight_stage1_loop.wav` |
+| Dragon's Peak | `mu_dragons_peak_puzzle_loop_fin001` | `level/Level_046_Dragon_Expansion.arc` | 44.3 s | `mu_dragons_peak_puzzle_loop_fin001.wav` |
+| End credits | `mu_credits_giants` | `level/Credits_Giants.arc` | 96.3 s | `mu_credits_giants.wav` |
 
 The banks have no loop points, so rodio loops the whole file. Each track was picked for a clean seam: at the end-to-start join, the click energy is no higher than in the rest of the track. Some well-known loops failed that test, such as `mu_dragons_peak_exploration_loop_fin001` and `mu_210_explore`. The credits track has about 0.9 s of silence at the join.
 
+Each WAV is named after its sound. When a track switches to another sound, the launcher converts it again at the next start and deletes WAV files that no track uses.
+
+The Dread-Yacht has seven arrangements of one song in `permanent/global.arc`, all 75.8 s long. On the ship the game plays `synth_mockup`, despite its name: a recording of the hub fits that arrangement alone. `orchestral` is the quietest and dullest of the seven.
+
 Each archive is an IGA v8 archive. The launcher finds each sound by its name in the archive's name table and copies the uncompressed FSB5 bank (XMA2, 48 kHz stereo) to `cache/music/`. The pinned `vgmstream-cli` converts the bank to WAV. rodio plays the chosen track in a loop on its own thread. The music stops while the game runs. Without a sound device the launcher stays silent.
 
-Settings › Music and look turns the music on or off and sets the track and the volume. The default volume is 20 %. `launcher.toml` saves the choices as `music`, `music_track` and `music_volume`. `music_track` is the file name without `.wav`, or `shuffle`.
+Settings › Music and look turns the music on or off and sets the track and the volume. The default volume is 20 %. `launcher.toml` saves the choices as `music`, `music_track` and `music_volume`. `music_track` is the track id (`title`, `versus`, `ship`, `arena`, `dragon`, `credits`) or `shuffle`.
 
 **Shuffle** plays each converted track once, then a random other one; the same track never plays twice in a row. The music chip in the header turns the music on or off. The arrow next to it skips: in Shuffle to another random track, otherwise to the next track in the list, which then becomes the saved choice.
 
