@@ -49,7 +49,10 @@ void InterpProbeFrame() { g_frame++; }
 #include <rex/ppc/func.h>
 #include <cmath>
 #include <cstdlib>
+#include <map>
 #include <unordered_map>
+#include <vector>
+#include <algorithm>
 #include <rex/cvar.h>
 
 REXCVAR_DEFINE_BOOL(logic_30hz_interp, false, "Game",
@@ -58,6 +61,9 @@ REXCVAR_DEFINE_BOOL(logic_30hz_interp, false, "Game",
 REXCVAR_DEFINE_INT32(logic_interp_ratio, 2, "Debug",
                      "Frames drawn per logic step when logic_30hz_interp is on: 2 gives 30 Hz logic "
                      "at 60 FPS, 4 gives 30 Hz logic at 120 FPS.");
+REXCVAR_DEFINE_BOOL(logic_interp_pose_pass, true, "Debug",
+                    "With logic_30hz_interp, run the physics module with a zero time step on frames "
+                    "without logic, so animated models keep their pose.");
 
 namespace {
 constexpr uint32_t kRenderModule = 0x8219B3D8;
@@ -98,6 +104,56 @@ uint32_t g_mod_fn[kMaxMods] = {};
 uint64_t g_mod_frames = 0;
 }  // namespace
 
+namespace {
+// GIANTS_INTERP_AUDIT=1: what the zero-step physics pass changes. Copies the physics bodies of module 3's
+// list, their actor info and game actor, and the game's globals before the pass, compares after it.
+struct AuditRange { uint32_t addr, len; std::string label; std::vector<uint8_t> before; };
+struct AuditHit { uint64_t count = 0; uint32_t before = 0, after = 0; };
+std::map<std::string, AuditHit> g_audit;
+uint64_t g_audit_frames = 0;
+
+std::string GuestName(uint8_t* base, uint32_t info) {
+  const uint32_t p = info ? U32(base, info + 8) : 0;
+  if (!p) return "?";
+  std::string n;
+  for (uint32_t i = 0; i < 48; i++) { const char c = char(base[p + i]); if (!c) break; n += c; }
+  return n;
+}
+
+std::vector<AuditRange> AuditTake(uint8_t* base, uint32_t mod) {
+  std::vector<AuditRange> r;
+  const uint32_t lst = U32(base, mod + 8), cnt = U32(base, lst + 8), data = U32(base, lst + 20);
+  for (uint32_t i = 0; i < cnt && i < 4096; i++) {
+    const uint32_t e = U32(base, data + 4 * i), o = U32(base, e + 80);
+    const uint32_t info = o ? (U32(base, o + 112) ? U32(base, o + 112) : U32(base, o + 108)) : 0;
+    const std::string name = GuestName(base, info);
+    r.push_back({e, 0x800, "body:" + name, {}});
+    if (info) { r.push_back({info, 0x200, "info:" + name, {}}); if (U32(base, info + 0xF4)) r.push_back({U32(base, info + 0xF4), 0x800, "ga:" + name, {}}); }
+  }
+  r.push_back({0x82600000, 0x100000, "data", {}});
+  for (auto& x : r) x.before.assign(base + x.addr, base + x.addr + x.len);
+  return r;
+}
+
+void AuditCompare(uint8_t* base, const std::vector<AuditRange>& r) {
+  for (const auto& x : r)
+    for (uint32_t o = 0; o < x.len; o += 4) {
+      if (!memcmp(&x.before[o], base + x.addr + o, 4)) continue;
+      const std::string key = x.label == "data" ? fmt::format("data:{:08X}", x.addr + o) : fmt::format("{}+{:X}", x.label, o);
+      auto& h = g_audit[key];
+      h.count++;
+      h.before = rex::memory::load_and_swap<uint32_t>(&x.before[o]);
+      h.after = U32(base, x.addr + o);
+    }
+  if (++g_audit_frames % 600) return;
+  std::vector<std::pair<std::string, AuditHit>> v(g_audit.begin(), g_audit.end());
+  std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.second.count > b.second.count; });
+  REXLOG_INFO("INTERP_AUDIT frames={} keys={}", g_audit_frames, v.size());
+  for (size_t i = 0; i < v.size() && i < 120; i++)
+    REXLOG_INFO("INTERP_AUDIT {} n={} {:08X}->{:08X}", v[i].first, v[i].second.count, v[i].second.before, v[i].second.after);
+}
+}  // namespace
+
 // Module list update (engine +44 -> +32, vt+0x48): each module's per-frame call.
 REX_HOOK_RAW(sub_822C3BF0) {
   const uint32_t self = ctx.r3.u32, arg = ctx.r4.u32;
@@ -107,7 +163,7 @@ REX_HOOK_RAW(sub_822C3BF0) {
   for (int i = 0; i < n; i++) {
     const uint32_t mod = U32(base, U32(base, list + 20) + 4 * i);
     const uint32_t fn = U32(base, U32(base, mod) + 72);
-    if (!update && fn != kRenderModule && !(fn == kPhysicsModule && Mode() >= 3)) continue;
+    if (!update && fn != kRenderModule && !(fn == kPhysicsModule && Mode() >= 3 && REXCVAR_GET(logic_interp_pose_pass))) continue;
     // With GIANTS_INTERP_WATCH the snapshot also runs without the blend, to log the same data in every mode.
     static const bool watch = getenv("GIANTS_INTERP_WATCH") != nullptr;
     if (fn == kRenderModule) { if (update && (Mode() >= 3 || watch)) NodeSnapshot(base); NodeApply(base); }
@@ -115,7 +171,35 @@ REX_HOOK_RAW(sub_822C3BF0) {
     ctx.r3.u64 = mod;
     ctx.r4.u64 = arg;
     ctx.lr = 0x822C3C38;
+    static const bool audit = getenv("GIANTS_INTERP_AUDIT") != nullptr;
+    std::vector<AuditRange> ranges;
+    if (audit && fn == kPhysicsModule && !update) ranges = AuditTake(base, mod);
+    // Audit probe: GIANTS_INTERP_KEEP=<hex offsets in each physics body,...>[;<hex guest addresses,...>] puts
+    // those words back after the zero-step pass.
+    std::vector<std::pair<uint32_t, uint32_t>> keep;
+    static const auto keep_spec = [] {
+      std::pair<std::vector<uint32_t>, std::vector<uint32_t>> r;
+      const char* e = getenv("GIANTS_INTERP_KEEP");
+      if (!e) return r;
+      std::string s(e), part;
+      const size_t semi = s.find(';');
+      auto parse = [](const std::string& t, std::vector<uint32_t>& out) {
+        size_t i = 0;
+        while (i < t.size()) { size_t j = t.find(',', i); if (j == std::string::npos) j = t.size(); if (j > i) out.push_back(uint32_t(std::stoul(t.substr(i, j - i), nullptr, 16))); i = j + 1; }
+      };
+      parse(s.substr(0, semi), r.first);
+      if (semi != std::string::npos) parse(s.substr(semi + 1), r.second);
+      return r;
+    }();
+    if (fn == kPhysicsModule && !update && (!keep_spec.first.empty() || !keep_spec.second.empty())) {
+      const uint32_t blst = U32(base, mod + 8), bn = U32(base, blst + 8);
+      for (uint32_t b = 0; b < bn; b++)
+        for (uint32_t o : keep_spec.first) { const uint32_t a = U32(base, U32(base, blst + 20) + 4 * b) + o; keep.push_back({a, U32(base, a)}); }
+      for (uint32_t a : keep_spec.second) keep.push_back({a, U32(base, a)});
+    }
     rex::runtime::ResolveIndirectFunction(fn)(ctx, base);
+    for (auto [a, v] : keep) rex::memory::store_and_swap<uint32_t>(base + a, v);
+    if (!ranges.empty()) AuditCompare(base, ranges);
     if (fn == kRenderModule) NodeRestore(base);
     if (i < kMaxMods) {
       g_mod_us[i] += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
