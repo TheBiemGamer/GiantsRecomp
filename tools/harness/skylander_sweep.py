@@ -29,8 +29,7 @@ from blank_figure import blank  # noqa: E402
 ROOT = Path(common.ROOT)
 # Open ground east of Level 213's spawn: no fence within reach of a 1 s hold or walk (FPS12).
 SPOT = "10.7,43.45,-97.5"
-# The first two moves after a rate change can stand still for seconds (FPS12, Tree Rex), so two walks go first.
-WARMUP = ["w", "w"]
+# The first moves after a rate change can stand still for seconds (FPS12, Tree Rex), so walks go first (--warmup).
 VARIANT = re.compile(r"_(Legendary|Alt|Dark|Red)$")
 # Moves whose time (t_end) is the measure, not the distance: landing after a fall.
 TIME_ONLY = {"fall"}
@@ -50,12 +49,12 @@ def raw_path(out, toy, name):
     return out / "raw" / f"{toy:03d}_{name}.json"
 
 
-def complete(path, rates, moves):
+def complete(path, rates, moves, warmup):
     try:
         runs = json.load(open(path))["runs"]
     except (OSError, ValueError, KeyError):
         return False
-    return not any("error" in r for r in runs) and len(runs) == len(rates) * (len(WARMUP) + len(moves))
+    return not any("error" in r for r in runs) and len(runs) == len(rates) * (warmup + len(moves))
 
 
 def stall(extra, hz):
@@ -68,11 +67,11 @@ def measure(args, toy, name, stop):
     """One Skylander: fps_trace.py launches in a game slot, merged into one raw file."""
     out = Path(args.out)
     path = raw_path(out, toy, name)
-    if complete(path, args.rates, args.moves):
+    if complete(path, args.rates, args.moves, args.warmup):
         return f"{toy:03d} {name}: done before"
     fig = out / "figures" / f"{toy:03d}.dump"
     fig.write_bytes(blank(toy))
-    moves = ",".join(WARMUP + args.moves)
+    moves = ",".join(["w"] * args.warmup + args.moves)
     # step: one boot, every rate. real: one boot per rate, the lockstep clock at that rate.
     boots = [(30, args.rates)] if args.mode == "step" else [(r, [r]) for r in args.rates]
     runs, t0 = [], time.time()
@@ -83,7 +82,7 @@ def measure(args, toy, name, stop):
                *([f"extra={stall(args.extra, hz)}"] if args.extra or hz > 60 else [])]
         if stop.is_set():
             break
-        if complete(part, rates, args.moves):  # a boot that finished before the sweep stopped
+        if complete(part, rates, args.moves, args.warmup):  # a boot that finished before the sweep stopped
             runs += json.load(open(part))["runs"]
             continue
         with common.lock():
@@ -101,7 +100,8 @@ def measure(args, toy, name, stop):
             runs.append({"rate": hz, "error": f"no result (exit {proc.returncode}), see {part.with_suffix('.log').name}"})
     if not runs:
         return f"{toy:03d} {name}: not started"
-    json.dump({"toy": toy, "name": name, "mode": args.mode, "rates": args.rates, "moves": args.moves, "runs": runs},
+    json.dump({"toy": toy, "name": name, "mode": args.mode, "rates": args.rates, "moves": args.moves,
+               "warmup": args.warmup, "runs": runs},
               open(path, "w"))
     errs = [r["error"] for r in runs if "error" in r]
     return f"{toy:03d} {name}: {time.time() - t0:.0f} s" + (f", error: {errs[0]}" if errs else "")
@@ -112,34 +112,42 @@ UNITS = {"d": "m", "t_end": "s", "proj_t0": "s", "proj_n": "actors", "proj_range
 
 def measures(r):
     """Player travel and end time; for a p<button> hold also the actors it spawns (projectiles): time of the
-    first (start of the frame it appears in), count, mean farthest distance from where each one appears (a boomerang
-    comes back), and mean life within the trace."""
+    first (start of the frame it appears in), count, mean farthest distance from where the player stood when it
+    appeared (a boomerang comes back), and mean life within the trace."""
     held = fps_trace.held(r["move"])
     m = fps_trace.summary({**r, "move": "x"} if held else r)
     if not held:
         return m
-    t, seen = 0.0, {}  # actor -> (first time, [(step, pos)])
+    t, seen = 0.0, {}  # actor -> (first time, [(step, pos)], player position then)
     for x in r["s"]:
         for a, p in x[5].items():
-            # Level 213's wind spawns leaf actors at any time.
-            if "leaves" not in r.get("spawned", {}).get(a, "").lower():
-                seen.setdefault(a, (t, []))[1].append((x[1], p))
+            # Level 213's wind spawns leaf actors at any time, and level actors appear far away.
+            if a in seen or ("leaves" not in r.get("spawned", {}).get(a, "").lower() and math.dist(p, x[2:5]) < 10):
+                # Not from its first sample: that is a whole step of flight later, 1/30 s at 30 FPS.
+                seen.setdefault(a, (t, [], x[2:5]))[1].append((x[1], p))
         t += x[1]
     n = len(seen)
     m.update(proj_t0=min((v[0] for v in seen.values()), default=0.0), proj_n=float(n),
-             proj_range=sum(max(math.dist(v[1][0][1], p) for _, p in v[1]) for v in seen.values()) / n if n else 0.0,
+             proj_range=sum(max(math.dist(v[2], p) for _, p in v[1]) for v in seen.values()) / n if n else 0.0,
              proj_life=sum(sum(s for s, _ in v[1]) for v in seen.values()) / n if n else 0.0)
     return m
 
 
 def rows(res):
-    """Per move and rate: distance and end time, and the deviation from the first rate."""
-    n = len(WARMUP) + len(res["moves"])
+    """Per move and rate: distance and end time, and the deviation from the first rate. A rate whose last warm-up
+    walk covers less than half the first rate's is left out (the player stood frozen) and named in res["frozen"]."""
+    k = res.get("warmup", 2)
+    n = k + len(res["moves"])
     ok = [r for r in res["runs"] if "error" not in r]
     blocks = [ok[i:i + n] for i in range(0, len(ok), n)]
+    walk = [fps_trace.summary(bl[k - 1])["d"] if k and len(bl) >= k else None for bl in blocks]
+    frozen = {b for b, w in enumerate(walk) if w is not None and walk[0] and w < 0.5 * walk[0]}
+    res["frozen"] = [res["rates"][b] for b in sorted(frozen)]
     vals = {}  # (move, block index) -> summary
     for b, block in enumerate(blocks):
-        for r in block[len(WARMUP):]:
+        if b in frozen:
+            continue
+        for r in block[k:]:
             if r.get("s"):
                 vals[(r["move"], b)] = (r["rate"], measures(r))
     ref_rate = res["rates"][0]
@@ -181,6 +189,8 @@ def report(out, thr):
         res = json.load(open(p))
         allrows += rows(res)
         errors += [f"{res['toy']:03d} {res['name']}: {r['error']}" for r in res["runs"] if "error" in r]
+        errors += [f"{res['toy']:03d} {res['name']}: left out {rate} FPS, the player did not walk after the rate change"
+                   for rate in res["frozen"]]
     for r in allrows:
         r["flag"] = flagged(r, thr)
         # The repeat of the first rate moved as far as the gap itself: state, not frame rate.
@@ -212,11 +222,13 @@ def selftest():
         s = [[f, 1 / rate, dist * min(f + 1, rate) / rate, 0.0, 0.0, 0, 0, 0] for f in range(2 * rate)]
         return {"rate": rate, "move": mv, "rep": 0, "s": s, "p0": [0.0, 0.0, 0.0]}
     res = {"toy": 1, "name": "T", "rates": [30, 165, 30], "moves": ["x"],
-           "runs": [run(r, mv, d) for r, d in ((30, 1.0), (165, 1.05), (30, 1.001)) for mv in WARMUP + ["x"]]}
+           "runs": [run(r, mv, d) for r, d in ((30, 1.0), (165, 1.05), (30, 1.001)) for mv in ["w", "w", "x"]]}
     d = next(r for r in rows(res) if r["measure"] == "d")
     assert d["rate"] == 165 and abs(d["dev_pct"] - 5.0) < 0.01 and abs(d["noise_pct"] - 0.1) < 0.01, d
     assert flagged(d, 2.0) and not flagged({**d, "value": 1.02}, 2.0)
     assert [r["rate"] for r in rows(res)] == [165, 165]
+    res["runs"][4] = run(165, "w", 0.0)  # last warm-up walk at 165 stands still: that rate is left out
+    assert rows(res) == [] and res["frozen"] == [165]
     print("selftest ok")
 
 
@@ -229,6 +241,7 @@ def main():
     ap.add_argument("--rates", default="30,165,30")
     ap.add_argument("--moves", default="cam1,x,px,y,py,a,pa,b,pb,fall")
     ap.add_argument("--mode", choices=["step", "real"], default="step")
+    ap.add_argument("--warmup", type=int, default=2, help="walks before the moves at each rate")
     ap.add_argument("--jobs", type=int, default=max(1, common.slot_count() - 1), help="default: one slot left for others")
     ap.add_argument("--threshold", type=float, default=2.0)
     ap.add_argument("--timeout", type=int, default=2400, help="seconds per launch")
