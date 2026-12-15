@@ -89,7 +89,7 @@ while time.time() - t0 < 220:
     if root and where() in ("PortalPrompt_AtoJoin", "Sky2CollectionMenu_Title"):
         break
 state(f"{time.time() - t0:.0f}s prompt")
-check("the prompt opens the grid", wait_page("Sky2CollectionMenu_Title", 10) >= 0)
+check("the prompt opens the grid", wait_page("Sky2CollectionMenu_Title", 30) >= 0)
 time.sleep(2)
 create_in("Fire", "Collection_MinionIcon_105")
 time.sleep(8)

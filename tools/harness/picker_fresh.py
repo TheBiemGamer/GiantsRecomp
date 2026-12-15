@@ -126,7 +126,7 @@ while time.time() - t0 < 220:
         break
 state(f"{time.time() - t0:.0f}s prompt")
 # 1. The prompt opens the grid by itself, for player 1, with no figure.
-check("the prompt opens the grid", wait_page("Sky2CollectionMenu_Title", 10) >= 0)
+check("the prompt opens the grid", wait_page("Sky2CollectionMenu_Title", 30) >= 0)
 time.sleep(2)
 shot("grid_fresh")
 check(f"the grid is for player 1 (header {header()!r})", header().startswith("Player 1"))
@@ -139,7 +139,7 @@ shot("pause_at_prompt")
 check(f"the pause menu has one Skylanders item, focused ({page()[1]})",
       page()[1].count("Skylanders") == 1 and "Create a Skylander" not in page()[1] and focus() == "Skylanders")
 press("a", 1)
-check("A opens the grid", wait_page("Sky2CollectionMenu_Title", 6) >= 0)
+check("A opens the grid", wait_page("Sky2CollectionMenu_Title", 20) >= 0)
 time.sleep(1.5)
 # 3. Fresh install: an element without figures goes straight to creating one.
 create_in("Fire", "Collection_MinionIcon_105")

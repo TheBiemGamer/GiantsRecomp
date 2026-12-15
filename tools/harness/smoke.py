@@ -346,29 +346,29 @@ def step_walk_speed(s):
 
 
 def step_create(s):
-    """Earth's carousel ends with "+ New Skylander" (an element without figures shows the create carousel
-    itself, whose last character then gets made); A on the create carousel makes the focused character."""
+    """Earth's carousel ends with "+ New Skylander", which shows the create carousel; an element without figures
+    shows the create carousel itself. A on the create carousel makes its focused (first) character."""
     s.to_play()
     files = s.figures()
     s.pause_item("Skylanders", GRID_PAGE)
     s.grid_to("Earth")
     s.m.expect("a", CAROUSEL_PAGE)
     s.h.sleep(1)
-    options = s.m.set_items(s.m.member(s.m.page_def(), "menu options"))
+    opened = [line for line in open(s.log, errors="replace") if "portal picker: element " in line]
+    if opened and opened[-1].rstrip().endswith("figures"):
+        options = s.m.set_items(s.m.member(s.m.page_def(), "menu options"))
 
-    def focus():
-        return s.m.get(s.m.root(), "input scratch", "selection cur", "item def")
+        def focus():
+            return s.m.get(s.m.root(), "input scratch", "selection cur", "item def")
 
-    for _ in range(len(options)):
-        if focus() == options[-1]:
-            break
-        s.m.press("right", wait=20)
-    name = s.m.state()["focus_text"].lstrip("0")
-    st = s.m.press("a", wait=120)
-    if st["page"] == CAROUSEL_PAGE:
+        for _ in range(len(options)):
+            if focus() == options[-1]:
+                break
+            s.m.press("right", wait=20)
+        s.m.press("a", wait=120)
         s.h.sleep(1)
-        name = s.m.state()["focus_text"].lstrip("0")
-        s.pick_a()
+    name = s.m.state()["focus_text"].lstrip("0")
+    s.pick_a()
     s.to_play()
     s.h.sleep(6)
     new = sorted(set(s.figures()) - set(files))

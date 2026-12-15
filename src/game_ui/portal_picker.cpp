@@ -1777,6 +1777,8 @@ void CloseInfo(uint32_t root) {
     g_info_close = InfoClose::kKeyboard;
     return;
   }
+  // The keyboard's "Changes will be lost" question and a pause menu over it go back to the keyboard.
+  if (g_info_close == InfoClose::kKeyboard && (top == "UI_Keyboard_Backout" || top == "Game Paused")) return;
   if (g_info_close == InfoClose::kWait) {
     // The keyboard comes up a few frames after its macro ran.
     if (std::chrono::steady_clock::now() - g_rename_t0 > std::chrono::seconds(5)) g_info_close = InfoClose::kNone;
@@ -1829,7 +1831,8 @@ void AutoOpenAtPrompt(GuestCalls& g, uint32_t root, const std::string& macro) {
   const uint32_t update = Member(g_update_controls, "update macros");
   if (g_auto == AutoOpen::kQueued) {
     const bool ran = macro == "Pause Menu - Toy Collection Screen";
-    if (!ran && now - g_auto_t0 < std::chrono::seconds(3)) return;
+    // Wall time: on a loaded machine the game's ticks come slower.
+    if (!ran && now - g_auto_t0 < std::chrono::seconds(10)) return;
     if (const int index = IndexOf(update, g_auto_macro); index >= 0) g.RemoveAt(update, uint32_t(index));
     if (ran) {
       StartCollection(root, true);
@@ -1839,7 +1842,10 @@ void AutoOpenAtPrompt(GuestCalls& g, uint32_t root, const std::string& macro) {
       else g_pause_off = 0;
       REXLOG_INFO("portal picker: the prompt opened the Collection (pause disabled {:08X})", g_pause_off);
     } else {
-      REXLOG_WARN("portal picker: the prompt's Collection load did not run");
+      REXLOG_WARN("portal picker: the prompt's Collection load did not run; trying again");
+      g_auto = AutoOpen::kIdle;
+      g_auto_t0 = {};
+      return;
     }
     g_auto = AutoOpen::kDone;
     return;
