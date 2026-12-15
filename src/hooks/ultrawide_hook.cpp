@@ -20,6 +20,8 @@ REXCVAR_DEFINE_BOOL(ultrawide_fov, true, "Graphics",
                     "On a screen wider than 16:9, show more of the scene at the sides instead of "
                     "stretching the picture.");
 
+bool MoviePlaying();
+
 namespace {
 
 std::atomic<rex::ui::Presenter*> g_presenter{nullptr};
@@ -36,6 +38,12 @@ double WindowAspect() {
   }
   uint32_t width = 0, height = 0;
   return presenter->GetSurfaceSize(width, height) ? double(width) / double(height) : 0.0;
+}
+
+// The UI's aspect, or 0 for the game's 16:9. A movie can draw in the UI's space: it keeps 16:9 so
+// it fills the frame the presenter shows at 16:9 with bars (intro_skip_hook.cpp).
+double UiAspect() {
+  return REXCVAR_GET(ultrawide_hud) && !MoviePlaying() ? WindowAspect() : 0.0;
 }
 
 // The game sets the screen width once and later calls read back what this hook wrote, so keep
@@ -99,7 +107,7 @@ REX_HOOK_RAW(BuildOrthographicProjectionMatrix) {
     g_ui.bottom = ctx.f3.f64;
     g_ui.z_near = ctx.f5.f64;
     g_ui.z_far = ctx.f6.f64;
-    FitUiCamera(ctx, base, REXCVAR_GET(ultrawide_hud) ? WindowAspect() : 0.0, screen, ctx.r29.u32);
+    FitUiCamera(ctx, base, UiAspect(), screen, ctx.r29.u32);
   }
 
   __imp__BuildOrthographicProjectionMatrix(ctx, base);
@@ -110,7 +118,7 @@ REX_HOOK_RAW(BuildOrthographicProjectionMatrix) {
 // about their center keeps the vertical field of view (Hor+).
 REX_EXTERN(__imp__BuildPerspectiveProjectionMatrix);
 REX_HOOK_RAW(BuildPerspectiveProjectionMatrix) {
-  const double ui_aspect = REXCVAR_GET(ultrawide_hud) ? WindowAspect() : 0.0;
+  const double ui_aspect = UiAspect();
   if (g_ui.matrix && ui_aspect != g_ui_aspect.load(std::memory_order_relaxed)) {
     PPCContext ui = ctx;
     ui.f1.f64 = 0.0;
