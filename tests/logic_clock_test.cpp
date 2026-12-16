@@ -40,6 +40,8 @@ int main() {
   for (const auto& p : std::vector<std::vector<double>>{
            {34 * ms, 5 * ms, 5 * ms, 5 * ms, 5 * ms},  // uneven frames, 93 FPS average
            {50 * ms, 10 * ms, 10 * ms, 10 * ms},       // a hitch every 4th frame, 50 FPS average
+           {50 * ms, 15 * ms, 15 * ms},                // 37.5 FPS average
+           {40 * ms, 20 * ms},                         // 33.3 FPS average
            {1 / 60.0}, {1 / 120.0}, {1 / 165.0}, {1 / 240.0},
            {1 / 50.0, 1 / 144.0},                      // variable refresh rate swinging
            {7 * ms, 9 * ms, 6 * ms, 12 * ms, 8 * ms}}) {
@@ -61,10 +63,12 @@ int main() {
     if (i > 10) all_ticks &= j.tick && j.t == 1;
   }
   CHECK(all_ticks);
-  // A 1 s stall pays at most kMaxDebt afterwards, then runs at 30 steps per second again.
+  // A 1 s stall keeps at most kMaxDebt, paid by one step per frame after it.
   LogicClock c;
   c.Advance(1.0, true);
-  CHECK(c.tick && c.step <= LogicClock::kMaxDebt + 1e-9 && c.acc < LogicClock::kTick);
+  CHECK(c.tick && c.acc <= LogicClock::kMaxDebt);
+  for (int i = 0; i < 3; i++) { c.Advance(1 / 60.0, true); CHECK(c.tick); }
+  CHECK(c.acc < LogicClock::kTick);
   // At 165 FPS the steps are 5 or 6 frames apart and t rises evenly in between.
   LogicClock e;
   int gap = 0, since = 0;
