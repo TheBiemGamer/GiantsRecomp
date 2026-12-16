@@ -34,6 +34,13 @@
 //     The compare reads the lifetime rounded up to whole ticks.
 //   The physics step (sub_821ABDA8, native): a single push that decays travels v x (1/30 - frame step) / 2 farther
 //     above 30 FPS; that distance is taken from the mover's next moves (see the hook).
+//   movementUpdate.ai op 499 pulls an airborne mover down. Near the ground the pull is a fixed 10 ft/s per run (a
+//     longer fall pulls by gravity x frame time instead). The console pulls once per 1/30 s tick, the first time one
+//     tick after the mover leaves the ground. Pulled on every frame, a step off a small ledge falls steeper, and the
+//     script keeps that steeper velocity after landing, so the skid ends sooner (Wizard's walk: -4.6 % at 165 FPS).
+//     The pull comes on the frame nearest each whole tick of airborne time, and on none between. While the script's
+//     "trying to move with stick" is set, every frame keeps its pull: changed there, faster walkers that step off
+//     before the release walked 0.5 % farther at 120 FPS.
 //   Ground movement (sub_821A5A80, native): a mover starting from rest skips the deceleration for its first
 //     1/30 s, as on the console (see the hook).
 // The same op classes also place things at fixed offsets elsewhere, so only these instances change.
@@ -57,6 +64,7 @@ namespace {
 using namespace giantsrecomp::script;
 
 constexpr uint32_t kScriptInfo = 0x82671B1C;  // the running script (tfbScriptInfo)
+constexpr uint32_t kScriptActor = 0x82671B0C;  // the actor movementUpdate.ai runs for, while it runs
 constexpr uint32_t kPc = 0x82671E24;          // index of the next op, so the running op is PC - 1
 constexpr uint32_t kFrameStep = 0x826F8B94;   // this frame's clamped step, before time scale
 constexpr uint32_t kLengthField = 0x24;       // OpDisplace length operand
@@ -69,6 +77,8 @@ constexpr uint32_t kBlockCount = 0x826AE594, kBlocks = 0x826AE59C;  // block sta
 constexpr int kRateOp = 65, kStepOp = 71, kLerpOp = 75, kDistOp = 289, kAccelOp = 337, kMoveOp = 353;
 constexpr uint32_t kSelf = 0x826AE57C;      // +0x1C: the actor whose script runs
 constexpr int kPushFirst = 686, kPushLast = 711;  // movementUpdate.ai "Movement - Displace Velocity" body
+constexpr int kAirPullCall = 499, kPushAdd = 691;  // movementUpdate.ai's 10 ft/s downward pull on an airborne mover
+constexpr int kStickSet = 186, kStickClear = 612;  // movementUpdate.ai: "trying to move with stick" <- 1, <- 0
 constexpr int kLeafOp = 148;
 constexpr int kArmSpinOp = 202, kBladeSpinOp = 204;
 constexpr int kExpiryOp = 1018;
@@ -78,6 +88,13 @@ constexpr double kLerp = 0.1;
 uint32_t g_camera = 0, g_movement = 0, g_projectiles = 0;  // the scripts, once found
 uint32_t g_expiry_right = 0;  // the expiry check's right operand, from OpCheckValue's entry until its compare
 uint32_t g_frame = 0;
+// An airborne mover's pulls, by movement controller: last frame, airborne time in ticks, pulls given.
+struct Air { uint32_t frame; double ticks; int pulls; };
+std::unordered_map<uint32_t, Air> g_air;
+std::unordered_map<uint32_t, bool> g_stick;  // by actor: the script's "trying to move with stick"
+// The running push is the airborne pull; only its fixed 10 ft/s form (near the ground) changes, not gravity x step.
+bool g_air_pull = false;
+constexpr float kAirPull = 10.f;
 struct Push { uint32_t call, actor, frame, first; double due, factor, last; bool own; float length; };  // first: of this run of frames
 // Call sites whose push rebuilds the velocity on every run, such as Fire Elf's dash (the script clears the speed
 // between runs): skipping a run stops the mover, so they push on every frame. The other streak sites add up. A site
@@ -101,6 +118,7 @@ std::unordered_map<uint32_t, Mover> g_movers;  // by actor
 struct Debt { uint32_t actor, frame; double distance, peak, booked; };
 Debt g_debts[64] = {};
 constexpr uint32_t kController = 0xF4, kVelocity = 0x58, kMoverActor = 0x50;
+constexpr uint32_t kMoveFlags = 0x68, kAirborne = 0x200;  // controller flags, as ground movement reads them
 constexpr float kFoot = 0.3048f;  // script lengths are feet
 // A push: a speed rise in one frame of more than 3 m/s and faster than 400 m/s^2 (Sunburn's dash accelerates at 306).
 constexpr float kJump = 3.f, kJumpRate = 400.f;
@@ -211,6 +229,21 @@ void Identify(uint8_t* base, uint32_t script) {
     g_movement = script;
   }
 }
+// The airborne pull's factor: 1 on the frame nearest each whole 1/30 s tick of airborne time, else 0 (see the top).
+double AirPull(uint8_t* base, double n) {
+  const uint32_t actor = U32(base, kScriptActor);
+  uint32_t ctl = 0;
+  if (!ReadU32(base, actor + kController, ctl) || !(U32(base, ctl + kMoveFlags) & kAirborne)) return 1.0;
+  Air& a = g_air[ctl];
+  if (g_stick[actor]) { a = {g_frame, 0.0, 0}; return 1.0; }
+  if (a.frame + 1 != g_frame) a.ticks = 0.0, a.pulls = 0;
+  a.frame = g_frame;
+  a.ticks += n;
+  if (a.ticks + 0.5 * n + 1e-6 < a.pulls + 1) return 0.0;
+  ++a.pulls;
+  return 1.0;
+}
+
 }  // namespace
 
 // OpDisplace execute (r3 = op).
@@ -258,6 +291,7 @@ REX_HOOK_RAW(sub_821CD6B8) {
         if (slot->frame != g_frame) slot->last = n;
         slot->frame = g_frame;
         g_factor = slot->factor;
+        g_air_pull = slot->own && n < 0.95 && pc == kPushAdd && call == Op(base, g_movement, kAirPullCall);
         g_length_push = slot;
         g_scaling_length = U32(base, ctx.r3.u32 + kLengthField);
       }
@@ -266,6 +300,7 @@ REX_HOOK_RAW(sub_821CD6B8) {
   __imp__sub_821CD6B8(ctx, base);
   g_scaling_length = 0;
   g_length_push = nullptr;
+  g_air_pull = false;
 }
 
 // The value evaluator: OpDisplace evaluates its length first, through this.
@@ -281,6 +316,7 @@ REX_HOOK_RAW(sub_821E4358) {
   if (ctx.r3.u32) {
     const float length = rex::memory::load_and_swap<float>(base + out);
     if (g_length_push) g_length_push->length = length;
+    if (g_air_pull && std::abs(length - kAirPull) < 1e-3f) g_factor = AirPull(base, Ticks(base));
     rex::memory::store_and_swap<float>(base + out, float(length * g_factor));
   }
 }
@@ -301,6 +337,11 @@ REX_HOOK_RAW(sub_821E1168) {
       ScriptIs(base, U32(base, kScriptInfo), "rotatingBlade02.ai"))
     g_spin_ticks = Ticks(base);
   const uint32_t set_op = ctx.r3.u32;
+  if (g_movement && On() && U32(base, kScriptInfo) == g_movement && (run_op == kStickSet || run_op == kStickClear) &&
+      set_op == Op(base, g_movement, run_op)) {
+    // The set runs in the player's own script (Face and Move), the clear in Update Force on Mover for that actor.
+    g_stick[run_op == kStickSet ? U32(base, U32(base, kSelf) + 0x1C) : U32(base, kScriptActor)] = run_op == kStickSet;
+  }
   __imp__sub_821E1168(ctx, base);
   LoadScreenOnSet(base, set_op);
   g_move_ticks = 0.0;
@@ -570,5 +611,7 @@ REX_HOOK_RAW(sub_822F18D8) {
   if (g_frame % 300 == 0) {  // forget movers that left
     std::erase_if(g_movers, [](const auto& e) { return g_frame - e.second.frame > 300; });
     std::erase_if(g_free_decel, [](const auto& e) { return g_frame - e.second.frame > 300; });
+    std::erase_if(g_air, [](const auto& e) { return g_frame - e.second.frame > 300; });
+    if (g_stick.size() > 256) g_stick.clear();
   }
 }
