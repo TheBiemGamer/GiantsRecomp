@@ -3,7 +3,7 @@
 
   fps_ops.py <exe-dir> <out.json> fig=<dump> [rates=30,165] [move=wa] [frames_s=0.8] [at=x,y,z|here] [watch=vel|pos]
 
-Same setup and moves as fps_trace.py (x, hx, a, wa, ...): each write to the movement controller's velocity
+Same setup and moves as fps_trace.py (x, hx, a, wa, ...), plus w (walk) and hw (walk 1 s, then let go): each write to the movement controller's velocity
 (player +0xF4, +0x58) records the running script and its op index (PC - 1; the index grtool prints), and the
 recompiled function that wrote. `report` names the scripts and prints one line per frame.
   fps_ops.py report <out.json>
@@ -57,12 +57,13 @@ def run(exe_dir, out, opts):
                 if abs(pos()[1] - a[1]) < 0.002: break
             ctl = g.u32(pl + CTL)
             g(f"watch {(pl + POS if opts.get('watch') == 'pos' else ctl + VEL):x} 12"); g("hits")
-            walked = mv[0] == "w"
+            walked = mv.lstrip("h")[0] == "w"
+            button = mv.lstrip("h")[1:] if walked else mv.lstrip("h")
             hold = round((1.0 if mv.startswith("h") else 0.1) * rate)
-            g(f"input {mv[1:] + '+up' if walked else mv.lstrip('h')}")
+            g(f"input {(button + '+up' if button else 'up') if walked else button}")
             s = []
             for f in range(int(float(opts.get("frames_s", "0.8")) * rate)):
-                if f == hold: g("input up" if walked else "input none")
+                if f == hold: g("input up" if walked and not mv.startswith("h") else "input none")
                 g("step 1")
                 h = g("hits")
                 s.append({"f": f, "step": struct.unpack(">f", g.read(STEP, 4))[0], "pos": pos(),
