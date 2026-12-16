@@ -149,9 +149,9 @@ std::unordered_map<uint32_t, ActorHist> g_actors;
 // ---- Skeleton poses ----
 // When physics has flagged the animation, the renderer evaluates each bone's pose matrix (64 bytes, bone count
 // at the skeleton's +0x0C list) into anim +0x14 (sub_8224C4F0), then builds the skinning palette from them
-// (sub_823F3F20). Between steps the palette builder gets the blend of the last two steps' poses. Each step's pose
-// is taken at its first palette build: after it, something in that frame moves some bones again.
-struct PoseHist { std::vector<M4> prev, curr; uint64_t tick = 0; int n = 0; };
+// (sub_823F3F20). Between steps the palette builder gets the blend of the last two steps' poses, taken at each
+// step's first palette build; the buffer gets back the bytes the game left in it.
+struct PoseHist { std::vector<M4> prev, curr; uint32_t anim = 0; uint64_t tick = 0; int n = 0; };
 std::unordered_map<uint32_t, PoseHist> g_poses;
 double g_pose_us = 0;  // logic_interp_log: time spent blending poses since the last report
 uint64_t g_pose_calls = 0, g_pose_frames0 = 0;
@@ -423,15 +423,16 @@ REX_HOOK_RAW(sub_823F3F20) {
   const uint32_t mats = U32(base, anim + 20);
   PoseHist& h = g_poses[mats];
   if (g.tick && h.tick != g.ticks) {  // the first draw after a logic step: its pose
-    if (h.tick != g.ticks - 1 || h.curr.size() != n) h.n = 0;
+    if (h.tick != g.ticks - 1 || h.curr.size() != n || h.anim != anim) h.n = 0;  // a new owner of the buffer
     std::swap(h.prev, h.curr);
     h.curr.resize(n);
     for (uint32_t i = 0; i < n; i++) h.curr[i] = LoadM(base, mats + 64 * i);
+    h.anim = anim;
     h.tick = g.ticks;
     h.n++;
   }
-  bool blend = g.t < 1 && h.tick == g.ticks && h.n >= 2 && h.prev.size() == n;
-  static std::vector<M4> out;
+  bool blend = g.t < 1 && h.tick == g.ticks && h.n >= 2 && h.prev.size() == n && h.anim == anim;
+  static std::vector<M4> out, live;
   out.resize(n);
   // A bone that snaps (hidden by a zero scale, or switched) is drawn as it is; when many do, the pose snapped.
   uint32_t snapped = 0;
@@ -446,12 +447,13 @@ REX_HOOK_RAW(sub_823F3F20) {
     __imp__sub_823F3F20(ctx, base);
     return;
   }
-  for (uint32_t i = 0; i < n; i++) StoreM(base, mats + 64 * i, out[i]);
+  live.resize(n);
+  for (uint32_t i = 0; i < n; i++) { live[i] = LoadM(base, mats + 64 * i); StoreM(base, mats + 64 * i, out[i]); }
   cost();
   if (log) LogPose(base, anim, n, true, snapped);
   __imp__sub_823F3F20(ctx, base);
   const auto t1 = log ? std::chrono::steady_clock::now() : t0;
-  for (uint32_t i = 0; i < n; i++) StoreM(base, mats + 64 * i, h.curr[i]);
+  for (uint32_t i = 0; i < n; i++) StoreM(base, mats + 64 * i, live[i]);  // as the game left them
   if (log) g_pose_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t1).count();
 }
 

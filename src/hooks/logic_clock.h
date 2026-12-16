@@ -11,7 +11,7 @@ struct LogicClock {
   double step = 0;     // the logic step of this frame (s), 0 on a frame without logic
   bool tick = true;    // logic runs this frame
   float t = 1;         // drawn fraction between the last two logic steps
-  int slow_run = 0;    // previous frames in a row of about 1/30 s or longer: the rate is 30 FPS or less, not a hitch
+  int slow_run = 0;    // previous frames in a row of 1/30 s or longer: the rate is below 30 FPS, not a hitch
 
   // At most one logic step per frame, of 1/30 s. Owed time is kept, so short frames after a hitch run the
   // owed steps. Only after 4 slow frames in a row does a frame step its own length, as the game does natively.
@@ -19,7 +19,7 @@ struct LogicClock {
   // is not early too.
   void Advance(double d, bool blend) {
     acc = std::min(acc + d, kMaxDebt);
-    const bool long_frame = d >= 0.9 * kTick;  // margin: a 30 FPS limit jitters around 1/30 s
+    const bool long_frame = d >= kTick;  // a margin would turn 31-33 FPS into 31-33 Hz logic
     const bool slow = long_frame && slow_run >= 4;
     slow_run = long_frame ? slow_run + 1 : 0;
     tick = acc >= kTick - 0.25 * d;

@@ -1,5 +1,6 @@
 #include "hooks/logic_clock.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -55,14 +56,22 @@ int main() {
   // At 20 FPS each frame steps its own length: real time, no spiral.
   const Run slow = Play({0.05});
   CHECK(std::fabs(slow.ticks_per_s - 20) < 0.1 && std::fabs(slow.game_s_per_s - 1) < 0.01 && !slow.t_backward);
-  // At a 30 FPS limit with jitter every frame steps and draws its newest step, as with the setting off.
-  LogicClock j;
-  int all_ticks = 1;
-  for (int i = 0; i < 300; i++) {
-    j.Advance((i % 2 ? 32.0 : 34.6) * ms, true);
-    if (i > 10) all_ticks &= j.tick && j.t == 1;
+  // At a jittery 30 FPS limit and at a steady 32 FPS the steps stay 1/30 s (30 Hz logic, as on the console),
+  // and the drawn time follows the frame times within 2 ms.
+  for (const auto& p : std::vector<std::vector<double>>{{32.0 * ms, 34.6 * ms}, {31.25 * ms}}) {
+    LogicClock j;
+    double game = 0, start = 0, last = 0, worst = 0;
+    int fixed = 1;
+    for (int i = 0; i < 3000; i++) {
+      const double d = p[i % p.size()];
+      j.Advance(d, true);
+      if (j.tick) { fixed &= std::fabs(j.step - LogicClock::kTick) < 1e-12 || i < 10; start = game; game += j.step; }
+      const double drawn = start + j.t * (game - start);
+      if (i > 10) worst = std::max(worst, std::fabs(drawn - last - d));
+      last = drawn;
+    }
+    CHECK(fixed && worst < 0.002);
   }
-  CHECK(all_ticks);
   // A 1 s stall keeps at most kMaxDebt, paid by one step per frame after it.
   LogicClock c;
   c.Advance(1.0, true);
