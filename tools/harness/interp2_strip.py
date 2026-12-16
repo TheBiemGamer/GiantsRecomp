@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """INTERP2: strip of shots cropped around the player's drawn position, one row per run.
-interp2_strip.py <out.png> <first> <count> <run-dir>... (run dirs from interp2_shots.py: rows.json, sNN.ppm)"""
+interp2_strip.py <out.png> <first> <count> <run-dir>... (run dirs from interp2_shots.py: rows.json, sNN.ppm)
+Mode 0 runs log no rows; their crops are centred on the screen, where the camera keeps the player."""
 import json, sys
 from PIL import Image, ImageDraw
 
@@ -16,9 +17,12 @@ for r, dd in enumerate(dirs):
     d.text((4, r * (H + 18) + 3), dd, fill="white")
     for i in range(count):
         im = Image.open(f"{dd}/s{first + i:02d}.ppm")
-        row = rows[first + i]
-        h = mul(mul(row["pos"] + [1.0], row["view"]), row["proj"])
-        x, y = im.width * (0.5 + 0.5 * h[0] / h[3]), im.height * (0.5 - 0.5 * h[1] / h[3])
+        if rows:
+            row = rows[first + i]
+            h = mul(mul(row["pos"] + [1.0], row["view"]), row["proj"])
+            x, y = im.width * (0.5 + 0.5 * h[0] / h[3]), im.height * (0.5 - 0.5 * h[1] / h[3])
+        else:
+            x, y = im.width * 0.48, im.height * 0.62
         x0, y0 = int(x - cw / 2), int(y - ch * 0.7)
         s.paste(im.crop((x0, y0, x0 + cw, y0 + ch)).resize((W, H)), (i * W, r * (H + 18) + 18))
 s.save(out)

@@ -12,6 +12,7 @@
 // - The renderer evaluates an actor's pose only while physics has flagged its animation object.
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -39,7 +40,9 @@ REXCVAR_DEFINE_BOOL(logic_interp_blend, true, "Debug",
                     "logic step as it is (a reference for tests).");
 REXCVAR_DEFINE_BOOL(logic_interp_log, false, "Debug",
                     "With logic_30hz_interp, log the drawn player position, view and moving actors "
-                    "each frame (lines INTERP_NODE and INTERP_ACTORS, read by the harness tools).");
+                    "each frame (lines INTERP_NODE and INTERP_ACTORS), the player's pose change also "
+                    "with the setting off (INTERP_POSE), and the pose blend cost (INTERP_VIEWS). Read "
+                    "by the harness tools.");
 
 namespace {
 constexpr uint32_t kRenderModule = 0x8219B3D8;
@@ -143,6 +146,72 @@ uint32_t GaMatrix(uint8_t* base, uint32_t ga) {
 struct ActorHist { M4 prev{}, curr{}, saved{}; float pos2[3] = {}; uint32_t info = 0, mat = 0; uint64_t tick = 0; int n = 0; bool applied = false; };
 std::unordered_map<uint32_t, ActorHist> g_actors;
 
+// ---- Skeleton poses ----
+// When physics has flagged the animation, the renderer evaluates each bone's pose matrix (64 bytes, bone count
+// at the skeleton's +0x0C list) into anim +0x14 (sub_8224C4F0), then builds the skinning palette from them
+// (sub_823F3F20). Between steps the palette builder gets the blend of the last two steps' poses. Each step's pose
+// is taken at its first palette build: after it, something in that frame moves some bones again.
+struct PoseHist { std::vector<M4> prev, curr; uint64_t tick = 0; int n = 0; };
+std::unordered_map<uint32_t, PoseHist> g_poses;
+double g_pose_us = 0;  // logic_interp_log: time spent blending poses since the last report
+uint64_t g_pose_calls = 0, g_pose_frames0 = 0;
+constexpr float kBoneJump = 2.0f;  // a bone moving more than this in the model in a tick (m) snapped
+
+struct Quat { float w, x, y, z; };
+// Rotation of a row-vector matrix with unit rows; the inverse of QuatRows.
+Quat QuatOf(const float r[9]) {
+  const float tr = r[0] + r[4] + r[8];
+  Quat q;
+  if (tr > 0) { const float s = std::sqrt(tr + 1) * 2; q = {s / 4, (r[5] - r[7]) / s, (r[6] - r[2]) / s, (r[1] - r[3]) / s}; }
+  else if (r[0] > r[4] && r[0] > r[8]) { const float s = std::sqrt(1 + r[0] - r[4] - r[8]) * 2; q = {(r[5] - r[7]) / s, s / 4, (r[1] + r[3]) / s, (r[2] + r[6]) / s}; }
+  else if (r[4] > r[8]) { const float s = std::sqrt(1 + r[4] - r[0] - r[8]) * 2; q = {(r[6] - r[2]) / s, (r[1] + r[3]) / s, s / 4, (r[5] + r[7]) / s}; }
+  else { const float s = std::sqrt(1 + r[8] - r[0] - r[4]) * 2; q = {(r[1] - r[3]) / s, (r[2] + r[6]) / s, (r[5] + r[7]) / s, s / 4}; }
+  return q;
+}
+void QuatRows(const Quat& q, float r[9]) {
+  const float w = q.w, x = q.x, y = q.y, z = q.z;
+  r[0] = 1 - 2 * (y * y + z * z); r[1] = 2 * (x * y + w * z);     r[2] = 2 * (x * z - w * y);
+  r[3] = 2 * (x * y - w * z);     r[4] = 1 - 2 * (x * x + z * z); r[5] = 2 * (y * z + w * x);
+  r[6] = 2 * (x * z + w * y);     r[7] = 2 * (y * z - w * x);     r[8] = 1 - 2 * (x * x + y * y);
+}
+Quat Slerp(Quat a, const Quat& b, float t) {
+  float c = a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
+  if (c < 0) { a = {-a.w, -a.x, -a.y, -a.z}; c = -c; }
+  float ka = 1 - t, kb = t;
+  if (c < 0.9995f) { const float th = std::acos(c), s = std::sin(th); ka = std::sin((1 - t) * th) / s; kb = std::sin(t * th) / s; }
+  Quat q{a.w * ka + b.w * kb, a.x * ka + b.x * kb, a.y * ka + b.y * kb, a.z * ka + b.z * kb};
+  const float l = std::sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
+  return {q.w / l, q.x / l, q.y / l, q.z / l};
+}
+float Det3(const float r[9]) { return r[0] * (r[4] * r[8] - r[5] * r[7]) - r[1] * (r[3] * r[8] - r[5] * r[6]) + r[2] * (r[3] * r[7] - r[4] * r[6]); }
+
+// A bone's pose between two steps: slerp the rotation, lerp scale and translation. Bones swing fast (a bite turns
+// a jaw past 90 degrees in a tick), so a matrix lerp is not enough. False when the bone was hidden (zero scale),
+// rescaled or mirrored, or jumped: drawn as the new step.
+bool BlendBone(const M4& a, const M4& b, float t, M4& out) {
+  if (std::fabs(b.m[12] - a.m[12]) + std::fabs(b.m[13] - a.m[13]) + std::fabs(b.m[14] - a.m[14]) > kBoneJump) return false;
+  float ra[9], rb[9], len[3];
+  for (int r = 0; r < 3; r++) {
+    const float la = Len3(&a.m[r * 4]), lb = Len3(&b.m[r * 4]);
+    if (la < 1e-6f || lb < 1e-6f || std::fabs(la - lb) > 0.5f * la) return false;
+    for (int c = 0; c < 3; c++) { ra[r * 3 + c] = a.m[r * 4 + c] / la; rb[r * 3 + c] = b.m[r * 4 + c] / lb; }
+    len[r] = la + (lb - la) * t;
+  }
+  if (Det3(ra) < 0.5f || Det3(rb) < 0.5f) return false;  // mirrored or sheared: no rotation to slerp
+  float r[9];
+  QuatRows(Slerp(QuatOf(ra), QuatOf(rb), t), r);
+  out = a;
+  for (int i = 0; i < 3; i++) for (int c = 0; c < 3; c++) out.m[i * 4 + c] = r[i * 3 + c] * len[i];
+  for (int c = 12; c < 15; c++) out.m[c] = a.m[c] + (b.m[c] - a.m[c]) * t;
+  return true;
+}
+
+uint32_t PoseBones(uint8_t* base, uint32_t anim) {
+  const uint32_t skel = U32(base, anim + 12), list = skel ? U32(base, skel + 12) : 0;
+  const uint32_t n = list ? U32(base, list + 8) : 0;
+  return n <= 512 && U32(base, anim + 20) ? n : 0;
+}
+
 bool BlendActor(const ActorHist& h, float t, M4& out) {
   const M4 &a = h.prev, &b = h.curr;
   if (IsCut(h.pos2, &a.m[12], &b.m[12], h.n >= 3)) return false;
@@ -164,6 +233,7 @@ bool BlendActor(const ActorHist& h, float t, M4& out) {
   out.m[3] = a.m[3]; out.m[7] = a.m[7]; out.m[11] = a.m[11]; out.m[15] = a.m[15];
   return true;
 }
+
 
 template <typename F> void ForEachActor(uint8_t* base, F f) {
   const uint32_t table = U32(base, kActorSets);
@@ -189,6 +259,8 @@ void SnapshotActors(uint8_t* base) {
     h.prev = h.curr; h.curr = LoadM(base, GaMatrix(base, ga)); h.tick = g.ticks; h.info = info; h.n++;
   });
   for (auto it = g_actors.begin(); it != g_actors.end();) it = it->second.tick != g.ticks ? g_actors.erase(it) : ++it;
+  // A pose not drawn for a step is stale; its object may be freed or reused.
+  for (auto it = g_poses.begin(); it != g_poses.end();) it = it->second.tick + 1 < g.ticks ? g_poses.erase(it) : ++it;
 }
 
 // Only for the render module call: the drawn matrices.
@@ -210,7 +282,7 @@ void RestoreActors(uint8_t* base) {
   for (auto& [ga, h] : g_actors) if (h.applied) { StoreM(base, h.mat, h.saved); h.applied = false; }
 }
 
-void ResetHistory() { g_actors.clear(); for (auto& [k, v] : g_views) for (auto& h : v) h.n = 0; }
+void ResetHistory() { g_actors.clear(); g_poses.clear(); for (auto& [k, v] : g_views) for (auto& h : v) h.n = 0; }
 
 // Traversals come and go with levels; a view site unused for 10 s is dropped. Its buffer goes back to a pool,
 // not the heap, in case the game still holds the pointer.
@@ -223,7 +295,12 @@ void PruneViews() {
     for (auto& h : it->second) if (h.buf) g_free_bufs.push_back(h.buf);
     it = g_views.erase(it);
   }
-  if (REXCVAR_GET(logic_interp_log)) REXLOG_INFO("INTERP_VIEWS sites={}", g_views.size());
+  if (REXCVAR_GET(logic_interp_log)) {
+    const uint64_t frames = std::max<uint64_t>(1, g.presents - g_pose_frames0);
+    REXLOG_INFO("INTERP_VIEWS sites={} poses={} pose_us_per_frame={:.1f} poses_per_frame={:.1f}", g_views.size(),
+                g_poses.size(), g_pose_us / frames, double(g_pose_calls) / frames);
+    g_pose_us = 0; g_pose_calls = 0; g_pose_frames0 = g.presents;
+  }
 }
 
 // Flags each physics actor's animation object, as the end of sub_821ABDA8 does, so the renderer evaluates
@@ -306,6 +383,76 @@ REX_HOOK_RAW(sub_822C3BF0) {
       RestoreActors(base);
     }
   }
+}
+
+// logic_interp_log, also with the setting off: per frame, how far the player's drawn bones moved in the model
+// since the last frame (mean, mm). Even values mean smooth poses; 30 Hz poses show one move every few frames.
+void LogPose(uint8_t* base, uint32_t anim, uint32_t n, bool blended, uint32_t snapped = 0) {
+  uint32_t a = U32(base, kActorSets);
+  if (!a || !(a = U32(base, a + 0x1C)) || !U32(base, a + 8) || !(a = U32(base, a + 20)) || !(a = U32(base, a))) return;
+  const uint32_t ga = U32(base, a + 0xF4), c = ga ? U32(base, ga + 124) : 0;
+  if (!c || U32(base, c + 32) != anim) return;
+  static uint64_t frame = ~0ull;
+  static std::vector<float> last;
+  if (frame == g.presents) return;
+  frame = g.presents;
+  const uint32_t mats = U32(base, anim + 20);
+  std::vector<float> pos(3 * n);
+  for (uint32_t i = 0; i < 3 * n; i++) pos[i] = F32(base, mats + 64 * (i / 3) + 48 + 4 * (i % 3));
+  double sum = 0;
+  if (last.size() == pos.size())
+    for (uint32_t i = 0; i < n; i++) { const float d[3] = {pos[3 * i] - last[3 * i], pos[3 * i + 1] - last[3 * i + 1], pos[3 * i + 2] - last[3 * i + 2]}; sum += Len3(d); }
+  last = pos;
+  REXLOG_INFO("INTERP_POSE f={} tick={} t={:.3f} bones={} blended={} snapped={} d={:.4f}", g.presents, g.ticks, g.t, n, blended,
+              snapped, 1000 * sum / n);
+}
+
+// The palette builder, called by sub_82241BD0 right after it evaluates the pose into anim +0x14.
+REX_EXTERN(__imp__sub_823F3F20);
+REX_HOOK_RAW(sub_823F3F20) {
+  const uint32_t anim = ctx.r3.u32;
+  const bool log = REXCVAR_GET(logic_interp_log);
+  const uint32_t n = g.on || log ? PoseBones(base, anim) : 0;
+  if (!n || !g.on) {
+    if (n && log) LogPose(base, anim, n, false);
+    __imp__sub_823F3F20(ctx, base);
+    return;
+  }
+  const auto t0 = log ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+  const auto cost = [&] { if (log) { g_pose_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count(); g_pose_calls++; } };
+  const uint32_t mats = U32(base, anim + 20);
+  PoseHist& h = g_poses[mats];
+  if (g.tick && h.tick != g.ticks) {  // the first draw after a logic step: its pose
+    if (h.tick != g.ticks - 1 || h.curr.size() != n) h.n = 0;
+    std::swap(h.prev, h.curr);
+    h.curr.resize(n);
+    for (uint32_t i = 0; i < n; i++) h.curr[i] = LoadM(base, mats + 64 * i);
+    h.tick = g.ticks;
+    h.n++;
+  }
+  bool blend = g.t < 1 && h.tick == g.ticks && h.n >= 2 && h.prev.size() == n;
+  static std::vector<M4> out;
+  out.resize(n);
+  // A bone that snaps (hidden by a zero scale, or switched) is drawn as it is; when many do, the pose snapped.
+  uint32_t snapped = 0;
+  for (uint32_t i = 0; blend && i < n; i++) {
+    if (BlendBone(h.prev[i], h.curr[i], g.t, out[i])) continue;
+    out[i] = h.curr[i];
+    blend = ++snapped * 4 <= n;
+  }
+  if (!blend) {
+    cost();
+    if (log) LogPose(base, anim, n, false, snapped);
+    __imp__sub_823F3F20(ctx, base);
+    return;
+  }
+  for (uint32_t i = 0; i < n; i++) StoreM(base, mats + 64 * i, out[i]);
+  cost();
+  if (log) LogPose(base, anim, n, true, snapped);
+  __imp__sub_823F3F20(ctx, base);
+  const auto t1 = log ? std::chrono::steady_clock::now() : t0;
+  for (uint32_t i = 0; i < n; i++) StoreM(base, mats + 64 * i, h.curr[i]);
+  if (log) g_pose_us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t1).count();
 }
 
 REX_EXTERN(__imp__sub_822E3ED8);
