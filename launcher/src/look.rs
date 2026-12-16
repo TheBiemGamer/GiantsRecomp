@@ -61,6 +61,8 @@ pub mod ic {
     pub const MOON: char = '\u{e122}';
     pub const FOLDER: char = '\u{e0dc}';
     pub const COPY: char = '\u{e0a2}';
+    pub const PENCIL: char = '\u{e1f9}';
+    pub const HISTORY: char = '\u{e1f5}';
     pub const CLOUD_DOWN: char = '\u{e08d}';
 }
 
