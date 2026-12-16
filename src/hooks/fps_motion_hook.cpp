@@ -51,7 +51,7 @@
 #include "script_objects.h"
 
 REXCVAR_DEFINE_BOOL(frame_rate_motion_fix, true, "Game",
-                    "Keeps the camera follow, attack lunges and pushes, projectile range, blowing leaves and arena blades at the console's speed at any frame rate.");
+                    "Keeps the camera follow, attack lunges, dashes and pushes, projectile range, blowing leaves and arena blades at the console's speed at any frame rate.");
 
 namespace {
 using namespace giantsrecomp::script;
@@ -80,25 +80,60 @@ uint32_t g_expiry_right = 0;  // the expiry check's right operand, from OpCheckV
 uint32_t g_frame = 0;
 struct Push { uint32_t call, actor, frame, first; double due, factor, last; bool own; float length; };  // first: of this run of frames
 // Call sites whose push rebuilds the velocity on every run, such as Fire Elf's dash (the script clears the speed
-// between runs): skipping a run stops the mover, so they push on every frame. The other streak sites add up.
-uint32_t g_set_sites[64] = {};
-int g_set_count = 0;
+// between runs): skipping a run stops the mover, so they push on every frame. The other streak sites add up. A site
+// is kept with its op's bytes, so another level's op at the same address does not match.
+struct Site { uint32_t call; uint8_t op[32]; };
+Site g_set_sites[64] = {};
+int g_set_count = 0, g_set_next = 0;
+// A skipped run that stopped the mover: the site rebuilds the velocity for the rest of that run of frames (first: its
+// first frame). A stop in a second run learns the site.
+struct Collapse { uint32_t call, first; };
+Collapse g_collapses[16] = {};
+int g_collapse_next = 0;
 Push* g_length_push = nullptr;  // the push whose length the next evaluation reads
 Push g_pushes[64] = {};
+double g_time = 0.0;  // game time, in s
 // A mover's speed after its last physics step.
 // drag: speed the console would lack after a rebuilt velocity (see the physics step hook); decel: ground deceleration,
 // 80 ft/s^2 until seen.
 struct Mover { uint32_t frame; float speed, x, z; bool streak; float drag, decel = 24.384f; };
 std::unordered_map<uint32_t, Mover> g_movers;  // by actor
 // A single push's extra distance above 30 FPS, taken from the mover's next frames (see the physics step hook).
-struct Debt { uint32_t actor, frame; double distance; };
+// Paid as the mover slows down, in proportion to the speed it loses, or bit by bit at a steady speed; dropped on a
+// sudden stop or after 1 s.
+struct Debt { uint32_t actor, frame; double distance, peak, booked; };
 Debt g_debts[64] = {};
 constexpr uint32_t kController = 0xF4, kVelocity = 0x58, kMoverActor = 0x50;
 constexpr float kFoot = 0.3048f;  // script lengths are feet
-constexpr float kJump = 3.f;  // a speed rise in one frame above this is a push (the walk start adds 1.6 per 1/30 s)
-bool SetSite(uint32_t call) { return std::find(g_set_sites, g_set_sites + g_set_count, call) != g_set_sites + g_set_count; }
-void Learn(uint32_t* sites, int& count, uint32_t call) {
-  if (count < 64) sites[count++] = call;
+// A push: a speed rise in one frame of more than 3 m/s and faster than 400 m/s^2 (Sunburn's dash accelerates at 306).
+constexpr float kJump = 3.f, kJumpRate = 400.f;
+// The op's second word holds its run state (bit 0 is set while it runs), so it is left out.
+bool SameOp(uint8_t* base, const Site& site) {
+  return Readable(base, site.call, 32) && !std::memcmp(base + site.call, site.op, 4) &&
+         !std::memcmp(base + site.call + 8, site.op + 8, 24);
+}
+bool SetSite(uint8_t* base, uint32_t call) {
+  for (int i = 0; i < g_set_count; ++i)
+    if (g_set_sites[i].call == call) return SameOp(base, g_set_sites[i]);
+  return false;
+}
+void Learn(uint8_t* base, uint32_t call) {
+  if (!Readable(base, call, 32)) return;
+  Site* site = nullptr;
+  for (int i = 0; i < g_set_count; ++i)
+    if (g_set_sites[i].call == call) site = &g_set_sites[i];
+  if (!site) site = &g_set_sites[g_set_count < 64 ? g_set_count++ : (g_set_next++ % 64)];
+  site->call = call;
+  std::memcpy(site->op, base + call, 32);
+}
+Collapse* FindCollapse(uint32_t call) {
+  for (Collapse& c : g_collapses)
+    if (call && c.call == call) return &c;
+  return nullptr;
+}
+bool Rebuilds(uint8_t* base, uint32_t call, uint32_t first) {
+  const Collapse* c = FindCollapse(call);
+  return SetSite(base, call) || (c && c->first == first);
 }
 uint32_t g_rejected[64] = {};
 int g_rejected_count = 0;
@@ -199,7 +234,7 @@ REX_HOOK_RAW(sub_821CD6B8) {
         if (slot->call != call || slot->actor != actor) *slot = {call, actor, g_frame - 2, 0, 0.0, 1.0, 0.0, InScript(base, g_movement, call)};
         const double n = Ticks(base);
         if (slot->frame + 1 != g_frame && slot->frame != g_frame) slot->first = g_frame;
-        if (slot->own || SetSite(call)) {
+        if (slot->own || Rebuilds(base, call, slot->first)) {
           slot->factor = 1.0;  // movementUpdate.ai's own pushes (gravity, forces) already scale by the frame time
         } else if (slot->frame + 1 != g_frame && slot->frame != g_frame) {
           slot->due = 0.0, slot->factor = 1.0;  // a push's first run, or a single push: as on console
@@ -347,9 +382,10 @@ float HorizontalSpeed(uint8_t* base, uint32_t ctl) {
 // frame (a lunge's pushes are scaled per tick instead).
 REX_EXTERN(__imp__sub_821ABDA8);
 REX_HOOK_RAW(sub_821ABDA8) {
+  if (!On()) return __imp__sub_821ABDA8(ctx, base);
   const uint32_t ctl = ctx.r3.u32, actor = U32(base, ctl + kMoverActor);
   Mover& m = g_movers[actor];
-  const float speed = HorizontalSpeed(base, ctl);
+  float speed = HorizontalSpeed(base, ctl);
   const double n = Ticks(base);
   Push* now = nullptr;  // this frame's script push on the mover
   for (Push& p : g_pushes)
@@ -357,14 +393,18 @@ REX_HOOK_RAW(sub_821ABDA8) {
   const bool streak = now && now->first < now->frame;
   if (On() && n < 0.95 && streak) {
     const float push = now->length * kFoot;
-    if (!SetSite(now->call) && now->factor == 0.0 && m.frame + 1 == g_frame && !m.streak && m.speed > kJump &&
-        speed < 0.25f * m.speed) {
+    if (!Rebuilds(base, now->call, now->first) && now->factor == 0.0 && m.frame + 1 == g_frame && !m.streak &&
+        m.speed > kJump && speed < 0.25f * m.speed) {
       // The skipped run stopped the mover: the site rebuilds the velocity on every run. This frame keeps the last one.
-      Learn(g_set_sites, g_set_count, now->call);
+      Collapse* c = FindCollapse(now->call);
+      if (c) Learn(base, now->call);
+      else c = &g_collapses[g_collapse_next++ % 16];
+      *c = {now->call, now->first};
       rex::memory::store_and_swap<float>(base + ctl + kVelocity, m.x);
       rex::memory::store_and_swap<float>(base + ctl + kVelocity + 8, m.z);
+      speed = m.speed;
     }
-    if (SetSite(now->call)) {
+    if (Rebuilds(base, now->call, now->first)) {
       // The console takes the ground friction off a rebuilt velocity once per 1/30 s, not once per frame. This frame's
       // loss is push - speed when the push is the speed itself; a site that pushes only a heading and sets the speed
       // after it loses the mover's ground deceleration.
@@ -374,7 +414,7 @@ REX_HOOK_RAW(sub_821ABDA8) {
       m.drag = loss > 0.f ? float(loss * (1.0 - n) / n) : 0.f;
     }
   }
-  const bool set_streak = streak && SetSite(now->call);
+  const bool set_streak = streak && Rebuilds(base, now->call, now->first);
   if (!now && m.frame + 1 == g_frame && speed > 0.3f && m.speed > speed) {
     const float decel = (m.speed - speed) / float(n / 30.0);
     if (decel > 5.f && decel < 200.f) m.decel = decel;
@@ -382,34 +422,44 @@ REX_HOOK_RAW(sub_821ABDA8) {
   // The script keeps the speed it set and slows it at the same rate at any frame rate, so the console's lower speed
   // holds until the mover stops or speeds up again.
   if (!set_streak && (m.frame + 1 != g_frame || speed < 0.05f || speed > m.speed + 1e-3f || n >= 0.95)) m.drag = 0.f;
-  if (On() && n < 0.95 && m.frame + 1 == g_frame && m.streak && !set_streak && speed > kJump) {
-    // A rebuilt velocity left to slow down on its own: as a single push, it travels v x (1/30 - frame step) / 2 farther.
+  const auto book = [&](uint32_t frame, double rise) {
     Debt* push = &g_debts[0];
     for (Debt& d : g_debts) {
       if (d.actor == actor) { push = &d; break; }
       if (d.frame < push->frame) push = &d;
     }
-    *push = {actor, g_frame - 1, 0.5 * speed * (1.0 - n) / 30.0};
-  }
-  if (On() && n < 0.95 && m.frame + 1 == g_frame && speed - m.speed > kJump &&
+    const double distance = 0.5 * rise * (1.0 - n) / 30.0;
+    *push = {actor, frame, distance, rise, g_time};
+  };
+  // A rebuilt velocity left to slow down on its own: as a single push, it travels v x (1/30 - frame step) / 2 farther.
+  // Paid from the next frame: the script's own drop to this speed is no slow-down.
+  if (n < 0.95 && m.frame + 1 == g_frame && m.streak && !set_streak && speed > kJump) book(g_frame, speed);
+  const float rise = speed - m.speed;
+  if (n < 0.95 && m.frame + 1 == g_frame && rise > kJump && rise > kJumpRate * n / 30.0 &&
       std::none_of(std::begin(g_pushes), std::end(g_pushes), [&](const Push& p) {
         return p.actor == actor && !p.own && p.first < p.frame && p.frame + 2 >= g_frame;  // a lunge: scaled per tick
-      })) {
-    Debt* push = &g_debts[0];
-    for (Debt& d : g_debts) {
-      if (d.actor == actor) { push = &d; break; }
-      if (d.frame < push->frame) push = &d;
-    }
-    *push = {actor, g_frame, 0.5 * (speed - m.speed) * (1.0 - n) / 30.0};
-  }
+      }))
+    book(g_frame, rise);
   Debt* debt = nullptr;
   for (Debt& d : g_debts)
     if (d.distance > 0.0 && d.actor == actor && d.frame != g_frame) debt = &d;
   for (const Push& p : g_pushes)  // script pushes reach the physics step a frame later
-    if (debt && p.actor == actor && !p.own && !SetSite(p.call) && p.first < p.frame && p.frame + 2 >= g_frame)
+    if (debt && p.actor == actor && !p.own && !Rebuilds(base, p.call, p.first) && p.first < p.frame && p.frame + 2 >= g_frame)
       debt->distance = 0.0, debt = nullptr;
-  if (debt && g_frame - debt->frame > 120) debt->distance = 0.0, debt = nullptr;  // the mover stopped first
-  const double drag = On() && m.drag > 0.f ? m.drag * n / 30.0 : 0.0;  // this frame's share, in m
+  double pay = 0.0;  // this frame's share of the debt, in m
+  bool steady = false;  // paid from this frame's move instead, a tenth at most, so the mover never stops
+  if (debt) {
+    const double drop = m.speed - speed;
+    if (m.frame + 1 != g_frame || g_time - debt->booked > 1.0 || drop > 0.5 * m.speed) {
+      debt->distance = 0.0, debt = nullptr;  // stopped, hit something or too old
+    } else if (drop <= 1e-3 * debt->peak) {
+      steady = true;
+    } else {
+      // Done by a tenth of the peak speed: slower, the mover covers less than the share.
+      pay = debt->distance * std::min(1.0, drop / std::max(m.speed - 0.1 * debt->peak, 1e-6));
+    }
+  }
+  const double drag = m.drag > 0.f ? m.drag * n / 30.0 : 0.0;  // this frame's share, in m
   float from[3] = {};
   if (debt || drag > 0.0)
     for (int i = 0; i < 3; ++i) from[i] = rex::memory::load_and_swap<float>(base + actor + kActorPos + 4 * i);
@@ -419,12 +469,13 @@ REX_HOOK_RAW(sub_821ABDA8) {
   m.x = rex::memory::load_and_swap<float>(base + ctl + kVelocity);
   m.z = rex::memory::load_and_swap<float>(base + ctl + kVelocity + 8);
   m.streak = set_streak;
-  if (!debt && drag <= 0.0) return;
+  if (pay <= 0.0 && !steady && drag <= 0.0) return;
   const double x = rex::memory::load_and_swap<float>(base + actor + kActorPos) - from[0];
   const double z = rex::memory::load_and_swap<float>(base + actor + kActorPos + 8) - from[2];
   const double moved = std::hypot(x, z);
   if (moved <= 0.0) return;
-  const double owed = std::min((debt ? debt->distance : 0.0) + drag, moved);
+  if (steady) pay = std::min(debt->distance, 0.1 * moved);
+  const double owed = std::min(pay + drag, moved);
   const double back = owed / moved;
   if (debt) debt->distance = std::max(debt->distance - std::max(owed - drag, 0.0), 0.0);
   rex::memory::store_and_swap<float>(base + actor + kActorPos, float(from[0] + x * (1.0 - back)));
@@ -436,7 +487,9 @@ REX_HOOK_RAW(sub_821ABDA8) {
 // tick, so a mover starting from rest gains the full accel x 1/30 in its first tick. Above 30 FPS the snap
 // cancels it for one short frame only, so Sunburn's dash (accel and decel near 300 and 230 m/s^2) fell a third short.
 REX_EXTERN(__imp__sub_821A5A80);
-std::unordered_map<uint32_t, double> g_free_decel;  // by controller: time left without deceleration, in s
+// By controller: time left without deceleration (s), the speed a start from rest has reached, and the last frame.
+struct FreeDecel { double free, reach; uint32_t frame; };
+std::unordered_map<uint32_t, FreeDecel> g_free_decel;
 REX_HOOK_RAW(sub_821A5A80) {
   const uint32_t params = ctx.r3.u32, state = ctx.r4.u32;
   const uint32_t ctl = U32(base, U32(base, params + 8) + kController);
@@ -449,16 +502,22 @@ REX_HOOK_RAW(sub_821A5A80) {
   const double decel = dt * unit * rex::memory::load_and_swap<float>(base + params + (alt ? 0x24 : 0x14));
   const double accel = dt * unit * rex::memory::load_and_swap<float>(base + params + (alt ? 0x20 : 0x10));
   const double rest = rex::memory::load_and_swap<float>(base + 0x820CFF74);
-  double& free = g_free_decel[ctl];
+  const float v1 = HorizontalSpeed(base, ctl);
   if (v0 - decel <= rest) {
-    free = 1.0 / 30.0 - dt;
+    g_free_decel[ctl] = {1.0 / 30.0 - dt, v1, g_frame};
     return;
   }
-  const float v1 = HorizontalSpeed(base, ctl);
-  if (free <= 0.0) return;
-  const double give = decel * std::min(dt, free) / dt;
-  free -= dt;
+  const auto it = g_free_decel.find(ctl);
+  if (it == g_free_decel.end()) return;
+  FreeDecel& f = it->second;
+  // A push from rest inside the window is faster than the accel alone could have made it.
+  if (f.free <= 0.0 || v0 > f.reach + rest + 1e-3 * std::max(1.0f, v0)) return g_free_decel.erase(it), void();
+  const double give = decel * std::min(dt, f.free) / dt;
+  f.free -= dt;
+  f.reach = v1;
+  f.frame = g_frame;
   if (accel <= 0.0 || std::abs(v1 - (v0 - decel + accel)) > 1e-3 * std::max(1.0f, v1)) return;  // capped or turned
+  f.reach = v1 + give;
   const float k = float((v1 + give) / v1);
   for (int i = 0; i < 3; i += 2) {
     const float c = rex::memory::load_and_swap<float>(base + ctl + kVelocity + 4 * i) * k;
@@ -488,4 +547,9 @@ REX_EXTERN(__imp__sub_822F18D8);
 REX_HOOK_RAW(sub_822F18D8) {
   ++g_frame;
   __imp__sub_822F18D8(ctx, base);
+  g_time += Ticks(base) / 30.0;
+  if (g_frame % 300 == 0) {  // forget movers that left
+    std::erase_if(g_movers, [](const auto& e) { return g_frame - e.second.frame > 300; });
+    std::erase_if(g_free_decel, [](const auto& e) { return g_frame - e.second.frame > 300; });
+  }
 }
