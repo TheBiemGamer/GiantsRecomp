@@ -39,19 +39,28 @@ int main() {
   const double ms = 0.001;
   for (const auto& p : std::vector<std::vector<double>>{
            {34 * ms, 5 * ms, 5 * ms, 5 * ms, 5 * ms},  // uneven frames, 93 FPS average
+           {50 * ms, 10 * ms, 10 * ms, 10 * ms},       // a hitch every 4th frame, 50 FPS average
            {1 / 60.0}, {1 / 120.0}, {1 / 165.0}, {1 / 240.0},
            {1 / 50.0, 1 / 144.0},                      // variable refresh rate swinging
            {7 * ms, 9 * ms, 6 * ms, 12 * ms, 8 * ms}}) {
     const Run r = Play(p);
     std::printf("pattern[0]=%.4f ticks/s=%.2f game_s/s=%.3f backward=%d\n", p[0], r.ticks_per_s, r.game_s_per_s,
                 r.t_backward);
-    CHECK(std::fabs(r.ticks_per_s - 30) < 0.5);  // a frame over 1/30 s steps its own length
+    CHECK(std::fabs(r.ticks_per_s - 30) < 0.3);
     CHECK(std::fabs(r.game_s_per_s - 1) < 0.01);
     CHECK(!r.t_backward);
   }
   // At 20 FPS each frame steps its own length: real time, no spiral.
   const Run slow = Play({0.05});
   CHECK(std::fabs(slow.ticks_per_s - 20) < 0.1 && std::fabs(slow.game_s_per_s - 1) < 0.01 && !slow.t_backward);
+  // At a 30 FPS limit with jitter every frame steps and draws its newest step, as with the setting off.
+  LogicClock j;
+  int all_ticks = 1;
+  for (int i = 0; i < 300; i++) {
+    j.Advance((i % 2 ? 32.0 : 34.6) * ms, true);
+    if (i > 10) all_ticks &= j.tick && j.t == 1;
+  }
+  CHECK(all_ticks);
   // A 1 s stall pays at most kMaxDebt afterwards, then runs at 30 steps per second again.
   LogicClock c;
   c.Advance(1.0, true);
