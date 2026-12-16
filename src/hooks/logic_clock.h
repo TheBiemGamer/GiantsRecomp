@@ -11,17 +11,23 @@ struct LogicClock {
   double step = 0;     // the logic step of this frame (s), 0 on a frame without logic
   bool tick = true;    // logic runs this frame
   float t = 1;         // drawn fraction between the last two logic steps
-  int slow_run = 0;    // previous frames in a row of 1/30 s or longer: the rate is below 30 FPS, not a hitch
+  static constexpr int kWindow = 8;
+  double recent[kWindow] = {kTick / 2, kTick / 2, kTick / 2, kTick / 2, kTick / 2, kTick / 2, kTick / 2, kTick / 2};
+  int next = 0;        // oldest entry of recent, the previous frame times
 
   // At most one logic step per frame, of 1/30 s. Owed time is kept, so short frames after a hitch run the
-  // owed steps. Only after 4 slow frames in a row does a frame step its own length, as the game does natively.
+  // owed steps. Only when the previous frames average below 30 FPS (with a 1 % margin, so a jittery 30 FPS
+  // limit stays at 30 Hz) does a long frame step its own length, as the game does natively. Between 30 and
+  // 29.7 FPS up to 1 % of the time goes past the debt cap and is dropped.
   // A step a quarter frame early is close enough on uneven frames; it leaves acc below 0, so the next step
   // is not early too.
   void Advance(double d, bool blend) {
     acc = std::min(acc + d, kMaxDebt);
-    const bool long_frame = d >= kTick;  // a margin would turn 31-33 FPS into 31-33 Hz logic
-    const bool slow = long_frame && slow_run >= 4;
-    slow_run = long_frame ? slow_run + 1 : 0;
+    double sum = 0;
+    for (double r : recent) sum += r;
+    const bool slow = d >= kTick && sum >= 1.01 * kTick * kWindow;
+    recent[next] = d;
+    next = (next + 1) % kWindow;
     tick = acc >= kTick - 0.25 * d;
     step = !tick ? 0 : slow ? std::min(d, acc) : kTick;
     acc -= step;

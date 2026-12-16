@@ -72,6 +72,28 @@ int main() {
     }
     CHECK(fixed && worst < 0.002);
   }
+  // At 30 FPS or more on average the steps stay 1/30 s, so never more than 30 per second; below 30 FPS the game
+  // time keeps up with the wall clock within 1 %.
+  struct Case { std::vector<double> p; bool fixed; double ticks; };
+  for (const Case& c : std::vector<Case>{
+           {{34 * ms, 34 * ms, 34 * ms, 34 * ms, 34 * ms, 30 * ms}, true, 30},  // a 30 FPS limit, 30.0 FPS
+           {{34 * ms, 34 * ms, 34 * ms, 34 * ms, 34 * ms, 29 * ms}, true, 30},  // 30.15 FPS
+           {{1 / 32.0}, true, 30}, {{50 * ms, 15 * ms, 15 * ms}, true, 30}, {{1 / 165.0}, true, 30},
+           {{1 / 29.0}, false, 29}, {{1 / 20.0}, false, 20}}) {
+    LogicClock k;
+    double wall = 0, game = 0;
+    long ticks = 0, variable = 0;
+    for (size_t i = 0; wall < 60; i++) {
+      const double d = c.p[i % c.p.size()];
+      wall += d;
+      k.Advance(d, true);
+      if (k.tick) { ticks++; game += k.step; variable += i > 0 && k.step != LogicClock::kTick; }
+    }
+    std::printf("case %.4f x%zu: ticks/s %.3f game_s/s %.4f variable %ld\n", c.p[0], c.p.size(), ticks / wall, game / wall, variable);
+    if (c.fixed) CHECK(variable == 0 && ticks / wall <= 30.0 + 1.0 / 60);
+    else CHECK(std::fabs(game / wall - 1) < 0.01);
+    CHECK(std::fabs(ticks / wall - c.ticks) < 0.1);
+  }
   // A 1 s stall keeps at most kMaxDebt, paid by one step per frame after it.
   LogicClock c;
   c.Advance(1.0, true);
