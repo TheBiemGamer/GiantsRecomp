@@ -78,6 +78,7 @@ int main() {
   for (const Case& c : std::vector<Case>{
            {{34 * ms, 34 * ms, 34 * ms, 34 * ms, 34 * ms, 30 * ms}, true, 30},  // a 30 FPS limit, 30.0 FPS
            {{34 * ms, 34 * ms, 34 * ms, 34 * ms, 34 * ms, 29 * ms}, true, 30},  // 30.15 FPS
+           {{34 * ms, 34 * ms, 34 * ms, 34 * ms, 34 * ms, 34 * ms, 34 * ms, 34 * ms, 34 * ms, 27 * ms}, true, 30},  // 30.03 FPS
            {{1 / 32.0}, true, 30}, {{50 * ms, 15 * ms, 15 * ms}, true, 30}, {{1 / 165.0}, true, 30},
            {{1 / 29.0}, false, 29}, {{1 / 20.0}, false, 20}}) {
     LogicClock k;

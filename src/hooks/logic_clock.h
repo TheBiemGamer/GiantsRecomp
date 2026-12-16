@@ -11,9 +11,11 @@ struct LogicClock {
   double step = 0;     // the logic step of this frame (s), 0 on a frame without logic
   bool tick = true;    // logic runs this frame
   float t = 1;         // drawn fraction between the last two logic steps
-  static constexpr int kWindow = 8;
-  double recent[kWindow] = {kTick / 2, kTick / 2, kTick / 2, kTick / 2, kTick / 2, kTick / 2, kTick / 2, kTick / 2};
+  static constexpr int kWindow = 30;  // about 1 s: a short frame in a long cadence still counts
+  double recent[kWindow];
   int next = 0;        // oldest entry of recent, the previous frame times
+
+  LogicClock() { std::fill(recent, recent + kWindow, kTick / 2); }
 
   // At most one logic step per frame, of 1/30 s. Owed time is kept, so short frames after a hitch run the
   // owed steps. Only when the previous frames average below 30 FPS (with a 1 % margin, so a jittery 30 FPS
