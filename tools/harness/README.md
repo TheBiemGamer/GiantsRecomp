@@ -184,7 +184,7 @@ $G stop
 |---|---|
 | `start` | Takes a functional slot in a background process and boots the title screen (`--level`: the level in `rom/alchemy.xml`). Fresh `out/userdata/<run>`; `--seed-save` copies the story save from `~/.local/share/giantsrecomp` in. `out/figure.src.dump` goes on the portal unless `--figure ''`. Files in `out/gamectl/<run>/`, the game log in `game.log`. |
 | `stop` | Quits the game and frees the slot. |
-| `status`, `pause`, `resume`, `step n`, `input spec [frames]`, `input2 spec [frames]` (the second pad, with `--harness_pad2`), `peek`, `poke`, `watch`, `hits`, `unwatch`, `set cvar value` | The `--harness_socket` commands as they are. |
+| `status`, `pause`, `resume`, `step n`, `input spec [frames]`, `input2 spec [frames]` (the second pad, with `--harness_pad2`; a count such as `4r` counts the game's pad reads instead of frames), `peek`, `poke`, `watch`, `hits`, `unwatch`, `set cvar value` | The `--harness_socket` commands as they are. |
 | `run-to frame`, `shot [path]`, `read addr [type] [count]`, `write addr type values...`, `state` | Pause at a frame, PNG of the last frame, typed big-endian reads and writes, script clock and player position. |
 | `menu state` | Open page, focused item and its text. Empty while no menu is open. |
 | `menu items` | Items of the open page. Our native toggles share the key of the item they are cloned from; tell them apart by text. |

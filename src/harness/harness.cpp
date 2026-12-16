@@ -366,6 +366,7 @@ struct State {
   bool blocked = false;
   uint64_t run_until = 0;
   uint64_t release_at = 0;
+  uint64_t release_reads = 0;  // release once the frame thread's pad reads reach this
 };
 
 State* g = nullptr;
@@ -568,8 +569,9 @@ void OnGuestFrame() {
     g_frame_times.push_back(uint64_t(
         std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch())
             .count()));
-    if (g->release_at && frame >= g->release_at) {
-      g->release_at = 0;
+    if ((g->release_at && frame >= g->release_at) ||
+        (g->release_reads && pad_reads_frame_thread.load() >= g->release_reads)) {
+      g->release_at = g->release_reads = 0;
       g->driver->Set(Pad{}, 0);
       g->driver->Set(Pad{}, 1);
     }
@@ -755,7 +757,7 @@ std::string Handle(const std::string& line) {
   }
 
   if (cmd == "input" || cmd == "input2") {
-    // input <spec> [frames]: holds the pad state, then releases it after that many frames.
+    // input <spec> [frames | reads r]: holds the pad state, then releases it after that many frames or pad reads.
     // input2 does the same on the second pad (--harness_pad2).
     if (a.size() < 2) return Error("usage: input <buttons> [frames]");
     Pad pad;
@@ -766,7 +768,12 @@ std::string Handle(const std::string& line) {
     std::lock_guard lock(g->mutex);
     g->script_done = true;
     g->driver->Set(pad, index);
-    g->release_at = a.size() > 2 ? g->frames + std::stoull(a[2]) : 0;
+    // A count ending in r counts the game's pad reads: with logic_30hz_interp the game reads the pads only on
+    // logic steps, and its menus take a press only when it is down for 3 reads.
+    const bool reads = a.size() > 2 && a[2].ends_with('r');
+    const uint64_t n = a.size() > 2 ? std::stoull(a[2]) : 0;
+    g->release_at = n && !reads ? g->frames + n : 0;
+    g->release_reads = n && reads ? pad_reads_frame_thread.load() + n : 0;
     return R"({"ok":true})";
   }
 
