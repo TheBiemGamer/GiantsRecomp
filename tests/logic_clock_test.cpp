@@ -1,0 +1,71 @@
+#include "hooks/logic_clock.h"
+
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+using giantsrecomp::LogicClock;
+
+static int g_failures = 0;
+#define CHECK(cond)                                                        \
+  do {                                                                     \
+    if (!(cond)) {                                                         \
+      std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+      ++g_failures;                                                        \
+    }                                                                      \
+  } while (0)
+
+struct Run { double ticks_per_s, game_s_per_s; bool t_backward; };
+
+// Plays the frame-time pattern for 60 s; the drawn time (last step start + t * step) must never go back.
+static Run Play(const std::vector<double>& pattern) {
+  LogicClock c;
+  double wall = 0, game = 0, prev_step = 0, prev_drawn = -1;
+  long ticks = 0;
+  bool backward = false;
+  for (size_t i = 0; wall < 60; i++) {
+    const double d = pattern[i % pattern.size()];
+    wall += d;
+    c.Advance(d, true);
+    if (c.tick) { ticks++; prev_step = game; game += c.step; }
+    const double drawn = prev_step + c.t * (game - prev_step);
+    if (drawn < prev_drawn - 1e-9) backward = true;
+    prev_drawn = drawn;
+  }
+  return {ticks / wall, game / wall, backward};
+}
+
+int main() {
+  const double ms = 0.001;
+  for (const auto& p : std::vector<std::vector<double>>{
+           {34 * ms, 5 * ms, 5 * ms, 5 * ms, 5 * ms},  // uneven frames, 93 FPS average
+           {1 / 60.0}, {1 / 120.0}, {1 / 165.0}, {1 / 240.0},
+           {1 / 50.0, 1 / 144.0},                      // variable refresh rate swinging
+           {7 * ms, 9 * ms, 6 * ms, 12 * ms, 8 * ms}}) {
+    const Run r = Play(p);
+    std::printf("pattern[0]=%.4f ticks/s=%.2f game_s/s=%.3f backward=%d\n", p[0], r.ticks_per_s, r.game_s_per_s,
+                r.t_backward);
+    CHECK(std::fabs(r.ticks_per_s - 30) < 0.5);  // a frame over 1/30 s steps its own length
+    CHECK(std::fabs(r.game_s_per_s - 1) < 0.01);
+    CHECK(!r.t_backward);
+  }
+  // At 20 FPS each frame steps its own length: real time, no spiral.
+  const Run slow = Play({0.05});
+  CHECK(std::fabs(slow.ticks_per_s - 20) < 0.1 && std::fabs(slow.game_s_per_s - 1) < 0.01 && !slow.t_backward);
+  // A 1 s stall pays at most kMaxDebt afterwards, then runs at 30 steps per second again.
+  LogicClock c;
+  c.Advance(1.0, true);
+  CHECK(c.tick && c.step <= LogicClock::kMaxDebt + 1e-9 && c.acc < LogicClock::kTick);
+  // At 165 FPS the steps are 5 or 6 frames apart and t rises evenly in between.
+  LogicClock e;
+  int gap = 0, since = 0;
+  for (int i = 0; i < 1000; i++) {
+    e.Advance(1 / 165.0, true);
+    since++;
+    if (e.tick) { if (i > 10) CHECK(since == 5 || since == 6); since = 0; gap++; }
+  }
+  CHECK(gap > 0);
+  if (g_failures) return 1;
+  std::puts("logic_clock: ok");
+  return 0;
+}

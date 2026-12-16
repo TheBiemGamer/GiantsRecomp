@@ -2,7 +2,7 @@
 """Game state after the same input with logic_30hz_interp blending on or off, inside one boot layout.
 interp3_state.py <out> <variant>[,...] [start_frame] [fps]
 Variants (a suffix such as _2 repeats one): base = logic_30hz_interp without blending (the reference);
-on = logic_30hz_interp as shipped; pass = on with the zero-step physics pass (logic_interp_pose_pass).
+on = logic_30hz_interp as shipped.
 All boot as base at <fps> (default 60) in lockstep and switch at start_frame (60 Hz frames, default 6000),
 so loading is the same. Then the RNG is fixed and a fixed input plays; the tool logs the player's path
 (track.json, frames in 60 Hz units) and at each checkpoint dumps guest memory (cp<N>_*.bin) and the actor
@@ -49,7 +49,6 @@ for v in variants:
             c.run_to(start * fps // 60)
             assert common.set_rng(c), "no RNG yet"
             kind = v.split("_")[0]  # base_2 repeats base, for the noise floor
-            if kind == "pass": c.cmd("set logic_interp_pose_pass true")
             if kind != "base": c.cmd("set logic_interp_blend true")
             frame, track = 0, []
             todo = sorted(CHECKPOINTS)

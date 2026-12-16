@@ -11,6 +11,7 @@
 // - A game actor (actor info +0xF4) keeps the world matrix the renderer reads at the pointer in +0x28.
 // - The renderer evaluates an actor's pose only while physics has flagged its animation object.
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -27,6 +28,8 @@
 #include <rex/ppc/func.h>
 #include <rex/system/kernel_state.h>
 
+#include "hooks/logic_clock.h"
+
 REXCVAR_DEFINE_BOOL(logic_30hz_interp, false, "Game",
                     "Run the game logic at the console's 30 Hz and draw the frames in between by "
                     "blending the camera and moving objects, so the game behaves as on the console "
@@ -34,10 +37,6 @@ REXCVAR_DEFINE_BOOL(logic_30hz_interp, false, "Game",
 REXCVAR_DEFINE_BOOL(logic_interp_blend, true, "Debug",
                     "With logic_30hz_interp, blend the frames between logic steps. Off draws each "
                     "logic step as it is (a reference for tests).");
-REXCVAR_DEFINE_BOOL(logic_interp_pose_pass, false, "Debug",
-                    "With logic_30hz_interp, rerun the physics module with a zero time step on frames "
-                    "without logic instead of only flagging poses for the renderer. Changes game "
-                    "state; for comparison only.");
 REXCVAR_DEFINE_BOOL(logic_interp_log, false, "Debug",
                     "With logic_30hz_interp, log the drawn player position, view and moving actors "
                     "each frame (lines INTERP_NODE and INTERP_ACTORS, read by the harness tools).");
@@ -46,7 +45,6 @@ namespace {
 constexpr uint32_t kRenderModule = 0x8219B3D8;
 constexpr uint32_t kPhysicsModule = 0x821AB560;
 constexpr uint32_t kActorSets = 0x82671848;   // +0x1C: four actor-info lists; info +0xF4 = game actor
-constexpr double kTick = 1.0 / 30.0;
 // Per tick: a position jump, or a change of velocity, larger than this is a teleport, respawn or cut.
 constexpr float kJumpCut = 3.0f, kAccelCut = 0.75f;
 constexpr float kViewTurnCut = 0.906f;  // cos 25 degrees: a camera turning faster than this in a tick cut
@@ -56,15 +54,17 @@ float F32(uint8_t* base, uint32_t a) { const uint32_t v = U32(base, a); float f;
 
 struct Frame {
   bool on = false;     // logic_30hz_interp active this frame
-  bool tick = true;    // logic runs this frame
-  double acc = 0;      // frame time not yet covered by a logic step
-  double step = 0;     // the logic step of this frame (s)
+  bool tick = true;    // logic runs this frame (clock.tick, or always while off)
   float t = 1;         // drawn fraction between the last two logic steps
+  giantsrecomp::LogicClock clock;
   uint64_t ticks = 0;
   double time = 0;     // sum of logic steps (s)
   uint64_t presents = 0;
   bool begun = false;   // BeginFrame ran for this frame's module list
+  uint64_t last = 0;    // guest clock at the previous frame; 0 while off
 } g;
+std::atomic<uint64_t> g_pub_ticks{0};  // read by the harness socket thread
+std::atomic<double> g_pub_time{0};
 
 void ResetHistory();
 void PruneViews();
@@ -73,29 +73,20 @@ void PruneViews();
 void BeginFrame(uint8_t* base) {
   g.begun = true;
   const bool on = REXCVAR_GET(logic_30hz_interp);
-  if (on != g.on) { ResetHistory(); g.acc = kTick; }  // switching on starts with a logic step
+  if (on != g.on) { ResetHistory(); g.clock = {}; g.last = 0; }  // switching on starts with a logic step
   g.on = on;
-  // The guest clock, as the game's own frame time uses; the game computes that later in the frame.
-  static uint64_t last = 0;
-  const uint64_t now = rex::chrono::Clock::QueryGuestTickCount();
-  const double d = last ? std::clamp(double(now - last) / rex::chrono::Clock::guest_tick_frequency(), 0.0, 1.0) : 1.0 / 60;
-  last = now;
   if (!on) { g.tick = true; g.t = 1; return; }
-  g.acc += d;
-  bool whole = false;
-  if (g.acc >= 2 * kTick || d >= kTick) {
-    // 30 FPS or slower: one logic step covers the frame, as the game does natively; no catch-up loop.
-    g.tick = true; g.step = g.acc; g.acc = 0; whole = true;
-  } else if (g.acc >= kTick - 0.25 * d) {  // a quarter frame early is close enough; uneven frames
-    g.tick = true; g.step = kTick; g.acc -= kTick;
-  } else {
-    g.tick = false; g.step = 0;
-  }
-  g.time += g.step * g.tick;
+  // The guest clock, as the game's own frame time uses; the game computes that later in the frame.
+  const uint64_t now = rex::chrono::Clock::QueryGuestTickCount();
+  const double d = g.last ? std::clamp(double(now - g.last) / rex::chrono::Clock::guest_tick_frequency(), 0.0, 1.0) : 1.0 / 60;
+  g.last = now;
+  g.clock.Advance(d, REXCVAR_GET(logic_interp_blend));
+  g.tick = g.clock.tick;
+  g.t = g.clock.t;
+  g.time += g.clock.step;
   if (g.tick && ++g.ticks % 300 == 0) PruneViews();
-  // The leftover time plus the early-step margin stays in [0, 1), so no clamp breaks the even spacing when
-  // the frame time does not divide 1/30 (165 FPS); one frame ahead would pass 1 there.
-  g.t = REXCVAR_GET(logic_interp_blend) && !whole ? float(std::clamp((g.acc + 0.25 * d) / kTick, 0.0, 1.0)) : 1.0f;
+  g_pub_ticks = g.ticks;
+  g_pub_time = g.time;
 }
 
 struct M4 { float m[16]; };
@@ -238,7 +229,10 @@ void PruneViews() {
 // Flags each physics actor's animation object, as the end of sub_821ABDA8 does, so the renderer evaluates
 // its pose on a frame without logic (sub_82241BD0 consumes the flag); without it the mesh draws in bind pose.
 void MarkPoses(uint8_t* base, uint32_t physics) {
-  const uint32_t lst = U32(base, physics + 8), n = U32(base, lst + 8), data = U32(base, lst + 20);
+  if (!base[physics + 0x10]) return;  // the module's enabled flag, as sub_821AB560 checks
+  const uint32_t lst = U32(base, physics + 8);
+  if (!lst) return;
+  const uint32_t n = U32(base, lst + 8), data = U32(base, lst + 20);
   for (uint32_t i = 0; i < n; i++) {
     const uint32_t ga = U32(base, data + 4 * i), c = ga ? U32(base, ga + 124) : 0, anim = c ? U32(base, c + 32) : 0;
     if (anim && U32(base, anim + 12)) rex::memory::store_and_swap<uint32_t>(base + anim + 32, 0x80000000u);
@@ -280,12 +274,12 @@ void LogFrame(uint8_t* base) {
 // frame replaces the raw frame time. Returns false when the setting is off.
 bool LogicInterpStep(double& step) {
   if (!g.on) return false;
-  step = g.tick ? g.step : 0;
+  step = g.clock.step;
   return true;
 }
 
-uint64_t LogicInterpTicks() { return g.ticks; }
-double LogicInterpTime() { return g.time; }
+uint64_t LogicInterpTicks() { return g_pub_ticks; }
+double LogicInterpTime() { return g_pub_time; }
 void LogicInterpOnPresent() { g.presents++; }
 
 REX_EXTERN(__imp__sub_822C3BF0);
@@ -294,12 +288,11 @@ REX_HOOK_RAW(sub_822C3BF0) {
   g.begun = false;
   if (!g.on) { __imp__sub_822C3BF0(ctx, base); return; }
   const uint32_t self = ctx.r3.u32, arg = ctx.r4.u32;
-  const bool pose_pass = REXCVAR_GET(logic_interp_pose_pass);
   for (int i = 0; i < int(U32(base, U32(base, self + 8) + 8)); i++) {
     const uint32_t mod = U32(base, U32(base, U32(base, self + 8) + 20) + 4 * i);
     const uint32_t fn = U32(base, U32(base, mod) + 72);
-    if (fn == kPhysicsModule && !g.tick && !pose_pass) MarkPoses(base, mod);
-    if (!g.tick && fn != kRenderModule && !(fn == kPhysicsModule && pose_pass)) continue;
+    if (fn == kPhysicsModule && !g.tick) MarkPoses(base, mod);
+    if (!g.tick && fn != kRenderModule) continue;
     if (fn == kRenderModule) {
       if (g.tick) SnapshotActors(base);
       ApplyActors(base);
