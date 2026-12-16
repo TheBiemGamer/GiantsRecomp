@@ -39,24 +39,62 @@ fn copy_settings_in(paths: &Paths, profile: &str, version: &str) -> Result<(), S
     // The launcher may have been closed while the game ran: a newer game copy of this profile wins.
     if let (Some(g), Some(p)) = (modified(&game), modified(&prof)) {
         if g > p && std::fs::read_to_string(&owner).is_ok_and(|o| o == profile) {
-            std::fs::copy(&game, &prof).map_err(|e| e.to_string())?;
+            copy_settings_back(paths, profile, version)?;
         }
     }
+    let base = base_of(&game);
     if prof.is_file() {
         std::fs::copy(&prof, &game).map_err(|e| e.to_string())?;
+        std::fs::copy(&prof, &base).map_err(|e| e.to_string())?;
     } else {
         let _ = std::fs::remove_file(&game);
+        let _ = std::fs::remove_file(&base);
     }
     std::fs::write(&owner, profile).map_err(|e| e.to_string())?;
     Ok(())
 }
 
+/// The profile's settings as they went in at Play, to tell the game's changes from other ones.
+fn base_of(game: &Path) -> PathBuf {
+    game.with_extension("toml.base")
+}
+
+/// Brings the game's copy back to the profile. When the profile changed meanwhile (a second launcher
+/// edited it while the game ran), those changes go on top of the game's copy instead of being lost.
 fn copy_settings_back(paths: &Paths, profile: &str, version: &str) -> Result<(), String> {
     let game = paths.version(version).join("giantsrecomp.toml");
-    if game.is_file() {
-        std::fs::copy(&game, profile_toml(paths, profile)).map_err(|e| e.to_string())?;
+    let Ok(game_text) = std::fs::read_to_string(&game) else { return Ok(()) };
+    let prof = profile_toml(paths, profile);
+    let prof_text = std::fs::read_to_string(&prof).unwrap_or_default();
+    let new = match std::fs::read_to_string(base_of(&game)) {
+        Ok(base) if base != prof_text => merge_settings(game_text, &base, &prof_text),
+        _ => game_text,
+    };
+    std::fs::write(&prof, new).map_err(|e| e.to_string())
+}
+
+/// `game` with every setting that `prof` changed from `base` set to the `prof` value.
+fn merge_settings(game: String, base: &str, prof: &str) -> String {
+    fn flat(text: &str) -> Vec<(String, String, String)> {
+        fn walk(cat: &str, t: &toml::Table, out: &mut Vec<(String, String, String)>) {
+            for (k, v) in t {
+                match v {
+                    toml::Value::Table(sub) => walk(k, sub, out),
+                    v => out.push((cat.to_string(), k.clone(), v.to_string())),
+                }
+            }
+        }
+        let mut out = vec![];
+        if let Ok(t) = text.parse::<toml::Table>() {
+            walk("", &t, &mut out);
+        }
+        out
     }
-    Ok(())
+    let base = flat(base);
+    flat(prof)
+        .into_iter()
+        .filter(|(cat, key, val)| !base.iter().any(|(c, k, v)| c == cat && k == key && v == val))
+        .fold(game, |text, (cat, key, val)| crate::settings::with_setting(text, &cat, &key, &val))
 }
 
 /// Starts the game and waits for it to exit.
@@ -128,6 +166,33 @@ mod tests {
         write(&game, "vsync = 2\n");
         copy_settings_in(&paths, "b", "v1").unwrap();
         assert_eq!(std::fs::read_to_string(profile_toml(&paths, "b")).unwrap(), "vsync = 2\n");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn launcher_edits_during_play_survive_the_exit() {
+        let root = std::env::temp_dir().join(format!("gr-merge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let paths = Paths { root: root.clone(), portable: false };
+        let game = paths.version("v1").join("giantsrecomp.toml");
+        std::fs::create_dir_all(game.parent().unwrap()).unwrap();
+        ensure_profile(&paths, "a", None).unwrap();
+        let prof = profile_toml(&paths, "a");
+        write(&prof, "# mine\n[Video]\nvsync = true\nfps = 60\n[Audio]\nvolume = 0.5\n");
+
+        copy_settings_in(&paths, "a", "v1").unwrap();
+        // A second launcher changes fps while the game runs; the game changes vsync and adds a key.
+        write(&prof, "# mine\n[Video]\nvsync = true\nfps = 120\n[Audio]\nvolume = 0.5\n");
+        write(&game, "[Video]\nvsync = false\nfps = 60\n[Audio]\nvolume = 0.5\nmusic = \"on\"\n");
+        copy_settings_back(&paths, "a", "v1").unwrap();
+        let v = crate::settings::read_values(&prof);
+        assert_eq!((v["vsync"].as_str(), v["fps"].as_str(), v["volume"].as_str(), v["music"].as_str()), ("false", "120", "0.5", "on"));
+
+        // No edit meanwhile: the game's copy comes back as it is.
+        copy_settings_in(&paths, "a", "v1").unwrap();
+        write(&game, "[Video]\nvsync = true\n");
+        copy_settings_back(&paths, "a", "v1").unwrap();
+        assert_eq!(std::fs::read_to_string(&prof).unwrap(), "[Video]\nvsync = true\n");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

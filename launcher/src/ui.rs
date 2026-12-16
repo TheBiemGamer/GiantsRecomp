@@ -111,6 +111,9 @@ enum Message {
     ProfileName(String),
     SaveProfile,
     BackupProfile,
+    /// Opens or closes the question before a backup goes back in place of the profile.
+    AskRestore(Option<String>),
+    RestoreProfile,
     Channel(Channel),
     Theme(ThemeChoice),
     Music(bool),
@@ -201,6 +204,8 @@ struct App {
     picked: String,
     edit: Option<Edit>,
     name_input: String,
+    /// The backup folder waiting for "Restore" to be confirmed.
+    restore: Option<String>,
 }
 
 fn first_page() -> &'static str {
@@ -259,6 +264,7 @@ impl App {
             picked: cfg.profile.clone(),
             edit: None,
             name_input: String::new(),
+            restore: None,
             paths,
             cfg,
         };
@@ -581,6 +587,7 @@ impl App {
             Message::PickProfile(name) => {
                 self.picked = name;
                 self.edit = None;
+                self.restore = None;
                 self.message = None;
             }
             Message::EditProfile(e) => {
@@ -590,11 +597,12 @@ impl App {
                     _ => String::new(),
                 };
                 self.edit = e;
+                self.restore = None;
                 self.message = None;
             }
             Message::ProfileName(t) => self.name_input = t,
             // The game and an update both use the profile folders while they run.
-            Message::SaveProfile | Message::BackupProfile if self.job.is_some() => {}
+            Message::SaveProfile | Message::BackupProfile | Message::RestoreProfile if self.job.is_some() => {}
             Message::SaveProfile => {
                 let (paths, old, typed) = (&self.paths, self.picked.clone(), self.name_input.clone());
                 let r = match self.edit {
@@ -625,6 +633,21 @@ impl App {
                     Ok(b) => (true, format!("Backed up. It is in the backup folder as \"{}\".", folder_name(&b))),
                     Err(e) => (false, e),
                 });
+            }
+            Message::AskRestore(folder) => {
+                self.restore = folder;
+                self.edit = None;
+                self.message = None;
+            }
+            Message::RestoreProfile => {
+                let Some(folder) = self.restore.take() else { return Task::none() };
+                self.message = Some(match crate::profiles::restore(&self.paths, &self.picked, &folder) {
+                    Ok(b) => (true, format!("Restored \"{folder}\". The state before it is in the backup folder as \"{}\".", folder_name(&b))),
+                    Err(e) => (false, e),
+                });
+                if self.picked == self.cfg.profile {
+                    self.reload_values();
+                }
             }
             Message::Channel(c) => {
                 self.cfg.channel = c;
@@ -943,7 +966,16 @@ impl App {
                 let _ = self.update(Message::PickProfile("Kids".into()));
                 return self.shot("launch3_11-profiles-light");
             }
-            19 | 41 | 101.. => return iced::exit(),
+            41 => {
+                let Some(b) = crate::profiles::backups(&self.paths, "Kids").into_iter().next() else { return iced::exit() };
+                let _ = self.update(Message::AskRestore(Some(b.folder)));
+                return self.shot("launch4_01-restore-ask");
+            }
+            42 => {
+                let _ = self.update(Message::RestoreProfile);
+                return self.shot("launch4_02-restored");
+            }
+            19 | 43 | 101.. => return iced::exit(),
             100 => next(self),
             _ => {}
         }
@@ -1694,6 +1726,19 @@ impl App {
         };
         let idle = |m: Message| (!busy).then_some(m);
         let (title, body): (String, El) = match self.edit {
+            None if self.restore.is_some() => {
+                let folder = self.restore.clone().unwrap_or_default();
+                (
+                    name.clone(),
+                    column![
+                        text(format!("Restore \"{folder}\"?")).font(BOLD).size(16),
+                        text(format!("The saves, figures and settings of {name} go back to that backup. What {name} has now is backed up first, so you can undo this.")).size(14).color(p.muted),
+                        row![gold_small(p, "Restore", ic::HISTORY, idle(Message::RestoreProfile)), second_btn(p, "Cancel", ic::X, Some(Message::AskRestore(None)))].spacing(10),
+                    ]
+                    .spacing(14)
+                    .into(),
+                )
+            }
             Some(Edit::Delete) => (
                 name.clone(),
                 column![
@@ -1742,10 +1787,21 @@ impl App {
                 if busy {
                     body = body.push(note(p, ic::INFO, "Profiles can't change while the game or an update runs."));
                 }
+                let backups = crate::profiles::backups(&self.paths, &name);
+                if !backups.is_empty() {
+                    body = body.push(text("Backups").font(XBOLD).size(15));
+                }
+                for b in backups.iter().take(3) {
+                    let restore = button(row![icon(ic::HISTORY, 14, p.text), text("Restore").font(BOLD).size(14)].spacing(6).align_y(Alignment::Center))
+                        .padding([6, 12])
+                        .on_press_maybe(idle(Message::AskRestore(Some(b.folder.clone()))))
+                        .style(look::second(p));
+                    body = body.push(row![text(capitalized(&b.label)).size(14).width(Length::Fill), restore].spacing(10).align_y(Alignment::Center));
+                }
                 body = body
                     .push(Space::new().height(Length::Fill))
                     .push(gold_btn(p, "Play with this profile", ic::PLAY, 16.0, (!active).then(|| idle(Message::Profile(name.clone()))).flatten()))
-                    .push(wide("Rename", ic::WRENCH, idle(Message::EditProfile(Some(Edit::Rename)))))
+                    .push(wide("Rename", ic::PENCIL, idle(Message::EditProfile(Some(Edit::Rename)))))
                     .push(wide("Duplicate", ic::COPY, idle(Message::EditProfile(Some(Edit::Duplicate)))))
                     .push(wide("Back up now", ic::SHIELD, idle(Message::BackupProfile)))
                     .push(wide("Open folder", ic::FOLDER_OPEN, Some(Message::Open(self.paths.profile(&name)))))
@@ -1972,6 +2028,11 @@ impl App {
         // scrollable stretches its direct child to the viewport; the column keeps the panel at its own height.
         column![container(body).padding(16).width(Length::Fill).style(move |_| look::panel_rim(p, p.bad))].into()
     }
+}
+
+fn capitalized(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 fn folder_name(p: &std::path::Path) -> String {

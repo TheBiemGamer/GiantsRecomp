@@ -34,7 +34,7 @@ One root per user: `~/.local/share/giantsrecomp-launcher` on Linux, `%LOCALAPPDA
 | `save-backups/` | A copy of `data/profiles` from before each update; the five newest stay. |
 | `logs/` | `launcher.log`, with the full build output. |
 
-The game reads `giantsrecomp.toml` next to its binary. The launcher copies the profile's file there before Play and copies it back after the game exits. `giantsrecomp.toml.profile` next to it names the profile that copy belongs to: when the launcher was closed while the game ran, only that profile takes the newer copy at its next Play.
+The game reads `giantsrecomp.toml` next to its binary. The launcher copies the profile's file there before Play and copies it back after the game exits. `giantsrecomp.toml.profile` next to it names the profile that copy belongs to: when the launcher was closed while the game ran, only that profile takes the newer copy at its next Play. `giantsrecomp.toml.base` keeps the profile's file as it went in. When the profile's file changed while the game ran (a second launcher, or one opened again, edited it), the copy back keeps those settings on top of the game's copy instead of losing them. The launcher that started the game locks its settings pages until the game exits.
 
 ### Profiles
 
@@ -47,13 +47,14 @@ The **Profiles** tab (also the people button next to the profile list on Home) l
 | Rename | Renames the folder. Renaming the Playing profile also updates `launcher.toml`. |
 | Duplicate | Copies the folder with saves, figures and settings. A failed copy removes the half copy. |
 | Back up now | Copies the folder to `data/profile-backups/<name> backup <date>`. |
+| Restore | Shows under **Backups** for the three newest backups and deleted copies of the profile; older ones stay in the backup folder. After a confirm, it backs up the profile first, then replaces the folder with a copy of the backup. To undo, restore that new backup. |
 | Delete | After a confirm, moves the folder to `data/profile-backups/<name> deleted <date>`. The Playing profile can't be deleted. |
 | Open folder | Opens the profile folder in the file manager. |
 
-- The date is the UTC date (`YYYY-MM-DD`). A second backup on one day gets ` (2)`, ` (3)` and so on.
+- The date is the local date (`YYYY-MM-DD`). A second backup on one day gets ` (2)`, ` (3)` and so on.
 - The folder name is the profile name, so a name must be a safe folder name on Windows and Linux. The launcher refuses an empty name, more than 40 characters, `< > : " / \ | ? *` and control characters, a leading or trailing dot, the Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, also with an extension), and a name that differs from another profile only in case.
 - Changes are blocked while the game or an update runs, because both use the profile folders.
-- There is no restore button: to get a profile back, copy its folder from `data/profile-backups/` into `data/profiles/` and give it a free name.
+- **Restore** works on a profile that exists. To get a deleted profile back, copy its folder from `data/profile-backups/` into `data/profiles/` and give it a free name.
 - Update backups (`save-backups/`) are separate and keep their five-newest rule.
 
 ### Saves from the old version
@@ -119,7 +120,7 @@ tools/release/write_manifest.sh <version> out/release
 | `GIANTSRECOMP_GAME_ARGS="..."` | Adds game options on Play, such as `--harness_exit=30`. Test runs on a desk with a real portal also pass `--portal_mode=software`. |
 | `GIANTSRECOMP_GAME_WRAPPER=<cmd>` | Starts the game through a command, such as `tools/harness/gamelock.sh`. |
 | `GIANTSRECOMP_AUTOPILOT=<disc>` with `GIANTSRECOMP_SHOTS=<dir>` | Walks the window through the setup steps, Play, Home and Settings, and saves a screenshot of each screen as PPM. It skips the install choice, so it adds no menu entry. |
-| `GIANTSRECOMP_AUTOPILOT=profiles` with `GIANTSRECOMP_SHOTS=<dir>` | Needs no disc. Tries two refused names, then duplicates, deletes and backs up a profile on the Profiles screen and saves `launch3_*.ppm` of each state. Start it on a root whose `launcher.toml` has `game_imported = true` and an `installed_version`, with the profiles `default` and `Kids`. It does no music conversion and no update check. |
+| `GIANTSRECOMP_AUTOPILOT=profiles` with `GIANTSRECOMP_SHOTS=<dir>` | Needs no disc. Tries two refused names, then duplicates, deletes, backs up and restores a profile on the Profiles screen and saves `launch3_*.ppm` and `launch4_*.ppm` of each state. Start it on a root whose `launcher.toml` has `game_imported = true` and an `installed_version`, with the profiles `default` and `Kids`. It does no music conversion and no update check. |
 
 `giantsrecomp-launcher --headless <command>` runs the same steps without a window; `--help` lists them.
 
