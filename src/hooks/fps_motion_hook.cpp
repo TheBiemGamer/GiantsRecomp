@@ -34,6 +34,8 @@
 //     The compare reads the lifetime rounded up to whole ticks.
 //   The physics step (sub_821ABDA8, native): a single push that decays travels v x (1/30 - frame step) / 2 farther
 //     above 30 FPS; that distance is taken from the mover's next moves (see the hook).
+//   Ground movement (sub_821A5A80, native): a mover starting from rest skips the deceleration for its first
+//     1/30 s, as on the console (see the hook).
 // The same op classes also place things at fixed offsets elsewhere, so only these instances change.
 
 #include <algorithm>
@@ -427,6 +429,43 @@ REX_HOOK_RAW(sub_821ABDA8) {
   if (debt) debt->distance = std::max(debt->distance - std::max(owed - drag, 0.0), 0.0);
   rex::memory::store_and_swap<float>(base + actor + kActorPos, float(from[0] + x * (1.0 - back)));
   rex::memory::store_and_swap<float>(base + actor + kActorPos + 8, float(from[2] + z * (1.0 - back)));
+}
+
+// Ground movement (r3 = movement params, r4 = state, f1 = frame step): speed - step x decel, snapped to rest
+// below a threshold, then + step x accel. On the console the snap cancels the deceleration for a whole 1/30 s
+// tick, so a mover starting from rest gains the full accel x 1/30 in its first tick. Above 30 FPS the snap
+// cancels it for one short frame only, so Sunburn's dash (accel and decel near 300 and 230 m/s^2) fell a third short.
+REX_EXTERN(__imp__sub_821A5A80);
+std::unordered_map<uint32_t, double> g_free_decel;  // by controller: time left without deceleration, in s
+REX_HOOK_RAW(sub_821A5A80) {
+  const uint32_t params = ctx.r3.u32, state = ctx.r4.u32;
+  const uint32_t ctl = U32(base, U32(base, params + 8) + kController);
+  const double dt = ctx.f1.f64, n = Ticks(base);
+  const float v0 = HorizontalSpeed(base, ctl);
+  __imp__sub_821A5A80(ctx, base);
+  if (!On() || n >= 0.95 || dt <= 0.0) return g_free_decel.erase(ctl), void();
+  const bool alt = (U32(base, ctl + 0x68) >> 9) & 1;  // the set of accel/decel the game picks (as in the function)
+  const double unit = rex::memory::load_and_swap<float>(base + 0x820D0104);
+  const double decel = dt * unit * rex::memory::load_and_swap<float>(base + params + (alt ? 0x24 : 0x14));
+  const double accel = dt * unit * rex::memory::load_and_swap<float>(base + params + (alt ? 0x20 : 0x10));
+  const double rest = rex::memory::load_and_swap<float>(base + 0x820CFF74);
+  double& free = g_free_decel[ctl];
+  if (v0 - decel <= rest) {
+    free = 1.0 / 30.0 - dt;
+    return;
+  }
+  const float v1 = HorizontalSpeed(base, ctl);
+  if (free <= 0.0) return;
+  const double give = decel * std::min(dt, free) / dt;
+  free -= dt;
+  if (accel <= 0.0 || std::abs(v1 - (v0 - decel + accel)) > 1e-3 * std::max(1.0f, v1)) return;  // capped or turned
+  const float k = float((v1 + give) / v1);
+  for (int i = 0; i < 3; i += 2) {
+    const float c = rex::memory::load_and_swap<float>(base + ctl + kVelocity + 4 * i) * k;
+    rex::memory::store_and_swap<float>(base + ctl + kVelocity + 4 * i, c);
+    rex::memory::store_and_swap<float>(base + state + 0x14 + 4 * i, c);
+  }
+  rex::memory::store_and_swap<float>(base + state + 0xC, float(v1 + give));
 }
 
 // System::Frame Rate Scale getter.
