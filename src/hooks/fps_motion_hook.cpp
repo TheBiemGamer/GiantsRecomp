@@ -87,9 +87,6 @@ Site g_set_sites[64] = {};
 int g_set_count = 0, g_set_next = 0;
 // A skipped run that stopped the mover: the site rebuilds the velocity for the rest of that run of frames (first: its
 // first frame). A stop in a second run learns the site.
-struct Collapse { uint32_t call, first; };
-Collapse g_collapses[16] = {};
-int g_collapse_next = 0;
 Push* g_length_push = nullptr;  // the push whose length the next evaluation reads
 Push g_pushes[64] = {};
 double g_time = 0.0;  // game time, in s
@@ -126,13 +123,24 @@ void Learn(uint8_t* base, uint32_t call) {
   site->call = call;
   std::memcpy(site->op, base + call, 32);
 }
-Collapse* FindCollapse(uint32_t call) {
+// A skipped run that stopped the mover: the site rebuilds the velocity for the rest of that run of frames (first: its
+// first frame). A stop in a second run learns the site.
+struct Collapse { Site site; uint32_t first; };
+Collapse g_collapses[16] = {};
+int g_collapse_next = 0;
+Collapse* FindCollapse(uint8_t* base, uint32_t call) {
   for (Collapse& c : g_collapses)
-    if (call && c.call == call) return &c;
+    if (call && c.site.call == call && SameOp(base, c.site)) return &c;
   return nullptr;
 }
+void Unlearn(uint32_t call) {
+  for (int i = 0; i < g_set_count; ++i)
+    if (g_set_sites[i].call == call) g_set_sites[i--] = g_set_sites[--g_set_count];
+  for (Collapse& c : g_collapses)
+    if (c.site.call == call) c = {};
+}
 bool Rebuilds(uint8_t* base, uint32_t call, uint32_t first) {
-  const Collapse* c = FindCollapse(call);
+  const Collapse* c = FindCollapse(base, call);
   return SetSite(base, call) || (c && c->first == first);
 }
 uint32_t g_rejected[64] = {};
@@ -396,15 +404,26 @@ REX_HOOK_RAW(sub_821ABDA8) {
     if (!Rebuilds(base, now->call, now->first) && now->factor == 0.0 && m.frame + 1 == g_frame && !m.streak &&
         m.speed > kJump && speed < 0.25f * m.speed) {
       // The skipped run stopped the mover: the site rebuilds the velocity on every run. This frame keeps the last one.
-      Collapse* c = FindCollapse(now->call);
+      Collapse* c = FindCollapse(base, now->call);
       if (c) Learn(base, now->call);
-      else c = &g_collapses[g_collapse_next++ % 16];
-      *c = {now->call, now->first};
+      else if (Readable(base, now->call, 32)) c = &g_collapses[g_collapse_next++ % 16], std::memcpy(c->site.op, base + now->call, 32);
+      if (c) c->site.call = now->call, c->first = now->first;
       rex::memory::store_and_swap<float>(base + ctl + kVelocity, m.x);
       rex::memory::store_and_swap<float>(base + ctl + kVelocity + 8, m.z);
       speed = m.speed;
     }
-    if (Rebuilds(base, now->call, now->first)) {
+    if (Rebuilds(base, now->call, now->first) && m.frame + 1 == g_frame && m.speed > 0.5f * push &&
+        speed - m.speed > 0.5f * push) {
+      // The push added to the speed instead of setting it (a wall stop was taken for a skipped run): the site adds up.
+      // This frame's extra push comes off again.
+      Unlearn(now->call);
+      now->due += n;  // the step the learned run left out of the tick count
+      const float k = std::max(speed - push, 0.f) / speed;
+      for (int i = 0; i < 3; i += 2)
+        rex::memory::store_and_swap<float>(base + ctl + kVelocity + 4 * i,
+                                           rex::memory::load_and_swap<float>(base + ctl + kVelocity + 4 * i) * k);
+      speed = HorizontalSpeed(base, ctl);
+    } else if (Rebuilds(base, now->call, now->first)) {
       // The console takes the ground friction off a rebuilt velocity once per 1/30 s, not once per frame. This frame's
       // loss is push - speed when the push is the speed itself; a site that pushes only a heading and sets the speed
       // after it loses the mover's ground deceleration.
