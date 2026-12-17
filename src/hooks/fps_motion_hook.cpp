@@ -32,6 +32,11 @@
 //     before the check passes, so at 30 FPS it stops on the last whole 1/30 s tick before its time (Spyro's
 //     fireball: 13 ticks of its 0.45 s) and above 30 FPS close to the time itself (+3.6 % range at 165 FPS).
 //     The compare reads the lifetime rounded up to whole ticks.
+//   009_Eruptor.ai op 1163: the lava ball leaves the hand when the throw animation's percent remaining is <= 84. The
+//     console sees it fall 10 per 1/30 s tick, so the ball leaves at 80. Above 30 FPS it left up to a tick early from
+//     a hand 1.2 m lower, passed Eruptor's own landing check at once and splashed at his feet. The compare reads the
+//     value at the animation's last whole tick since it started. Quantizing every animation check this way broke
+//     Dino-Rang's boomerang (its other animation logic still runs on the exact time), so only this one changes.
 //   The physics step (sub_821ABDA8, native): a single push that decays travels v x (1/30 - frame step) / 2 farther
 //     above 30 FPS; that distance is taken from the mover's next moves (see the hook).
 //   movementUpdate.ai op 499 pulls an airborne mover down. Near the ground the pull is a fixed 10 ft/s per run (a
@@ -87,6 +92,16 @@ constexpr double kLerp = 0.1;
 
 uint32_t g_camera = 0, g_movement = 0, g_projectiles = 0;  // the scripts, once found
 uint32_t g_expiry_right = 0;  // the expiry check's right operand, from OpCheckValue's entry until its compare
+constexpr uint32_t kAnimRemainingGetter = 0x821D9078;  // the member getter of an animation's percent remaining
+constexpr uint32_t kMemberGetter = 0xC;
+constexpr int kLavaReleaseOp = 1163;
+uint32_t g_eruptor = 0;  // 009_Eruptor.ai, once found
+uint32_t g_anim_right = 0;  // the release check's right operand, from OpCheckValue's entry until its compare
+uint64_t g_anim_key = 0;
+// The release check's view of its animation, by check op and actor: last value and time, the value's fall per tick,
+// and the ticks since the animation started (unknown below 0).
+struct AnimClock { uint32_t frame; double time; float value; double step, ticks; };
+std::unordered_map<uint64_t, AnimClock> g_anim;
 uint32_t g_frame = 0;
 // An airborne mover's pulls, by movement controller: last frame, airborne time in ticks, pulls given.
 struct Air { uint32_t frame; double ticks; int pulls; };
@@ -393,6 +408,18 @@ REX_HOOK_RAW(sub_821C7348) { ScaledSpin(ctx, base, __imp__sub_821C7348); }
 // OpCheckValue's entry (r3 = op), from OpCheckValueHook.
 void FpsExpiryCheck(uint8_t* base, uint32_t op) {
   g_expiry_right = 0;
+  g_anim_right = 0;
+  if (On() && Ticks(base) < 0.95 && RunningOp(base) == kLavaReleaseOp) {
+    const uint32_t script = U32(base, kScriptInfo);
+    uint32_t getter = 0;
+    if (ReadU32(base, LastItem(base, op + 0x1C) + kMemberGetter, getter) && getter == kAnimRemainingGetter &&
+        (script == g_eruptor || ScriptIs(base, script, "009_Eruptor.ai"))) {
+      g_eruptor = script;
+      g_anim_right = U32(base, op + 0x24);
+      g_anim_key = uint64_t(op) << 32 | U32(base, U32(base, kSelf) + 0x1C);
+      return;
+    }
+  }
   if (!On() || RunningOp(base) != kExpiryOp || Ticks(base) >= 0.95 || U32(base, op + kCompareField) != kCompareAtLeast)
     return;
   const uint32_t script = U32(base, kScriptInfo);
@@ -405,8 +432,35 @@ void FpsExpiryCheck(uint8_t* base, uint32_t op) {
 
 // OpCheckValue's compare (r3 = the right operand, r5 = the left value, a copy on the caller's stack).
 REX_EXTERN(__imp__sub_821E4410);
+// The animation value at its last whole tick: falls by `step` per 1/30 s from 100 at the start.
+float AnimAtTick(float v) {
+  AnimClock& c = g_anim[g_anim_key];
+  const double dt = g_time - c.time;
+  if (c.frame == 0 || g_frame - c.frame > 30 || v > c.value + 1e-3f || !(v >= 0.f && v <= 100.f)) {
+    c = {g_frame, g_time, v, 0.0, -1.0};  // a new or restarted animation: its first frame stays as it is
+    return v;
+  }
+  if (v <= 0.f && c.ticks >= 0.0) {
+    c.ticks += dt * 30.0;  // ended: the console's value reaches 0 on the first tick past the end
+  } else if (v < c.value && dt > 0.0) {
+    c.step = (c.value - v) / (dt * 30.0);
+    c.ticks = (100.0 - v) / c.step;
+  }
+  c.frame = g_frame, c.time = g_time, c.value = v;
+  if (c.step <= 0.0 || c.ticks < 0.0) return v;
+  return std::max(v, float(std::max(0.0, 100.0 - std::floor(c.ticks + 1e-3) * c.step)));
+}
+
 REX_HOOK_RAW(sub_821E4410) {
   const uint32_t left = ctx.r5.u32;
+  if (g_anim_right && ctx.r3.u32 == g_anim_right) {
+    g_anim_right = 0;
+    const float v = rex::memory::load_and_swap<float>(base + left);
+    rex::memory::store_and_swap<float>(base + left, AnimAtTick(v));
+    __imp__sub_821E4410(ctx, base);
+    rex::memory::store_and_swap<float>(base + left, v);
+    return;
+  }
   const bool expiry = g_expiry_right && ctx.r3.u32 == g_expiry_right;
   const float lifetime = expiry ? rex::memory::load_and_swap<float>(base + left) : 0.f;
   if (expiry) g_expiry_right = 0;
@@ -612,6 +666,7 @@ REX_HOOK_RAW(sub_822F18D8) {
     std::erase_if(g_movers, [](const auto& e) { return g_frame - e.second.frame > 300; });
     std::erase_if(g_free_decel, [](const auto& e) { return g_frame - e.second.frame > 300; });
     std::erase_if(g_air, [](const auto& e) { return g_frame - e.second.frame > 300; });
+    std::erase_if(g_anim, [](const auto& e) { return g_frame - e.second.frame > 300; });
     if (g_stick.size() > 256) g_stick.clear();
   }
 }
