@@ -35,8 +35,8 @@
 //   009_Eruptor.ai op 1163: the lava ball leaves the hand when the throw animation's percent remaining is <= 84. The
 //     console sees it fall 10 per 1/30 s tick, so the ball leaves at 80. Above 30 FPS it left up to a tick early from
 //     a hand 1.2 m lower, passed Eruptor's own landing check at once and splashed at his feet. The compare reads the
-//     value at the animation's last whole tick since it started. Quantizing every animation check this way broke
-//     Dino-Rang's boomerang (its other animation logic still runs on the exact time), so only this one changes.
+//     value at the animation's last whole tick since it started. Doing this for every animation check broke
+//     Dino-Rang's boomerang (some animations fall unevenly or stop at once), so only this one changes.
 //   The physics step (sub_821ABDA8, native): a single push that decays travels v x (1/30 - frame step) / 2 farther
 //     above 30 FPS; that distance is taken from the mover's next moves (see the hook).
 //   movementUpdate.ai op 499 pulls an airborne mover down. Near the ground the pull is a fixed 10 ft/s per run (a
