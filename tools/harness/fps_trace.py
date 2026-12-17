@@ -8,13 +8,13 @@ One launch in lockstep at 30 Hz (--harness_lockstep); each rate sets game_step_s
 frame steps the game by exactly 1/rate s (as fps_check.py's step= does, without host-clock jitter). The game is paused and stepped one frame at a time; each frame records the step, the
 player position and the movement controller's velocity (player +0xF4, +0x58). A move is a button held for
 0.1 s (x) or 1 s (hx); `fall` drops the player from 15 m;
-`cam` walks 2 s, and t_end is then the time the camera eye takes to settle after the release; c<button> taps at 0,
+`cam` walks 2 s (cam<s>: that many seconds, such as cam1 or cam0.5), and t_end is then the time the camera eye takes to settle after the release; c<button> taps at 0,
 0.2 and 0.7 s; w<button> taps it with the stick held and t_end is the time until the player has walked 0.1 m
 (w alone: no button); p<button> holds it 2 s and follows the actors it spawns; `brk` lunges into the next barrel, gourd or pot and follows what it drops; `proj` holds A for 2 s and follows the new actors (projectiles: count, speed, life); `npc`
 records the actors within 40 m for 4 s (mean speed of those that move); `clk` the cutscene clock against the summed
 steps. hz=<rate> runs the lockstep clock at that rate instead of 30 (game_step_scale is then hz/rate; with one
 rate equal to hz the game runs at that real frame rate, for builds whose logic rate differs from it). at=x,y,z starts each move there (Level 213's spawn by default; at=here: where the player stands once it has
-control, for other levels). extra= passes game options, such as --game_data_root of a levels.py rom copy.
+control, for other levels); <move>@x:y:z starts that move at x,y,z instead. extra= passes game options, such as --game_data_root of a levels.py rom copy.
 Run it from the repository root under gamelock.sh.
 """
 import json, math, struct, sys, time
@@ -57,11 +57,12 @@ def traces(exe_dir, out, opts, rates):
         g(f"shot {Path(out).resolve().with_suffix('')}_start.ppm 480")
         at = opts.get("at", f"{SPAWN[0]},{SPAWN[1] + 0.01},{SPAWN[2]}")
         start = pos() if at == "here" else tuple(map(float, at.split(",")))
-        for rate, mv in [(r, mv) for r in rates for mv in opts.get("moves", "x,b").split(",")]:
+        for rate, token in [(r, mv) for r in rates for mv in opts.get("moves", "x,b").split(",")]:
+            mv, _, own = token.partition("@")
             g(f"set game_step_scale {hz / rate}"); g(f"set frame_rate_motion_fix {opts.get('motion', 'true')}")
             for rep in range(int(opts.get("reps", "1"))):
                 pl = g.player(); g("input none")
-                g(f"poke {pl + POS:x} " + struct.pack(">3f", *start).hex())
+                g(f"poke {pl + POS:x} " + struct.pack(">3f", *(tuple(map(float, own.split(":"))) if own else start)).hex())
                 adv(rate)
                 for _ in range(40):  # wait until the player stands
                     a = pos(); adv(max(1, rate // 5))
@@ -69,8 +70,8 @@ def traces(exe_dir, out, opts, rates):
                 ctl = g.u32(pl + CTL)
                 if mv == "fall":
                     p = pos(); g(f"poke {pl + POS:x} " + struct.pack(">3f", p[0], p[1] + 15, p[2]).hex()); hold = 0
-                elif mv.startswith("cam"):  # cam1: a 1 s walk, which stays clear of the fence at Level 213's spawn
-                    hold = (1 if mv == "cam1" else 2) * rate; g("input up")
+                elif mv.startswith("cam"):
+                    hold = round(cam_walk(mv) * rate); g("input up")
                 elif mv in ("npc", "clk", "hud"):
                     hold = 0
                     near = [a for a in g.items(g.sets()[1]) if math.dist(pos(), struct.unpack(">3f", g.read(a + POS, 12))) < 40]
@@ -94,7 +95,7 @@ def traces(exe_dir, out, opts, rates):
                     hold = round((1.0 if mv.startswith("h") else 0.1) * rate); g(f"input {mv.lstrip('h')}")
                 s = []; p_start = pos()  # the first sample is taken after the first step, which can move already
                 taps = [round(k * rate) for k in (0.2, 0.7)] if combo(mv) else []  # whole frames at 30, 60, 120, 165, 240
-                for f in range(int((5.0 if mv in ("cam", "cam1", "brk") else 4.0 if mv in ("npc", "clk") else 8.0 if mv == "hud" else 2.5) * rate)):
+                for f in range(int((5.0 if mv.startswith("cam") or mv == "brk" else 4.0 if mv in ("npc", "clk") else 8.0 if mv == "hud" else 2.5) * rate)):
                     if f == hold and hold: g("input up" if walked(mv) else "input none")
                     if f in taps: g(f"input {mv[1:]}")
                     if any(f == t + hold for t in taps): g("input none")
@@ -118,7 +119,7 @@ def traces(exe_dir, out, opts, rates):
                     s.append([f, st, *pos(), *struct.unpack(">3f", g.read(ctl + VEL, 12)),
                               *(fps_check.eye(g) if mv.startswith("cam") else ())])
                 spawned = {k for x in s if len(x) > 5 and isinstance(x[-1], dict) for k in x[-1]}
-                runs.append({"rate": rate, "move": mv, "rep": rep, "s": s, "p0": p_start, **({"names": names} if mv == "npc" else {}),
+                runs.append({"rate": rate, "move": token, "rep": rep, "s": s, "p0": p_start, **({"names": names} if mv == "npc" else {}),
                              **({"spawned": {k: name(g, int(k, 16)) for k in spawned}} if spawned else {}),
                              **({"target": name(g, tgt), "broke": tgt not in g.items(g.sets()[1])} if mv == "brk" else {})})
                 g("input none"); adv(rate)
@@ -131,6 +132,10 @@ def traces(exe_dir, out, opts, rates):
         try: proc.wait(20)
         except Exception: proc.kill()
     return runs
+
+
+def cam_walk(mv):
+    return float(mv[3:] or 2)
 
 
 def held(mv):  # p<button>
@@ -162,6 +167,7 @@ def run(exe_dir, out, opts):
 
 
 def summary(r):
+    r = {**r, "move": r["move"].partition("@")[0]}
     s = r["s"]
     if r["move"] == "hud":
         return {"d": 0.0, "top": 0.0, "t_end": sum(x[1] for x in s), "n": 30 * sum(x[1] for x in s) / len(s)}
@@ -196,9 +202,9 @@ def summary(r):
         return {"d": sum(sp) / len(sp) if sp else 0.0, "top": float(len(sp)), "t_end": 0.0, "n": 30 * sum(x[1] for x in s) / len(s)}
     p0 = r.get("p0", s[0][2:5]); end = s[-1][2:5]
     if r["move"].startswith("cam"):  # eye settle after the stick is released, as fps_check.py measures it
-        rel = 1 if r["move"] == "cam1" else 2
-        after = [x for x in s if x[0] >= rel * r["rate"]]; e = after[-1][8:11]
-        t = next(x[0] for x in after if math.dist(x[8:11], e) < 0.05) / r["rate"] - rel
+        rel = round(cam_walk(r["move"]) * r["rate"])
+        after = [x for x in s if x[0] >= rel]; e = after[-1][8:11]
+        t = (next(x[0] for x in after if math.dist(x[8:11], e) < 0.05) - rel) / r["rate"]
         return {"d": math.dist((p0[0], p0[2]), (end[0], end[2])), "top": 0.0, "t_end": t, "n": 30 * sum(x[1] for x in s) / len(s)}
     moving = [x for x in s if math.dist(x[2:5], end) > 0.01]
     top = max(x[3] for x in s) - p0[1]
