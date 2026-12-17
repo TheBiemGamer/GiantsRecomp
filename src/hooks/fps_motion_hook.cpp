@@ -43,6 +43,9 @@
 //     before the release walked 0.5 % farther at 120 FPS.
 //   Ground movement (sub_821A5A80, native): a mover starting from rest skips the deceleration for its first
 //     1/30 s, as on the console (see the hook).
+//   After that pull the script keeps the pulled vy, and ground movement turns it into speed until the script's
+//     horizontal speed reaches 0. The console checks that once per tick, so its skid stops up to a tick sooner
+//     (Spyro's short walk ends at a 7 mm drop: +2.5 % at 165 FPS). It stops on the console's tick from the release.
 // The same op classes also place things at fixed offsets elsewhere, so only these instances change.
 
 #include <algorithm>
@@ -550,13 +553,44 @@ REX_EXTERN(__imp__sub_821A5A80);
 // By controller: time left without deceleration (s), the speed a start from rest has reached, and the last frame.
 struct FreeDecel { double free, reach; uint32_t frame; };
 std::unordered_map<uint32_t, FreeDecel> g_free_decel;
+// By controller: the script velocity's last frame and horizontal speed, its drop per tick since the stick release,
+// and the speed where it last stopped rising, at the stick release (0: none).
+struct Skid { uint32_t frame; float h; double drop, top; };
+std::unordered_map<uint32_t, Skid> g_skid;
+// The console moves on each tick from the release while top - k x drop > 0; frames move to the nearest tick.
+void SkidOnTicks(uint8_t* base, uint32_t ctl, uint32_t state, const float vin[3], double n) {
+  const float h = std::hypot(vin[0], vin[2]);
+  Skid& s = g_skid[ctl];
+  const bool next = s.frame + 1 == g_frame, pulled = vin[1] < -0.8f * kAirPull * kFoot;
+  if (!next || h <= 0.f) {
+    s.top = 0.0;
+  } else if (h >= s.h - 1e-4f) {  // held or rising (stick or push): the skid starts from here
+    s.top = h;
+  } else if (!pulled) {
+    if (s.h > h) s.drop = (s.h - h) / n;
+  } else if (s.top > 0.0) {
+    const double drop = s.drop > 0.1 && s.drop < 3.0 ? s.drop : 80.0 * kFoot / 30.0;
+    const double left = s.top - (std::ceil(s.top / drop) - 1.0) * drop;  // the last tick's speed
+    if (h < left - 0.5 * drop * n) {
+      for (int i = 0; i < 3; i += 2) {
+        rex::memory::store_and_swap<float>(base + ctl + kVelocity + 4 * i, 0.f);
+        rex::memory::store_and_swap<float>(base + state + 0x14 + 4 * i, 0.f);
+      }
+      rex::memory::store_and_swap<float>(base + state + 0xC, 0.f);
+    }
+  }
+  s.frame = g_frame, s.h = h;
+}
 REX_HOOK_RAW(sub_821A5A80) {
   const uint32_t params = ctx.r3.u32, state = ctx.r4.u32;
   const uint32_t ctl = U32(base, U32(base, params + 8) + kController);
   const double dt = ctx.f1.f64, n = Ticks(base);
   const float v0 = HorizontalSpeed(base, ctl);
+  float vin[3];
+  for (int i = 0; i < 3; ++i) vin[i] = rex::memory::load_and_swap<float>(base + ctl + kVelocity + 4 * i);
   __imp__sub_821A5A80(ctx, base);
-  if (!On() || n >= 0.95 || dt <= 0.0) return g_free_decel.erase(ctl), void();
+  if (!On() || n >= 0.95 || dt <= 0.0) return g_free_decel.erase(ctl), g_skid.erase(ctl), void();
+  SkidOnTicks(base, ctl, state, vin, n);
   const bool alt = (U32(base, ctl + 0x68) >> 9) & 1;  // the set of accel/decel the game picks (as in the function)
   const double unit = rex::memory::load_and_swap<float>(base + 0x820D0104);
   const double decel = dt * unit * rex::memory::load_and_swap<float>(base + params + (alt ? 0x24 : 0x14));
@@ -612,6 +646,7 @@ REX_HOOK_RAW(sub_822F18D8) {
     std::erase_if(g_movers, [](const auto& e) { return g_frame - e.second.frame > 300; });
     std::erase_if(g_free_decel, [](const auto& e) { return g_frame - e.second.frame > 300; });
     std::erase_if(g_air, [](const auto& e) { return g_frame - e.second.frame > 300; });
+    std::erase_if(g_skid, [](const auto& e) { return g_frame - e.second.frame > 300; });
     if (g_stick.size() > 256) g_stick.clear();
   }
 }
