@@ -1,4 +1,4 @@
-// Smooth 30 Hz game logic (logic_30hz_interp).
+// 30 Hz game logic with blended frames (logic_30hz_interp).
 //
 // The game logic (update modules, pad reads, movie updates) runs at a true 30 Hz from the guest clock,
 // and every frame in between is drawn with the camera and each actor's world matrix blended between
