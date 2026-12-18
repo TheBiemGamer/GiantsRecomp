@@ -16,10 +16,12 @@ noise of a repeat. Moves are fps_trace.py's: a button tapped for 0.1 s (x), held
 (px: first spawn time, count, range and life of the actors it spawns), `cam0.4` (walk 0.4 s, then camera settle) and `fall` (15 m drop, the end of
 a figure swap's entrance). The game has no jump. `ledge` walks 1 s from a start whose walk ends at a 6 mm ledge, where the
 30 FPS distance jumps by about 3.5 % with a few cm of start (FPS20): it is reported, never flagged. --side-moves runs those
-moves again from a start 0.4 m to the side (id:move for one Skylander); such a move is flagged only when both starts show the gap. A Skylander whose raw file is complete is skipped, so a stopped sweep resumes where it was.
+moves again from a start 0.4 m to the side (id:move for one Skylander); such a move is flagged only when both starts show the gap.
+Rows that cannot be trusted (an actor that shows the same few frames after the press at each rate, a reference
+that differs between boots, a first rate that stood still with no repeat) carry a note and are not flagged. A Skylander whose raw file is complete is skipped, so a stopped sweep resumes where it was.
 Writes raw/<id>_<name>.json, sweep.csv and sweep.md into --out.
 """
-import argparse, csv, json, math, os, re, signal, subprocess, sys, threading, time
+import argparse, csv, json, math, os, re, signal, statistics, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -38,6 +40,8 @@ LEDGE = "cam1@10.7:43.45:-97.5"
 VARIANT = re.compile(r"_(Legendary|Alt|Dark|Red)$")
 # Moves whose time (t_end) is the measure, not the distance: landing after a fall.
 TIME_ONLY = {"fall"}
+# Moves whose 30 FPS reference takes one of two values from boot to boot (SWEEP3): their actor measures are not judged.
+UNSTABLE = {(1, "pa"), (31, "pa")}
 
 
 def skylanders(rom):
@@ -120,20 +124,21 @@ UNITS = {"d": "m", "t_end": "s", "proj_t0": "s", "proj_n": "actors", "proj_range
 
 def measures(r):
     """Player travel and end time; for a p<button> hold also the actors it spawns (projectiles): time of the
-    first (start of the frame it appears in), count, mean farthest distance from where the player stood when it
-    appeared (a boomerang comes back), and mean life within the trace."""
+    first (start of the frame it appears in), count, mean farthest distance from where the player stood at the start
+    of that frame (a boomerang comes back), and mean life within the trace."""
     held = fps_trace.held(plain(r["move"]))
     m = fps_trace.summary({**r, "move": "x"} if held else r)
     if not held:
         return m
-    t, seen = 0.0, {}  # actor -> (first time, [(step, pos)], player position then)
+    t, seen, prev = 0.0, {}, r.get("p0", r["s"][0][2:5])  # actor -> (first time, [(step, pos)], player position then)
     for x in r["s"]:
         for a, p in x[5].items():
             # Level 213's wind spawns leaf actors at any time, and level actors appear far away.
             if a in seen or ("leaves" not in r.get("spawned", {}).get(a, "").lower() and math.dist(p, x[2:5]) < 10):
-                # Not from its first sample: that is a whole step of flight later, 1/30 s at 30 FPS.
-                seen.setdefault(a, (t, [], x[2:5]))[1].append((x[1], p))
+                # From the frame start, not the sample: the player moves one step meanwhile, so a dropped puddle would read 1/30 s of travel at 30 FPS.
+                seen.setdefault(a, (t, [], prev))[1].append((x[1], p))
         t += x[1]
+        prev = x[2:5]
     n = len(seen)
     m.update(proj_t0=min((v[0] for v in seen.values()), default=0.0), proj_n=float(n),
              proj_range=sum(max(math.dist(v[2], p) for _, p in v[1]) for v in seen.values()) / n if n else 0.0,
@@ -151,28 +156,34 @@ def label(mv):
 
 def rows(res):
     """Per move and rate: distance and end time, and the deviation from the first rate. A rate whose last warm-up
-    walk covers less than half the first rate's is left out (the player stood frozen) and named in res["frozen"]."""
+    walk covers less than half the median walk is left out (the player stood frozen) and named in res["frozen"].
+    A frozen first rate is replaced by its repeat; with no repeat its rows are kept, marked invalid. Rows that
+    are not judged carry a note."""
     k = res.get("warmup", 2)
     n = k + len(res["moves"])
     ok = [r for r in res["runs"] if "error" not in r]
     blocks = [ok[i:i + n] for i in range(0, len(ok), n)]
     walk = [fps_trace.summary(bl[k - 1])["d"] if k and len(bl) >= k else None for bl in blocks]
-    frozen = {b for b, w in enumerate(walk) if w is not None and walk[0] and w < 0.5 * walk[0]}
+    seen = [w for w in walk if w is not None]
+    mid = statistics.median(seen) if seen else 0.0
+    frozen = {b for b, w in enumerate(walk) if w is not None and w < 0.5 * mid}
     res["frozen"] = [res["rates"][b] for b in sorted(frozen)]
     vals = {}  # (move, block index) -> summary
     for b, block in enumerate(blocks):
-        if b in frozen:
-            continue
         for r in block[k:]:
             if r.get("s"):
                 vals[(r["move"], b)] = (r["rate"], measures(r))
     ref_rate = res["rates"][0]
-    repeat = next((b for b, rate in enumerate(res["rates"]) if b and rate == ref_rate), None)
+    repeat = next((b for b, rate in enumerate(res["rates"]) if b and rate == ref_rate and b < len(blocks) and b not in frozen), None)
+    ref_b, ref_note = 0, ""
+    if 0 in frozen:  # the first rate stood still, so every move would read 0 m against 0 m
+        ref_b, ref_note = (repeat, "") if repeat is not None else (0, "invalid: the reference stood still")
+        repeat = None
     out = []
     for mv in res["moves"]:
-        base = vals.get((mv, 0))
+        base = vals.get((mv, ref_b))
         for b, rate in enumerate(res["rates"]):
-            if b == 0 or b == repeat or not base or (mv, b) not in vals:
+            if b in (0, ref_b, repeat) or b in frozen or not base or (mv, b) not in vals:
                 continue
             m, ref = vals[(mv, b)][1], base[1]
             noise = vals.get((mv, repeat), (0, None))[1] if repeat is not None else None
@@ -182,27 +193,46 @@ def rows(res):
                 if key not in m or (key == "d" and plain(mv) in TIME_ONLY) or (key == "t_end" and still):
                     continue
                 a, v = ref[key], m[key]
-                dev = 100 * (v / a - 1) if a else 0.0
+                dev = None if ref_note else 100 * (v / a - 1) if a else 0.0
                 nz = 100 * (noise[key] / a - 1) if noise and a else None
+                note = ref_note
+                if not note and key.startswith("proj") and (res["toy"], plain(mv)) in UNSTABLE:
+                    note = "unstable: the 30 FPS reference differs between boots"
+                # The actor shows the same few frames after the press at each rate: input latency, not move timing.
+                if not note and key == "proj_t0" and 0 < a * ref_rate <= 3.5 and abs(a * ref_rate - v * rate) <= 0.6:
+                    note = f"frames: shows {a * ref_rate:.0f} frames after the press at each rate"
+                if not note and ref_b:
+                    note = "reference: the 30 FPS repeat, the first 30 FPS run stood still"
                 out.append({"toy": res["toy"], "name": res["name"], "move": label(mv), "measure": key, "unit": unit,
-                            "rate": rate, "ref": round(a, 4), "value": round(v, 4), "dev_pct": round(dev, 2),
-                            "noise_pct": None if nz is None else round(nz, 2)})
+                            "rate": rate, "ref": round(a, 4), "value": round(v, 4), "dev_pct": None if dev is None else round(dev, 2),
+                            "noise_pct": None if nz is None else round(nz, 2), "note": note})
     return out
 
 
 def flagged(r, thr):
     # A 30 Hz time moves in whole 1/30 s frames and short pushes in centimetres: ignore one frame or less.
     floor = {"t_end": 0.034, "proj_t0": 0.034, "proj_life": 0.034, "proj_n": 0.5}.get(r["measure"], 0.03)
-    return abs(r["dev_pct"]) > thr and abs(r["value"] - r["ref"]) > floor
+    return r["dev_pct"] is not None and abs(r["dev_pct"]) > thr and abs(r["value"] - r["ref"]) > floor
+
+
+def judged(r):
+    # A repeat used as the reference still measures the frame rate; the other notes mean the row cannot be trusted.
+    return not r.get("note") or r["note"].startswith("reference:")
 
 
 def judge(allrows, thr):
+    """Sets flag on each row; returns the rows that are not judged but would be flagged, or have no deviation."""
     side = {(r["toy"], r["move"][:-5], r["measure"], r["rate"]): r for r in allrows if r["move"].endswith(" side")}
+    skipped = []
     for r in allrows:
         twin = side.get((r["toy"], r["move"], r["measure"], r["rate"]))
         r["side_pct"] = twin["dev_pct"] if twin else None
-        r["flag"] = (flagged(r, thr) and r["move"] != "ledge" and not r["move"].endswith(" side")
-                     and (twin is None or flagged(twin, thr)))
+        over = (flagged(r, thr) and r["move"] != "ledge" and not r["move"].endswith(" side")
+                and (twin is None or flagged(twin, thr)))
+        r["flag"] = over and judged(r)
+        if not judged(r) and (over or r["dev_pct"] is None) and not r["move"].endswith(" side"):
+            skipped.append(r)
+    return skipped
 
 
 def report(out, thr):
@@ -214,30 +244,31 @@ def report(out, thr):
         res = json.load(open(p))
         allrows += rows(res)
         errors += [f"{res['toy']:03d} {res['name']}: {r['error']}" for r in res["runs"] if "error" in r]
-        errors += [f"{res['toy']:03d} {res['name']}: left out {rate} FPS, the player did not walk after the rate change"
+        errors += [f"{res['toy']:03d} {res['name']}: left out a {rate} FPS run, the player did not walk after the rate change"
                    for rate in res["frozen"]]
-    judge(allrows, thr)
+    skipped = judge(allrows, thr)
     for r in allrows:
         # The repeat of the first rate moved as far as the gap itself: state, not frame rate.
-        r["noisy"] = r["noise_pct"] is not None and abs(r["noise_pct"]) >= max(thr, abs(r["dev_pct"]) / 2)
-    keys = ["toy", "name", "move", "measure", "unit", "rate", "ref", "value", "dev_pct", "noise_pct", "side_pct", "flag", "noisy"]
+        r["noisy"] = r["noise_pct"] is not None and r["dev_pct"] is not None and abs(r["noise_pct"]) >= max(thr, abs(r["dev_pct"]) / 2)
+    keys = ["toy", "name", "move", "measure", "unit", "rate", "ref", "value", "dev_pct", "noise_pct", "side_pct", "flag", "noisy", "note"]
     with open(out / "sweep.csv", "w", newline="") as f:
         w = csv.DictWriter(f, keys); w.writeheader(); w.writerows(allrows)
     gaps = sorted((r for r in allrows if r["flag"]), key=lambda r: -abs(r["dev_pct"]))
     figs = sorted({(r["toy"], r["name"]) for r in allrows})
     md = ["# Skylander sweep", "",
-          f"{len(figs)} Skylanders, {len(allrows)} measures, {len(gaps)} over {thr} %. "
+          f"{len(figs)} Skylanders, {len(allrows)} measures, {len(gaps)} over {thr} %, {len(skipped)} not judged. "
           "Deviation against the first rate; noise is the repeat of the first rate in the same boot."]
     for title, part in (("Gaps", [r for r in gaps if not r["noisy"]]),
                         ("Noisy: the repeat of the first rate differs as much", [r for r in gaps if r["noisy"]])):
-        md += ["", f"## {title}", "", "| # | Skylander | Move | Measure | Rate | Ref | Value | Dev % | Noise % | Side % |",
-               "|---|---|---|---|---|---|---|---|---|---|"]
-        for i, r in enumerate(part, 1):
-            nz = "" if r["noise_pct"] is None else f"{r['noise_pct']:+.1f}"
-            sd = "" if r["side_pct"] is None else f"{r['side_pct']:+.1f}"
-            md.append(f"| {i} | {r['toy']:03d} {r['name']} | {r['move']} | {r['measure']} ({r['unit']}) | {r['rate']} "
-                      f"| {r['ref']:.3f} | {r['value']:.3f} | {r['dev_pct']:+.1f} | {nz} | {sd} |")
-    ledge = [r for r in allrows if r["move"] == "ledge" and r["measure"] == "d"]
+        md += ["", f"## {title}", "", "| # | Skylander | Move | Measure | Rate | Ref | Value | Dev % | Noise % | Side % | Note |",
+               "|---|---|---|---|---|---|---|---|---|---|---|"]
+        md += [table_row(i, r) for i, r in enumerate(part, 1)]
+    if skipped:
+        md += ["", "## Not judged", "", "Over the threshold or without a deviation, but the measure cannot be trusted (see Note).", "",
+               "| # | Skylander | Move | Measure | Rate | Ref | Value | Dev % | Noise % | Side % | Note |",
+               "|---|---|---|---|---|---|---|---|---|---|---|"]
+        md += [table_row(i, r) for i, r in enumerate(skipped, 1)]
+    ledge = [r for r in allrows if r["move"] == "ledge" and r["measure"] == "d" and r["dev_pct"] is not None]
     if ledge:
         md += ["", "## Ledge walk (not judged)", "", "| Skylander | Rate | Ref | Value | Dev % |", "|---|---|---|---|---|"]
         md += [f"| {r['toy']:03d} {r['name']} | {r['rate']} | {r['ref']:.3f} | {r['value']:.3f} | {r['dev_pct']:+.1f} |" for r in ledge]
@@ -245,6 +276,12 @@ def report(out, thr):
         md += ["", "## Errors", ""] + [f"- {e}" for e in errors]
     (out / "sweep.md").write_text("\n".join(md) + "\n")
     print("\n".join(md[:40]))
+
+
+def table_row(i, r):
+    pct = lambda v: "" if v is None else f"{v:+.1f}"
+    return (f"| {i} | {r['toy']:03d} {r['name']} | {r['move']} | {r['measure']} ({r['unit']}) | {r['rate']} "
+            f"| {r['ref']:.3f} | {r['value']:.3f} | {pct(r['dev_pct'])} | {pct(r['noise_pct'])} | {pct(r['side_pct'])} | {r['note']} |")
 
 
 def selftest():
@@ -263,6 +300,27 @@ def selftest():
     assert [r["flag"] for r in rs] == [False, False, True, False, False] and rs[0]["side_pct"] == 1.0
     res["runs"][4] = run(165, "w", 0.0)  # last warm-up walk at 165 stands still: that rate is left out
     assert rows(res) == [] and res["frozen"] == [165]
+    res["runs"][4], res["runs"][1] = run(165, "w", 1.0), run(30, "w", 0.0)  # the first 30 FPS run stands still
+    d = next(r for r in rows(res) if r["measure"] == "d")
+    assert res["frozen"] == [30] and d["ref"] == 1.001 and d["noise_pct"] is None and d["note"].startswith("reference:"), d
+    res2 = {**res, "rates": [30, 165], "runs": res["runs"][:6]}  # and no repeat to stand in for it
+    assert all(r["dev_pct"] is None and r["note"].startswith("invalid") for r in rows(res2)) and rows(res2)
+    assert not flagged(rows(res2)[0], 2.0)
+
+    def drop(rate):  # the player slides at 11.5 m/s and drops a puddle where it stood at the start of frame 2
+        s = [[f, 1 / rate, 11.5 * (f + 1) / rate, 0.0, 0.0, {}] for f in range(2 * rate)]
+        for x in s[2:]:
+            x[5]["p"] = (11.5 * 2 / rate, 0.0, 0.0)
+        return {"rate": rate, "move": "pa", "rep": 0, "s": s, "p0": [0.0, 0.0, 0.0]}
+    m30, m165 = measures(drop(30)), measures(drop(165))
+    assert m30["proj_range"] < 1e-9 and m165["proj_range"] < 1e-9 and m30["proj_n"] == 1.0, (m30, m165)
+    res3 = {"toy": 5, "name": "P", "rates": [30, 165], "moves": ["pa"], "warmup": 0, "runs": [drop(30), drop(165)]}
+    rs = rows(res3)
+    t0 = next(r for r in rs if r["measure"] == "proj_t0")
+    assert t0["note"].startswith("frames: shows 2") and abs(t0["dev_pct"] + 81.82) < 0.01 and not judged(t0), t0
+    assert judge(rs, 2.0) == [t0] and not t0["flag"]
+    res3["toy"] = 1
+    assert all(r["note"].startswith("unstable") for r in rows(res3) if r["measure"].startswith("proj"))
     print("selftest ok")
 
 
