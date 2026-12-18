@@ -154,7 +154,7 @@ Pass game options as `--name=value`. The `--name value` form is not parsed for c
 
 ## Repeatable runs
 
-`--harness_lockstep` makes guest time advance by exactly 1 / `--harness_fps` per guest frame instead of following the host clock. Script, shot and memdump times count whole guest frames: `f1800:shot.ppm` or `a:6f` give frames directly; seconds are rounded to frames. Boot and level loads hang if time stands still, so while no frame arrives for `--harness_lockstep_stall_ms`, threads other than the game's frame thread see host time pass; they then wait until the frame clock catches up. The socket's `status` reports that time as `stall_ticks`.
+`--harness_lockstep` makes guest time advance by exactly 1 / `--harness_fps` per guest frame instead of following the host clock. Script, shot and memdump times count whole guest frames: `f1800:shot.ppm` or `a:6f` give frames directly; seconds are rounded to frames. Boot and level loads hang if time stands still, so while no frame arrives for `--harness_lockstep_stall_ms`, threads other than the game's frame thread see host time pass; they then wait until the frame clock catches up. The socket's `status` reports that time as `stall_ticks`. With `logic_30hz_interp` on, the game logic follows guest time too, so a lockstep run steps it at the same frames every time; `status` reports the logic steps so far as `logic_ticks` and their total time in seconds as `logic_s`.
 
 `capture.py` adds two things on top:
 
@@ -184,7 +184,7 @@ $G stop
 |---|---|
 | `start` | Takes a functional slot in a background process and boots the title screen (`--level`: the level in `rom/alchemy.xml`). Fresh `out/userdata/<run>`; `--seed-save` copies the story save from `~/.local/share/giantsrecomp` in. `out/figure.src.dump` goes on the portal unless `--figure ''`. Files in `out/gamectl/<run>/`, the game log in `game.log`. |
 | `stop` | Quits the game and frees the slot. |
-| `status`, `pause`, `resume`, `step n`, `input spec [frames]`, `input2 spec [frames]` (the second pad, with `--harness_pad2`), `peek`, `poke`, `watch`, `hits`, `unwatch`, `set cvar value` | The `--harness_socket` commands as they are. |
+| `status`, `pause`, `resume`, `step n`, `input spec [frames]`, `input2 spec [frames]` (the second pad, with `--harness_pad2`; a count such as `4r` counts the game's pad reads instead of frames), `peek`, `poke`, `watch`, `hits`, `unwatch`, `set cvar value` | The `--harness_socket` commands as they are. |
 | `run-to frame`, `shot [path]`, `read addr [type] [count]`, `write addr type values...`, `state` | Pause at a frame, PNG of the last frame, typed big-endian reads and writes, script clock and player position. |
 | `menu state` | Open page, focused item and its text. Empty while no menu is open. |
 | `menu items` | Items of the open page. Our native toggles share the key of the item they are cloned from; tell them apart by text. |
@@ -229,3 +229,14 @@ The `ui1_*` scripts take the machine-wide game lock (or none with `GAME_SLOT_HEL
 - `save1_fe.sh <out-dir> <seconds> [game options]`: fresh save folder, front end (or Level 213 with `SAVE1_ROM=rom`) with Spyro on the portal, A every 5 s, shots every 20 s; logs every file event in the save folder to `events.log`. `SAVE1_SEED=<dir>` copies a save folder in first; `SAVE1_KILL="DELETE Save_Slot_1.xsg"` kills the game at that event, to test a crash mid-save. Takes its own game slot.
 - `save1_watch.py <dir> <log> [<event> <path part>]`: the inotify logger behind `save1_fe.sh`, with ms timestamps; optionally SIGKILLs the game at the first matching event.
 - `coll1_collection.py <run> <out dir>`: on a running `gamectl.py --run <run> start --seed-save` game, walks pause > Collections > Skylanders > two element pages, dumps each page (layout, items, image sprite, action) to `report.json`, saves shots, then checks whether the streamed portrait sprites are freed after the screens close.
+- `interp2_shots.py <out> <start_frame> <modes> [frames] [input] [fps]`: for each mode in `<modes>` (`0` `logic_30hz_interp` off, `1` on without blending, `3` on), boots Level 213 in lockstep at `fps` (default 60), walks with `input` (`left` or `none`) and saves 24 shots and `rows.json` with the drawn player position, view and moving actors per frame (from `--logic_interp_log`; mode 0 writes no rows). Env: `INTERP_NEAR`, `INTERP_WAIT`, `INTERP_LEAD`, `INTERP_TELE`, `INTERP_FIG`, `INTERP_EXTRA` (see the script head).
+- `interp2_actor.py <name-prefix|player> <rows.json>...`: per-frame step and jitter of an actor (or the player) against the camera, from `interp2_shots.py` rows.
+- `interp2_pose.py <run-dir>...`: pixel change around a standing player 1 and 2 frames apart; a pose that flips every frame shows a larger 1-frame change.
+- `interp2_strip.py <out.png> <first> <count> <run-dir>...`: one strip of crops around the player per run (mode 0 runs: crops at the screen centre).
+- `interp2_spawn.py <out> <mode> [from_frame]`: shots of the frames around the player's spawn, to check that the first frame does not blend from the origin.
+- `interp2_watch.py <out> <frame> <hex-addr:len>[,...] [steps]`: write watch on guest ranges while the player walks.
+- `interp3_state.py <out> <variants> [start_frame] [fps]`: boots Level 213 with `logic_30hz_interp` on and blending off, then at `start_frame` fixes the RNG, switches to a variant (`base` no blend, `on` as shipped; `_2` and similar suffixes repeat one) and plays a fixed input. Writes Spyro's path (`track.json`), actor lists and memory dumps at two checkpoints. `INTERP3_NODUMP=1` skips the dumps.
+- `interp5_clock.py <out> <case>[,...]`: game speed with `logic_30hz_interp` on the host clock: frames, logic steps and logic seconds per wall second at a frame rate limit, or with the limit swinging between 50 and 144 (`swing`).
+- `interp7_pose.py <mode-dir>... [--last N]`: how evenly the player's skeleton pose changes per drawn frame in an `interp2_shots.py` run (from the `INTERP_POSE` lines of `--logic_interp_log`, logged in every mode): mean bone move, spread, frame-to-frame jitter and the share of frames without a pose change.
+- `interp7_video.py <out-dir> [fps] [start-frame]`: lockstep side-by-side capture of one scripted walk, turn and attack in three modes (native, 30 Hz without blending, 30 Hz with pose blending), encoded at real and quarter speed with a 12-frame sheet; prints the per-frame player-position difference between the columns.
+- `interp3_diff.py <run-a> <run-b> [top]`: actor and memory differences between two `interp3_state.py` runs at each checkpoint.

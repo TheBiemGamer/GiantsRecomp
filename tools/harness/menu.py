@@ -115,8 +115,13 @@ class Menu:
             time.sleep(0.05)
 
     def press(self, button, wait=45, hold=4):
-        self.ctl.cmd(f"input {BUTTONS.get(button, button)} {hold}")
-        self.wait(hold + wait)
+        # The hold counts pad reads, not frames: with logic_30hz_interp a 4-frame press at 120 FPS is one read.
+        reads = self.ctl.cmd("status")["pad_reads"][0] + hold
+        self.ctl.cmd(f"input {BUTTONS.get(button, button)} {hold}r")
+        deadline = time.time() + 10
+        while self.ctl.cmd("status")["pad_reads"][0] < reads and time.time() < deadline:
+            time.sleep(0.02)
+        self.wait(wait)
         return self.state()
 
     def focus(self, text, button, tries=10):

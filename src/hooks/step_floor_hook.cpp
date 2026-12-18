@@ -24,13 +24,18 @@ REXCVAR_DEFINE_DOUBLE(game_step_scale, 1.0, "Debug",
                       "120 FPS gives the steps of 240 FPS in half-speed slow motion (developer tool "
                       "for testing frame rates the machine cannot reach).");
 
+bool LogicInterpStep(double& step);
+
 void GameStepFloorHook(PPCRegister& f0, PPCRegister& f13, PPCRegister& r31) {
+  double step = f0.f64;
+  const bool interp = LogicInterpStep(step);  // logic_30hz_interp: this frame's logic step, 0 between steps
   const double scale = REXCVAR_GET(game_step_scale);
-  if (scale != 1.0) {
-    f0.f64 = double(float(f0.f64 * scale));
+  if (interp || scale != 1.0) {
+    f0.f64 = double(float(step * scale));
     uint8_t* base = rex::system::kernel_state()->memory()->virtual_membase();
     rex::memory::store_and_swap<float>(base + r31.u32, float(f0.f64));
   }
+  if (interp && step == 0) { f13.f64 = 0; return; }  // let the zero step through the lower limit
   if (!REXCVAR_GET(game_step_floor_fix)) return;
   f13.f64 = std::min(f13.f64, 0.001);
 }
