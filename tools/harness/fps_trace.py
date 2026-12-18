@@ -14,7 +14,7 @@ player position and the movement controller's velocity (player +0xF4, +0x58). A 
 records the actors within 40 m for 4 s (mean speed of those that move); `clk` the cutscene clock against the summed
 steps. hz=<rate> runs the lockstep clock at that rate instead of 30 (game_step_scale is then hz/rate; with one
 rate equal to hz the game runs at that real frame rate, for builds whose logic rate differs from it). at=x,y,z starts each move there (Level 213's spawn by default; at=here: where the player stands once it has
-control, for other levels); <move>@x:y:z starts that move at x,y,z instead. extra= passes game options, such as --game_data_root of a levels.py rom copy.
+control, for other levels); <move>@x:y:z starts that move at x,y,z instead. extra= passes game options, such as --game_data_root of a levels.py rom copy. settle=true: when the player still moves once it stands (a toggle such as a burrow), tap the previous move's button and place it again, so each move starts from rest.
 Run it from the repository root under gamelock.sh.
 """
 import json, math, struct, sys, time
@@ -57,16 +57,26 @@ def traces(exe_dir, out, opts, rates):
         g(f"shot {Path(out).resolve().with_suffix('')}_start.ppm 480")
         at = opts.get("at", f"{SPAWN[0]},{SPAWN[1] + 0.01},{SPAWN[2]}")
         start = pos() if at == "here" else tuple(map(float, at.split(",")))
+        last = None
         for rate, token in [(r, mv) for r in rates for mv in opts.get("moves", "x,b").split(",")]:
             mv, _, own = token.partition("@")
             g(f"set game_step_scale {hz / rate}"); g(f"set frame_rate_motion_fix {opts.get('motion', 'true')}")
             for rep in range(int(opts.get("reps", "1"))):
                 pl = g.player(); g("input none")
-                g(f"poke {pl + POS:x} " + struct.pack(">3f", *(tuple(map(float, own.split(":"))) if own else start)).hex())
-                adv(rate)
-                for _ in range(40):  # wait until the player stands
+
+                def place():
+                    g(f"poke {pl + POS:x} " + struct.pack(">3f", *(tuple(map(float, own.split(":"))) if own else start)).hex())
+                    adv(rate)
+                    for _ in range(40):  # wait until the player stands
+                        a = pos(); adv(max(1, rate // 5))
+                        if abs(pos()[1] - a[1]) < 0.002: break
+                place()
+                # A toggle move (Terrafin's burrow, Bug Man's drift) runs until its button comes again: leave it first.
+                for _ in range(3 if opts.get("settle") == "true" and last else 0):
                     a = pos(); adv(max(1, rate // 5))
-                    if abs(pos()[1] - a[1]) < 0.002: break
+                    if math.dist(a[::2], pos()[::2]) < 0.01: break
+                    g(f"input {last}"); adv(max(1, rate // 10)); g("input none"); adv(rate); place()
+                last = mv[-1] if mv[-1] in "xyab" and not mv.startswith("cam") else None
                 ctl = g.u32(pl + CTL)
                 if mv == "fall":
                     p = pos(); g(f"poke {pl + POS:x} " + struct.pack(">3f", p[0], p[1] + 15, p[2]).hex()); hold = 0

@@ -51,6 +51,9 @@
 //   After that pull the script keeps the pulled vy, and ground movement turns it into speed until the script's
 //     horizontal speed reaches 0. The console checks that once per tick, so its skid stops up to a tick sooner
 //     (Spyro's short walk ends at a 7 mm drop: +2.5 % at 165 FPS). It stops on the console's tick from the release.
+//   Some scripts push every run and cap the speed with "Movement - Set Velocity" (Terrafin's burrow, Bug Man's drift).
+//     The console slows the mover once per tick after the cap, so it moves at the cap minus one tick of deceleration;
+//     above 30 FPS it moved at the cap (Bug Man's drift: +30 % at 165 FPS). Ground movement holds that speed.
 // The same op classes also place things at fixed offsets elsewhere, so only these instances change.
 
 #include <algorithm>
@@ -635,6 +638,36 @@ void SkidOnTicks(uint8_t* base, uint32_t ctl, uint32_t state, const float vin[3]
   }
   s.frame = g_frame, s.h = h;
 }
+// By controller: the last frame, the speed after it, the last raise's time and speed, and the speed held since (0: none).
+struct Raise { uint32_t frame; float out, top; double at, held; };
+std::unordered_map<uint32_t, Raise> g_raise;
+// Only a raise back to the same speed is held: Spyro's lunge gains speed on each tick and stays as it is.
+void HoldRaised(uint8_t* base, uint32_t ctl, uint32_t actor, uint32_t state, float v0, double decel, double n, double rest) {
+  Raise& r = g_raise[ctl];
+  const float v1 = HorizontalSpeed(base, ctl), tol = 1e-3f * std::max(1.f, v0);
+  const bool next = r.frame + 1 == g_frame, raised = next && v0 > r.out + tol;
+  const bool slowed = v1 > tol && std::abs(v1 - (v0 - decel)) <= tol;  // v1 > tol: air jitter (0.001 m/s) would make k = held / 0
+  // Learned rebuilding sites get their loss from the physics step hook instead.
+  const bool learned = std::any_of(std::begin(g_pushes), std::end(g_pushes), [&](const Push& p) {
+    return p.actor == actor && p.frame == g_frame && !p.own && Rebuilds(base, p.call, p.first);
+  });
+  double target = 0.0;
+  if (slowed && !learned && raised && std::abs(v0 - r.top) <= tol && g_time - r.at <= (1.0 + n) / 30.0 + 1e-4)
+    target = v0 - decel / n;
+  else if (slowed && !learned && next && std::abs(v0 - r.out) <= tol && r.held > 0.0 && g_time - r.at < 1.0 / 30.0 - 1e-6) target = r.held;
+  if (raised || !next) r.at = raised ? g_time : -1.0, r.top = raised ? v0 : 0.f;
+  r.held = target > rest ? target : 0.0;
+  if (r.held > 0.0) {
+    const float k = float(r.held / v1);
+    for (int i = 0; i < 3; i += 2) {
+      const float c = rex::memory::load_and_swap<float>(base + ctl + kVelocity + 4 * i) * k;
+      rex::memory::store_and_swap<float>(base + ctl + kVelocity + 4 * i, c);
+      rex::memory::store_and_swap<float>(base + state + 0x14 + 4 * i, c);
+    }
+    rex::memory::store_and_swap<float>(base + state + 0xC, float(r.held));
+  }
+  r.frame = g_frame, r.out = HorizontalSpeed(base, ctl);
+}
 REX_HOOK_RAW(sub_821A5A80) {
   const uint32_t params = ctx.r3.u32, state = ctx.r4.u32;
   const uint32_t ctl = U32(base, U32(base, params + 8) + kController);
@@ -643,13 +676,14 @@ REX_HOOK_RAW(sub_821A5A80) {
   float vin[3];
   for (int i = 0; i < 3; ++i) vin[i] = rex::memory::load_and_swap<float>(base + ctl + kVelocity + 4 * i);
   __imp__sub_821A5A80(ctx, base);
-  if (!On() || n >= 0.95 || dt <= 0.0) return g_free_decel.erase(ctl), g_skid.erase(ctl), void();
+  if (!On() || n >= 0.95 || dt <= 0.0) return g_free_decel.erase(ctl), g_skid.erase(ctl), g_raise.erase(ctl), void();
   SkidOnTicks(base, ctl, state, vin, n);
   const bool alt = (U32(base, ctl + 0x68) >> 9) & 1;  // the set of accel/decel the game picks (as in the function)
   const double unit = rex::memory::load_and_swap<float>(base + 0x820D0104);
   const double decel = dt * unit * rex::memory::load_and_swap<float>(base + params + (alt ? 0x24 : 0x14));
   const double accel = dt * unit * rex::memory::load_and_swap<float>(base + params + (alt ? 0x20 : 0x10));
   const double rest = rex::memory::load_and_swap<float>(base + 0x820CFF74);
+  HoldRaised(base, ctl, U32(base, params + 8), state, v0, decel, n, rest);
   const float v1 = HorizontalSpeed(base, ctl);
   if (v0 - decel <= rest) {
     g_free_decel[ctl] = {1.0 / 30.0 - dt, v1, g_frame};
@@ -702,6 +736,7 @@ REX_HOOK_RAW(sub_822F18D8) {
     std::erase_if(g_air, [](const auto& e) { return g_frame - e.second.frame > 300; });
     std::erase_if(g_skid, [](const auto& e) { return g_frame - e.second.frame > 300; });
     std::erase_if(g_anim, [](const auto& e) { return g_frame - e.second.frame > 300; });
+    std::erase_if(g_raise, [](const auto& e) { return g_frame - e.second.frame > 300; });
     if (g_stick.size() > 256) g_stick.clear();
   }
 }
