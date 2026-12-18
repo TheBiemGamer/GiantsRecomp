@@ -87,7 +87,7 @@ def measure(args, toy, name, stop):
         part = path.with_suffix(f".part{i}.json")
         cmd = [sys.executable, str(HERE / "fps_trace.py"), "run", str(Path(args.bin).resolve().parent), str(part),
                f"fig={fig}", f"rates={','.join(map(str, rates))}", f"moves={moves}", f"at={SPOT}", f"hz={hz}",
-               *([f"extra={stall(args.extra, hz)}"] if args.extra or hz > 60 else [])]
+               *([f"extra={stall(args.extra, hz)}"] if args.extra or hz > 60 else []), *(["settle=true"] if args.settle else [])]
         if stop.is_set():
             break
         if complete(part, rates, mlist, args.warmup):  # a boot that finished before the sweep stopped
@@ -281,6 +281,7 @@ def main():
     ap.add_argument("--threshold", type=float, default=2.0)
     ap.add_argument("--timeout", type=int, default=2400, help="seconds per launch")
     ap.add_argument("--extra", default="", help="more game options")
+    ap.add_argument("--settle", action="store_true", help="start each move from rest: leave a toggle move (burrow, drift) first")
     args = ap.parse_args()
     args.rates = [int(r) for r in args.rates.split(",")]
     args.moves = args.moves.split(",")
