@@ -17,7 +17,8 @@ noise of a repeat. Moves are fps_trace.py's: a button tapped for 0.1 s (x), held
 a figure swap's entrance). The game has no jump. `ledge` walks 1 s from a start whose walk ends at a 6 mm ledge, where the
 30 FPS distance jumps by about 3.5 % with a few cm of start (FPS20): it is reported, never flagged. --side-moves runs those
 moves again from a start 0.4 m to the side (id:move for one Skylander); such a move is flagged only when both starts show the gap.
-Rows that cannot be trusted (an actor that shows the same few frames after the press at each rate, a reference
+Rows that cannot be trusted (an actor that shows the same few frames after the press at each rate, an end time within one
+1/30 s frame of the reference, a reference
 that differs between boots, a first rate that stood still with no repeat) carry a note and are not flagged. A Skylander whose raw file is complete is skipped, so a stopped sweep resumes where it was.
 Writes raw/<id>_<name>.json, sweep.csv and sweep.md into --out.
 """
@@ -201,6 +202,9 @@ def rows(res):
                 # The actor shows the same few frames after the press at each rate: input latency, not move timing.
                 if not note and key == "proj_t0" and 0 < a * ref_rate <= 3.5 and abs(a * ref_rate - v * rate) <= 0.6:
                     note = f"frames: shows {a * ref_rate:.0f} frames after the press at each rate"
+                # A 30 Hz time counts whole 1/30 s frames, so a time within one such frame is the same frame.
+                if not note and key == "t_end" and v != a and abs(v - a) <= 1.02 / ref_rate:
+                    note = "frames: within one 30 FPS frame"
                 if not note and ref_b:
                     note = "reference: the 30 FPS repeat, the first 30 FPS run stood still"
                 out.append({"toy": res["toy"], "name": res["name"], "move": label(mv), "measure": key, "unit": unit,
@@ -321,6 +325,10 @@ def selftest():
     assert judge(rs, 2.0) == [t0] and not t0["flag"]
     res3["toy"] = 1
     assert all(r["note"].startswith("unstable") for r in rows(res3) if r["measure"].startswith("proj"))
+    res4 = {"toy": 6, "name": "F", "rates": [30, 165], "moves": ["fall"], "warmup": 0,
+            "runs": [run(30, "fall", 1.0), run(165, "fall", 1.0)]}  # stops at 0.967 s and 0.994 s
+    t = next(r for r in rows(res4) if r["measure"] == "t_end")
+    assert t["note"].startswith("frames: within") and abs(t["value"] - t["ref"]) < 1 / 30 and not judged(t), t
     print("selftest ok")
 
 

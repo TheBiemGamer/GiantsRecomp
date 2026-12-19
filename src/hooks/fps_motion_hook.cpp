@@ -163,8 +163,9 @@ void Learn(uint8_t* base, uint32_t call) {
   std::memcpy(site->op, base + call, 32);
 }
 // A skipped run that stopped the mover: the site rebuilds the velocity for the rest of that run of frames (first: its
-// first frame). A stop in a second run learns the site.
-struct Collapse { Site site; uint32_t first; };
+// first frame). A stop in a second run learns the site, once the push goes on after it: an attack that ends on a
+// skipped run (Terrafin's dig) stops the mover too, but pushes no more.
+struct Collapse { Site site; uint32_t first, frame; int runs; bool pending; };
 Collapse g_collapses[16] = {};
 int g_collapse_next = 0;
 Collapse* FindCollapse(uint8_t* base, uint32_t call) {
@@ -500,15 +501,18 @@ REX_HOOK_RAW(sub_821ABDA8) {
   for (Push& p : g_pushes)
     if (p.actor == actor && !p.own && p.frame == g_frame) now = &p;
   const bool streak = now && now->first < now->frame;
+  if (Collapse* c = streak ? FindCollapse(base, now->call) : nullptr; c && c->pending && c->first == now->first && c->frame < g_frame) {
+    c->pending = false;
+    if (++c->runs >= 2) Learn(base, now->call);
+  }
   if (On() && n < 0.95 && streak) {
     const float push = now->length * kFoot;
     if (!Rebuilds(base, now->call, now->first) && now->factor == 0.0 && m.frame + 1 == g_frame && !m.streak &&
         m.speed > kJump && speed < 0.25f * m.speed) {
       // The skipped run stopped the mover: the site rebuilds the velocity on every run. This frame keeps the last one.
       Collapse* c = FindCollapse(base, now->call);
-      if (c) Learn(base, now->call);
-      else if (Readable(base, now->call, 32)) c = &g_collapses[g_collapse_next++ % 16], std::memcpy(c->site.op, base + now->call, 32);
-      if (c) c->site.call = now->call, c->first = now->first;
+      if (!c && Readable(base, now->call, 32)) c = &g_collapses[g_collapse_next++ % 16], *c = {}, std::memcpy(c->site.op, base + now->call, 32);
+      if (c) c->site.call = now->call, c->first = now->first, c->frame = g_frame, c->pending = true;
       rex::memory::store_and_swap<float>(base + ctl + kVelocity, m.x);
       rex::memory::store_and_swap<float>(base + ctl + kVelocity + 8, m.z);
       speed = m.speed;
