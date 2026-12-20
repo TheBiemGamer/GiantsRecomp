@@ -11,8 +11,8 @@ Each Skylander (a blank figure of each character id in rom/character, variants l
 fps_trace.py in Level 213, held in a functional game slot. In that launch every rate plays the same moves from
 the same open spot, in lockstep. Mode `step` (default) runs all rates in one boot, with game_step_scale standing
 in for the frame rate. Mode `real` boots once per rate with the lockstep clock at that rate and no step scale,
-for builds whose logic rate differs from the frame rate (fixed 30 Hz logic). A rate listed twice measures the
-noise of a repeat. Moves are fps_trace.py's: a button tapped for 0.1 s (x), held 2 s with the actors it spawns
+for builds whose logic rate differs from the frame rate (fixed 30 Hz logic); a repeated rate runs again in the boot
+of its rate. A rate listed twice measures the noise of a repeat. Times are game time: 1/rate per frame in every mode. Moves are fps_trace.py's: a button tapped for 0.1 s (x), held 2 s with the actors it spawns
 (px: first spawn time, count, range and life of the actors it spawns), `cam0.4` (walk 0.4 s, then camera settle) and `fall` (15 m drop, the end of
 a figure swap's entrance). The game has no jump. `ledge` walks 1 s from a start whose walk ends at a 6 mm ledge, where the
 30 FPS distance jumps by about 3.5 % with a few cm of start (FPS20): it is reported, never flagged. --side-moves runs those
@@ -85,8 +85,10 @@ def measure(args, toy, name, stop):
     fig = out / "figures" / f"{toy:03d}.dump"
     fig.write_bytes(blank(toy))
     moves = ",".join(["w"] * args.warmup + mlist)
-    # step: one boot, every rate. real: one boot per rate, the lockstep clock at that rate.
-    boots = [(30, args.rates)] if args.mode == "step" else [(r, [r]) for r in args.rates]
+    # step: one boot, every rate. real: one boot per rate, the lockstep clock at that rate. A repeat runs in the boot
+    # of its rate: a fresh boot replays the first one exactly, so its noise would miss state carried over from earlier moves.
+    boots = [(30, args.rates)] if args.mode == "step" else [(r, [r] * args.rates.count(r)) for r in dict.fromkeys(args.rates)]
+    order = [r for _, rs in boots for r in rs]
     runs, t0 = [], time.time()
     for i, (hz, rates) in enumerate(boots):
         part = path.with_suffix(f".part{i}.json")
@@ -113,7 +115,7 @@ def measure(args, toy, name, stop):
             runs.append({"rate": hz, "error": f"no result (exit {proc.returncode}), see {part.with_suffix('.log').name}"})
     if not runs:
         return f"{toy:03d} {name}: not started"
-    json.dump({"toy": toy, "name": name, "mode": args.mode, "rates": args.rates, "moves": mlist,
+    json.dump({"toy": toy, "name": name, "mode": args.mode, "rates": order, "moves": mlist,
                "warmup": args.warmup, "runs": runs},
               open(path, "w"))
     errs = [r["error"] for r in runs if "error" in r]
@@ -131,19 +133,20 @@ def measures(r):
     m = fps_trace.summary({**r, "move": "x"} if held else r)
     if not held:
         return m
-    t, seen, prev = 0.0, {}, r.get("p0", r["s"][0][2:5])  # actor -> (first time, [(step, pos)], player position then)
+    dt = 1 / r["rate"]  # game time per frame; not x[1], see fps_trace.summary
+    t, seen, prev = 0.0, {}, r.get("p0", r["s"][0][2:5])  # actor -> (first time, [pos], player position then)
     for x in r["s"]:
         for a, p in x[5].items():
             # Level 213's wind spawns leaf actors at any time, and level actors appear far away.
             if a in seen or ("leaves" not in r.get("spawned", {}).get(a, "").lower() and math.dist(p, x[2:5]) < 10):
                 # From the frame start, not the sample: the player moves one step meanwhile, so a dropped puddle would read 1/30 s of travel at 30 FPS.
-                seen.setdefault(a, (t, [], prev))[1].append((x[1], p))
-        t += x[1]
+                seen.setdefault(a, (t, [], prev))[1].append(p)
+        t += dt
         prev = x[2:5]
     n = len(seen)
     m.update(proj_t0=min((v[0] for v in seen.values()), default=0.0), proj_n=float(n),
-             proj_range=sum(max(math.dist(v[2], p) for _, p in v[1]) for v in seen.values()) / n if n else 0.0,
-             proj_life=sum(sum(s for s, _ in v[1]) for v in seen.values()) / n if n else 0.0)
+             proj_range=sum(max(math.dist(v[2], p) for p in v[1]) for v in seen.values()) / n if n else 0.0,
+             proj_life=dt * sum(len(v[1]) for v in seen.values()) / n if n else 0.0)
     return m
 
 
@@ -318,6 +321,9 @@ def selftest():
         return {"rate": rate, "move": "pa", "rep": 0, "s": s, "p0": [0.0, 0.0, 0.0]}
     m30, m165 = measures(drop(30)), measures(drop(165))
     assert m30["proj_range"] < 1e-9 and m165["proj_range"] < 1e-9 and m30["proj_n"] == 1.0, (m30, m165)
+    stale = drop(165)  # logic_30hz_interp: the step address keeps 1/30 between logic steps
+    stale["s"] = [[x[0], 1 / 30, *x[2:]] for x in stale["s"]]
+    assert {**measures(stale), "n": 0} == {**m165, "n": 0} and abs(m165["proj_life"] - m30["proj_life"]) < 2 / 30, (m30, m165)
     res3 = {"toy": 5, "name": "P", "rates": [30, 165], "moves": ["pa"], "warmup": 0, "runs": [drop(30), drop(165)]}
     rs = rows(res3)
     t0 = next(r for r in rs if r["measure"] == "proj_t0")

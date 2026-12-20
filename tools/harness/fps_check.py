@@ -11,7 +11,7 @@ game seconds), extra="--name=value ..." (more game options). Run it from the rep
 `gamelock.sh --timing`. The cutscene plays once per launch, so it comes last. The game log holds the
 frame-time percentiles (game_clock_log) for the run.
 """
-import json, math, os, re, signal, struct, subprocess, sys, time
+import json, math, os, re, signal, struct, subprocess, sys, time, zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -49,7 +49,8 @@ def launch(exe_dir, rate, opts, work, out):
             "--resolution", opts.get("res", "1280x720"), "--resolution_scale", opts.get("scale", "1"),
             "--frame_rate_limit", str(rate), f"--game_step_floor_fix={opts.get('fix', 'true')}",
             f"--frame_rate_motion_fix={opts.get('motion', 'true')}", "--audio_mute", "--physical_input=false", "--portal_mode=software", "--skip_intro", "--game_clock_log=true", "--harness_socket", str(sock),
-            "--user_data_root", str(ROOT / "out/userdata" / Path(out).stem),
+            # The path hash keeps two sweeps that write the same file names (raw/<id>.part0.json) apart.
+            "--user_data_root", str(ROOT / "out/userdata" / f"{Path(out).stem}-{zlib.crc32(str(Path(out).resolve()).encode()):08x}"),
             "--portal_figure", str(fig), "--log_file", str(log), *opts.get("extra", "").split()]
     proc = subprocess.Popen(["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", *args], cwd=ROOT,
                             stdout=open(work / f"run-{os.getpid()}.log", "w"), stderr=subprocess.STDOUT,
